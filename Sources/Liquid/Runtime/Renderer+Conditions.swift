@@ -30,7 +30,7 @@ extension Renderer {
     }
 
     /// Liquid's `==`, under which `empty` and `blank` on either side test the other side. Every comparison counts
-    /// a point, and comparing arrays, objects or long strings counts one per element and per KiB.
+    /// a point, and comparing arrays, objects or long strings counts one per element and the cost of the text.
     func equal(_ left: Expression, _ right: Expression) throws -> Bool {
         switch (left, right) {
         case (.empty, .empty), (.empty, .blank), (.blank, .empty), (.blank, .blank):
@@ -50,13 +50,13 @@ extension Renderer {
     func equal(_ left: LiquidValue, _ right: LiquidValue) throws -> Bool {
         let start = state.remainingScore
         var budget = start
-        let result = left.liquidEquals(right, budget: &budget)
+        let result = try traversing { try left.liquidEquals(right, budget: &budget) }
         try charge(spending: budget, from: start)
         return result
     }
 
     private func isBlank(_ value: LiquidValue) throws -> Bool {
-        try charge(1 + LiquidValue.kibibytes(value.stringValue?.utf8.count ?? 0))
+        try charge(1 + LiquidValue.textCost(value.stringValue?.utf8.count ?? 0))
         return value.isLiquidBlank
     }
 
@@ -78,9 +78,18 @@ extension Renderer {
     private func contains(_ container: LiquidValue, _ element: LiquidValue) throws -> Bool {
         let start = state.remainingScore
         var budget = start
-        let result = container.liquidContains(element, budget: &budget)
+        let result = try traversing { try container.liquidContains(element, budget: &budget) }
         try charge(spending: budget, from: start)
         return result
+    }
+
+    /// Runs a walk over values, turning a value nested too deeply into a render error located here.
+    private func traversing(_ walk: () throws -> Bool) throws -> Bool {
+        do {
+            return try walk()
+        } catch let failure as ValueTraversalFailure {
+            throw self.failure(.render, failure.message)
+        }
     }
 
     private func order(_ left: Expression, _ right: Expression) throws -> LiquidValue.Order? {
@@ -91,7 +100,7 @@ extension Renderer {
         let leftValue = try evaluate(left)
         let rightValue = try evaluate(right)
         let shorter = min(leftValue.stringValue?.utf8.count ?? 0, rightValue.stringValue?.utf8.count ?? 0)
-        try charge(LiquidValue.kibibytes(shorter))
+        try charge(LiquidValue.textCost(shorter))
         do {
             return try leftValue.liquidOrder(comparedTo: rightValue)
         } catch let failure as ComparisonFailure {

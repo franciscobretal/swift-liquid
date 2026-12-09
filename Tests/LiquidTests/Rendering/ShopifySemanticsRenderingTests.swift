@@ -68,4 +68,43 @@ struct ShopifySemanticsRenderingTests {
         #expect(
             try Rendering.render("{% render 'p' for list %}", ["list": [1]], in: environment) == "Liquid::ForloopDrop")
     }
+
+    /// Shopify Liquid 5.14.1 on Ruby 3.3 renders `ne||` here: Ruby compares strings and hash keys by their bytes.
+    @Test func stringsAndKeysCompareByTheirBytes() throws {
+        let globals: [String: LiquidValue] = ["a": "\u{E9}", "b": "e\u{301}", "o": ["\u{E9}": 1]]
+        let source = "{% if a == b %}eq{% else %}ne{% endif %}|{{ o[b] }}|{% case a %}{% when b %}w{% endcase %}"
+        #expect(try Rendering.render(source, globals) == "ne||")
+        #expect(
+            try Rendering.render("{{ o[a] }}{% if a != b %}!{% endif %}{% if o contains b %}k{% endif %}", globals)
+                == "1!")
+        let many = LiquidObject((0..<20).map { ("k\($0)", .int($0)) } + [("\u{E9}", .int(99))])
+        #expect(
+            try Rendering.render("{{ o[a] }}|{{ o[b] }}", ["o": .object(many), "a": "\u{E9}", "b": "e\u{301}"]) == "99|"
+        )
+        var object = LiquidObject()
+        object["\u{E9}"] = 1
+        object["e\u{301}"] = 2
+        #expect(object.count == 2)
+        #expect(object.removeValue(forKey: "e\u{301}") == 2)
+        #expect(object["\u{E9}"] == 1)
+    }
+
+    @Test func comparingValuesNestedTooDeeplyFails() throws {
+        var deep: LiquidValue = 1
+        for _ in 0..<70 {
+            deep = [deep]
+        }
+        let globals = ["a": deep, "b": deep, "list": [deep]]
+        for source in [
+            "{% if a == b %}{% endif %}", "x{% if list contains a %}{% endif %}",
+            "{% case a %}{% when b %}{% endcase %}",
+            "{% if 'text' contains a %}{% endif %}", "{% if a != b %}{% endif %}",
+        ] {
+            let error = try #require(Rendering.error(source, globals), "\(source)")
+            #expect(error.kind == .render)
+            #expect(error.message == "The value nests more than 64 levels")
+            #expect(error.location?.line == 1)
+        }
+        #expect(Rendering.error("x{% if list contains a %}{% endif %}", globals)?.location?.column == 2)
+    }
 }

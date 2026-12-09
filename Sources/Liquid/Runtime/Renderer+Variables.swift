@@ -78,12 +78,12 @@ extension Renderer {
         return .value(.null)
     }
 
-    /// Counting a string's characters for `size` reads all of it, so it is charged per KiB.
+    /// Counting a string's characters for `size` reads all of it, so it is charged for its bytes.
     private func chargeLookup(of key: LiquidValue, in value: LiquidValue, commands: Bool) throws {
         guard commands, let text = value.stringValue, key.stringValue == "size" else {
             return
         }
-        try charge(LiquidValue.kibibytes(text.utf8.count))
+        try charge(LiquidValue.textCost(text.utf8.count))
     }
 
     /// A field of a loop object, or its `parentloop`.

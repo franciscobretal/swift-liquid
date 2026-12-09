@@ -1,6 +1,6 @@
 /// A walk over a value that had to stop: the value nests deeper than ``LiquidValue/maxTraversalDepth``, as a drop
 /// that contains itself does, or holds more elements than the walk may visit.
-package struct ValueTraversalFailure: Error, Sendable {
+package struct ValueTraversalFailure: Error, Sendable, Equatable {
     /// Why the walk stopped.
     package let message: String
 

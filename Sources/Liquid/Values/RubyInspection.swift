@@ -109,10 +109,38 @@ enum RubyInspection {
         case "\u{08}": "\\b"
         case "\u{07}": "\\a"
         case "\u{1B}": "\\e"
-        case "\u{7F}": "\\x7F"
-        case ..<"\u{20}": "\\u00" + hexByte(UInt8(truncatingIfNeeded: scalar.value))
-        default: nil
+        default: isPrintable(scalar) ? nil : unicodeEscape(scalar.value)
         }
+    }
+
+    /// Whether Ruby writes `scalar` as it is: everything but control characters, line and paragraph separators and
+    /// unassigned code points, which Ruby writes as `\u` escapes. Which code points are unassigned follows the
+    /// Unicode version of the Swift runtime, which can be newer than Ruby's.
+    private static func isPrintable(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.properties.generalCategory {
+        case .control, .lineSeparator, .paragraphSeparator, .unassigned, .surrogate: false
+        default: true
+        }
+    }
+
+    /// `\uXXXX` for a code point in the Basic Multilingual Plane, `\u{XXXXX}` above it, in uppercase hexadecimal.
+    private static func unicodeEscape(_ value: UInt32) -> String {
+        let digits = hexDigits(value)
+        guard value > 0xFFFF else {
+            return "\\u" + String(repeating: "0", count: max(0, 4 - digits.count)) + digits
+        }
+        return "\\u{" + digits + "}"
+    }
+
+    /// `value` in uppercase hexadecimal, without leading zeros.
+    private static func hexDigits(_ value: UInt32) -> String {
+        var digits = ""
+        var rest = value
+        repeat {
+            digits = hexByte(UInt8(rest & 0x0F)).suffix(1) + digits
+            rest >>= 4
+        } while rest > 0
+        return digits
     }
 
     /// `byte` as two uppercase hexadecimal digits.

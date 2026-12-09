@@ -157,7 +157,7 @@ final class Renderer {
         try charge(1)
     }
 
-    /// Counts `points` of render score, for work that costs more than one node, such as a string searched per KiB.
+    /// Counts `points` of render score, for work that costs more than one node, such as a long string searched.
     /// The deadline is checked whenever the score crosses a multiple of ``RenderState/deadlineCheckInterval``.
     func charge(_ points: Int) throws {
         guard points <= state.remainingScore else {
@@ -225,7 +225,7 @@ final class Renderer {
     }
 
     private func write(_ text: String, escaping: Bool) throws {
-        try charge(LiquidValue.kibibytes(text.utf8.count))
+        try charge(LiquidValue.textCost(text.utf8.count))
         guard escaping ? output.appendEscapingHTML(text) : output.append(text) else {
             throw outputLimitFailure()
         }

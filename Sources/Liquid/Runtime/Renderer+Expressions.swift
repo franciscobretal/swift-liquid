@@ -66,7 +66,7 @@ extension Renderer {
 
     // MARK: Filters
 
-    /// Calls a filter, counting a point for the call and one per KiB of what it returns, which is checked against
+    /// Calls a filter, counting a point for the call and the cost of what it returns, which is checked against
     /// ``LiquidLimits/maxAssignBytes``.
     @inline(never)
     private func apply(_ call: FilterCall, to input: LiquidValue) throws -> LiquidValue {
@@ -79,7 +79,7 @@ extension Renderer {
             throw located(error, at: call.sourceOffset)
         }
         try checkAssignCost(of: result, at: call.sourceOffset)
-        try charge(LiquidValue.kibibytes(result.assignCost))
+        try charge(LiquidValue.textCost(result.assignCost))
         return result
     }
 

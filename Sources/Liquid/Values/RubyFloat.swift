@@ -1,14 +1,14 @@
 /// A double as Ruby prints it, which is how Shopify Liquid writes floats.
 enum RubyFloat {
-    /// The largest decimal exponent Ruby prints a float without an exponent.
-    private static let largestPlainExponent = 16
-    /// The smallest decimal exponent Ruby prints a float without an exponent.
+    /// The largest exponent, writing the value as `0.digits × 10^exponent`, that Ruby prints without an exponent.
+    private static let largestPlainExponent = 15
+    /// The smallest such exponent Ruby prints without an exponent.
     private static let smallestPlainExponent = -3
 
-    /// A float as Ruby's `Float#to_s` prints it: `1.0`, `0.0001`, `1.0e-05`, `1.0e+16`, `NaN`, `Infinity`.
+    /// A float as Ruby's `Float#to_s` prints it: `1.0`, `0.0001`, `1.0e-05`, `1.0e+15`, `NaN`, `Infinity`.
     ///
-    /// Ruby writes the shortest digits that read back as the same double, as Swift does, but without an exponent
-    /// for every decimal exponent from -4 through 15, where Swift already uses one from 2^53.
+    /// Ruby writes the shortest digits that read back as the same double, as Swift does, without an exponent from
+    /// 0.0001 up to, but not including, 10^15, and with one outside that range; Swift switches at other points.
     static func text(_ number: Double) -> String {
         guard number.isFinite else {
             return number.isNaN ? "NaN" : (number < 0 ? "-Infinity" : "Infinity")

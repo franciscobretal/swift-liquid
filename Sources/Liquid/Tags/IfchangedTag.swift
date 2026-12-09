@@ -40,7 +40,7 @@ extension Renderer {
     @inline(never)
     private func writeIfChanged(_ text: String, at offset: Int) throws {
         state.offset = offset
-        try charge(LiquidValue.kibibytes(text.utf8.count))
+        try charge(LiquidValue.textCost(text.utf8.count))
         guard text != state.registers.lastIfchanged else {
             return
         }

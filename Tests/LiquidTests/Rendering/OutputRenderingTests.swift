@@ -22,15 +22,10 @@ struct OutputRenderingTests {
     @Test(arguments: [
         (1e15, "1.0e+15"), (1e16, "1.0e+16"), (123.0, "123.0"), (0.0001, "0.0001"), (0.00001, "1.0e-05"),
         (-0.0, "-0.0"), (Double.infinity, "Infinity"), (-Double.infinity, "-Infinity"), (Double.nan, "NaN"),
-        (1.5e300, "1.5e+300"),
+        (1.5e300, "1.5e+300"), (999_999_999_999_999.0, "999999999999999.0"), (-1e15, "-1.0e+15"),
     ])
     func doublesUseRubyNotation(value: Double, expected: String) {
-        let text = LiquidValue.rubyText(value)
-        if value == 1e15 {
-            #expect(text == "1000000000000000.0")
-        } else {
-            #expect(text == expected)
-        }
+        #expect(LiquidValue.rubyText(value) == expected)
     }
 
     @Test func textAndRawAreWrittenVerbatim() throws {

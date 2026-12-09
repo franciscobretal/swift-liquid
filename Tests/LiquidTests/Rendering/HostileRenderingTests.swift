@@ -108,6 +108,22 @@ struct HostileRenderingTests {
         #expect(Rendering.error(writes, ["s": long], in: environment)?.kind == .limitExceeded(.renderScore))
     }
 
+    @Test func textWorkIsChargedPerThirtyTwoBytesOfBothSides() throws {
+        let long = LiquidValue.string(String(repeating: "a", count: 64 * 1_024))
+        let environment = Rendering.environment(limits: LiquidLimits(maxRenderScore: 1_500))
+        #expect(
+            Rendering.error("{% if s == t %}{% endif %}", ["s": long, "t": long], in: environment)?.kind
+                == .limitExceeded(.renderScore))
+        #expect(
+            Rendering.error("{% if 'ab' contains t %}{% endif %}", ["t": long], in: environment)?.kind
+                == .limitExceeded(.renderScore))
+        #expect(Rendering.error("{{ t.size }}", ["t": long], in: environment)?.kind == .limitExceeded(.renderScore))
+        let short = LiquidValue.string(String(repeating: "a", count: 32 * 1_024))
+        #expect(try Rendering.render("{{ t.size }}", ["t": short], in: environment) == "32768")
+        let other = LiquidValue.string(String(repeating: "a", count: 64 * 1_024 + 1))
+        #expect(try Rendering.render("{% if s == t %}{% endif %}", ["s": long, "t": other], in: environment) == "")
+    }
+
     @Test func manyWhenValuesAndFilterCallsCount() {
         let environment = Rendering.environment(
             limits: LiquidLimits(maxRenderScore: 100), filters: [Filter(name: "same") { input, _ in input }])
@@ -145,11 +161,12 @@ struct HostileRenderingTests {
 
     @Test func largePartialsAreChargedOncePerRender() {
         let partial = String(repeating: "x", count: 100 * 1_024)
-        // Parsing costs 101 points, and each write of the partial 101: a partial parsed per render would cost 717.
-        let environment = Rendering.environment(limits: LiquidLimits(maxRenderScore: 450), partials: ["p": partial])
+        // Parsing costs a point per 4 bytes (25,601) and each write of the partial one per 32 bytes (3,200): three
+        // renders cost about 35,250, and parsing the partial for each would cost about 86,450.
+        let environment = Rendering.environment(limits: LiquidLimits(maxRenderScore: 50_000), partials: ["p": partial])
         let looped = "{% for i in (1..3) %}{% render 'p' %}{% endfor %}"
         #expect(throws: Never.self) { try Rendering.render(looped, in: environment) }
-        let tight = Rendering.environment(limits: LiquidLimits(maxRenderScore: 50), partials: ["p": partial])
+        let tight = Rendering.environment(limits: LiquidLimits(maxRenderScore: 20_000), partials: ["p": partial])
         #expect(Rendering.error("{% render 'p' %}", in: tight)?.kind == .limitExceeded(.renderScore))
     }
 

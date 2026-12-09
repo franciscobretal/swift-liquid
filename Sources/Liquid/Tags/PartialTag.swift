@@ -255,12 +255,16 @@ extension Renderer {
         case .template(let template):
             return template
         case .source(let text):
-            try charge(1 + LiquidValue.kibibytes(text.utf8.count))
+            try charge(1 + text.utf8.count / Self.sourceBytesPerPoint)
             return try environment.parse(text, name: name, limits: state.limits)
         case nil:
             throw failure(.render, "Could not find partial '\(name)'")
         }
     }
+
+    /// How many bytes of partial source one point of render score pays for: parsing takes about as long per four
+    /// bytes as rendering one node.
+    static let sourceBytesPerPoint = 4
 
     /// The name a partial's value is passed under by default: the last part of its path.
     private static func lastComponent(of name: String) -> String {

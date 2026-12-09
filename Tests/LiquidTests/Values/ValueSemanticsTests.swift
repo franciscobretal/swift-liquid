@@ -25,15 +25,15 @@ struct ValueSemanticsTests {
         #expect(mixed.outputText == #"{"s"=>"q\"", "f"=>2.5, "z"=>nil}"#)
     }
 
-    @Test func equality() {
+    @Test func equality() throws {
         let cases: [(LiquidValue, LiquidValue, Bool)] = [
             (.int(1), .double(1.0), true), ("a", .safe("a"), true), ([1, 2], [1.0, 2], true),
             (["a": 1], ["a": 1.0], true), ("1", 1, false), (.null, false, false), (.null, .null, true),
             (.range(LiquidRange(1, 2)), .range(LiquidRange(1, 2)), true),
         ]
         for (lhs, rhs, expected) in cases {
-            #expect(lhs.liquidEquals(rhs) == expected, "\(lhs) == \(rhs)")
-            #expect(rhs.liquidEquals(lhs) == expected, "\(rhs) == \(lhs)")
+            #expect(try lhs.liquidEquals(rhs) == expected, "\(lhs) == \(rhs)")
+            #expect(try rhs.liquidEquals(lhs) == expected, "\(rhs) == \(lhs)")
         }
     }
 
@@ -48,15 +48,15 @@ struct ValueSemanticsTests {
     }
 
     @Test func containsAndOrdering() throws {
-        #expect(LiquidValue.string("abcabd").liquidContains("abd"))
-        #expect(!LiquidValue.string("abcab").liquidContains("abd"))
-        #expect(LiquidValue.string("a1").liquidContains(1))
-        #expect(LiquidValue.array([1, "x"]).liquidContains(1.0))
-        #expect(LiquidValue.range(LiquidRange(1, 5)).liquidContains(3))
-        #expect(!LiquidValue.int(1).liquidContains(1))
-        #expect(LiquidValue.string("aaaaab").liquidContains("aaab"))
-        #expect(LiquidValue.string("x").liquidContains(""))
-        #expect(!LiquidValue.string("ab").liquidContains("abc"))
+        #expect(try LiquidValue.string("abcabd").liquidContains("abd"))
+        #expect(try !LiquidValue.string("abcab").liquidContains("abd"))
+        #expect(try LiquidValue.string("a1").liquidContains(1))
+        #expect(try LiquidValue.array([1, "x"]).liquidContains(1.0))
+        #expect(try LiquidValue.range(LiquidRange(1, 5)).liquidContains(3))
+        #expect(try !LiquidValue.int(1).liquidContains(1))
+        #expect(try LiquidValue.string("aaaaab").liquidContains("aaab"))
+        #expect(try LiquidValue.string("x").liquidContains(""))
+        #expect(try !LiquidValue.string("ab").liquidContains("abc"))
         #expect(try LiquidValue.int(1).liquidOrder(comparedTo: 1.5) == .ascending)
         #expect(try LiquidValue.string("b").liquidOrder(comparedTo: "a") == .descending)
         #expect(try LiquidValue.null.liquidOrder(comparedTo: 1) == nil)
@@ -126,47 +126,61 @@ struct CyclicValueTests {
     }
 
     @Test(arguments: 0..<3)
-    func walksEnd(shape: Int) {
+    func walksEnd(shape: Int) throws {
         let value = drop(shape)
         _ = value.outputText
-        #expect(value.liquidEquals(drop(shape)) == (shape == 2))
-        #expect(!value.liquidContains("x"))
+        if shape == 2 {
+            #expect(try value.liquidEquals(drop(shape)))
+            #expect(try LiquidValue.string("x").liquidContains(value))
+        } else {
+            #expect(throws: ValueTraversalFailure.tooDeep) { try value.liquidEquals(drop(shape)) }
+            #expect(throws: ValueTraversalFailure.tooDeep) { try LiquidValue.string("x").liquidContains(value) }
+            #expect(throws: ValueTraversalFailure.tooDeep) { try LiquidValue.array([value]).liquidContains(value) }
+        }
+        #expect(try !value.liquidContains("x"))
         #expect(value.lookup("parent", commands: false)?.lookup("missing") == nil)
         #expect(value.lookup("anything") == nil)
     }
 
-    @Test func budgetsRunOutInsteadOfLooping() {
-        var budget = 1_000
-        #expect(!drop(0).liquidEquals(drop(0), budget: &budget))
+    @Test func budgetsRunOutInsteadOfLooping() throws {
         let wide: LiquidValue = .array((0..<2_000).map { .int($0) })
         var spent = 1_000
-        #expect(!wide.liquidEquals(wide, budget: &spent))
+        #expect(try !wide.liquidEquals(wide, budget: &spent))
         #expect(spent < 0)
         var other = 1_000
-        #expect(!LiquidValue.string("abc").liquidContains(drop(0), budget: &other))
+        #expect(try !LiquidValue.string("abc").liquidContains(wide, budget: &other))
         #expect(other < 0)
+        var text = 10
+        let long = LiquidValue.string(String(repeating: "a", count: 1_000))
+        #expect(try !long.liquidEquals(long, budget: &text))
+        #expect(text < 0)
     }
 }
 
 @Suite("Ruby number semantics")
 struct RubyNumberTests {
     @Test(arguments: [
-        (9_999_999_999_999_998.0, "9999999999999998.0"), (1e16, "1.0e+16"),
-        (123_456_789_012_345.6, "123456789012345.6"),
-        (0.0001, "0.0001"), (0.00001, "1.0e-05"), (-0.0, "-0.0"), (100.0, "100.0"), (2.5, "2.5"),
+        // Each pair was printed by Shopify Liquid 5.14.1 on Ruby 3.3.
+        (9_999_999_999_999_998.0, "9.999999999999998e+15"), (1e15, "1.0e+15"),
+        (9_007_199_254_740_994.0, "9.007199254740994e+15"), (999_999_999_999_999.9, "999999999999999.9"),
+        (999_999_999_999_999.0, "999999999999999.0"), (1_234_567_890_123_456.0, "1.234567890123456e+15"),
+        (-1e15, "-1.0e+15"), (1e16, "1.0e+16"), (123_456_789_012_345.6, "123456789012345.6"), (0.0001, "0.0001"),
+        (0.00001, "1.0e-05"), (9.99e-5, "9.99e-05"), (1.5e-7, "1.5e-07"), (-0.0, "-0.0"), (100.0, "100.0"),
+        (2.5, "2.5"), (1e100, "1.0e+100"), (5e-324, "5.0e-324"), (1.7976931348623157e308, "1.7976931348623157e+308"),
     ])
     func floatsPrintAsRubyDoes(value: Double, expected: String) {
         #expect(LiquidValue.double(value).outputText == expected)
     }
 
     @Test func integersAndDoublesCompareExactly() throws {
-        #expect(!LiquidValue.int(9_007_199_254_740_993).liquidEquals(.double(9_007_199_254_740_992.0)))
+        #expect(try !LiquidValue.int(9_007_199_254_740_993).liquidEquals(.double(9_007_199_254_740_992.0)))
         #expect(
             try LiquidValue.int(9_007_199_254_740_993).liquidOrder(comparedTo: .double(9_007_199_254_740_992.0))
                 == .descending)
         #expect(
-            LiquidValue.range(LiquidRange(1, 9_007_199_254_740_993)).liquidContains(.double(9_007_199_254_740_992.0)))
-        #expect(!LiquidValue.range(LiquidRange(1, 3)).liquidContains(.double(3.5)))
+            try LiquidValue.range(LiquidRange(1, 9_007_199_254_740_993)).liquidContains(
+                .double(9_007_199_254_740_992.0)))
+        #expect(try !LiquidValue.range(LiquidRange(1, 3)).liquidContains(.double(3.5)))
     }
 
     @Test func comparisonErrorsNameRubyClasses() {
@@ -191,6 +205,40 @@ struct RubyNumberTests {
 
     @Test func inspectionEscapesAsRubyDoes() {
         let text: LiquidValue = ["k": "\r\u{1B}\u{0C}\u{0B}\u{08}\u{07}\u{7F}\u{01}#{x}#$y#@z#"]
-        #expect(text.outputText == ##"{"k"=>"\r\e\f\v\b\a\x7F\u0001\#{x}\#$y\#@z#"}"##)
+        #expect(text.outputText == ##"{"k"=>"\r\e\f\v\b\a\u007F\u0001\#{x}\#$y\#@z#"}"##)
+        // As Shopify Liquid 5.14.1 on Ruby 3.3 prints them: C1 controls, separators and unassigned code points are
+        // escaped; format characters, private use and no-break spaces are not.
+        let unicode: LiquidValue = ["k": "\u{80}\u{85}\u{9F}\u{A0}\u{2028}\u{2029}\u{AD}\u{200B}\u{FEFF}\u{E000}"]
+        #expect(
+            unicode.outputText == ##"{"k"=>"\u0080\u0085\u009F"## + "\u{A0}" + ##"\u2028\u2029"##
+                + "\u{AD}\u{200B}\u{FEFF}\u{E000}\"}")
+        let unassigned: LiquidValue = ["k": "\u{378}\u{FFFE}\u{10FFFF}\u{1F600}"]
+        #expect(unassigned.outputText == ##"{"k"=>"\u0378\uFFFE\u{10FFFF}"## + "\u{1F600}\"}")
+    }
+}
+
+@Suite("Text primitives")
+struct TextPrimitiveTests {
+    @Test(arguments: [
+        ("", "", true), ("abc", "", true), ("abc", "abc", true), ("abc", "abd", false), ("ab", "abc", false),
+        ("aaaaab", "aaab", true), ("abababc", "ababc", true), ("ababab", "ababc", false), ("xyz", "z", true),
+        ("caf\u{E9}", "e\u{301}", false), ("e\u{301}x", "e\u{301}", true), ("\u{E9}", "\u{E9}", true),
+    ])
+    func searchMatchesBytes(haystack: String, needle: String, expected: Bool) throws {
+        #expect(try LiquidValue.string(haystack).liquidContains(.string(needle)) == expected)
+    }
+
+    @Test func sizesCountScalars() {
+        #expect(LiquidValue.scalarCount("") == 0)
+        #expect(LiquidValue.scalarCount("abc") == 3)
+        #expect(LiquidValue.scalarCount("e\u{301}\u{E9}漢😀") == 5)
+    }
+
+    @Test(arguments: [
+        ("abc", "abd", LiquidValue.Order.ascending), ("ab", "abc", .ascending), ("abc", "ab", .descending),
+        ("", "", .same), ("\u{E9}", "e\u{301}", .descending), ("b", "abc", .descending),
+    ])
+    func orderComparesBytes(left: String, right: String, expected: LiquidValue.Order) throws {
+        #expect(try LiquidValue.string(left).liquidOrder(comparedTo: .string(right)) == expected)
     }
 }

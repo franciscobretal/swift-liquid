@@ -3,24 +3,33 @@ extension LiquidValue {
     /// most ``defaultTraversalBudget`` elements.
     ///
     /// Unlike the synthesized `==`, numbers compare by value across ``int(_:)`` and ``double(_:)`` (`1 == 1.0`),
-    /// exactly, as Ruby compares an Integer with a Float; ``string(_:)`` and ``safe(_:)`` compare by text, a drop
-    /// compares as the value its `toLiquid()` returns, and arrays and objects compare element by element with these
-    /// rules. Arrays and objects nested deeper than ``maxTraversalDepth`` are not equal.
-    package func liquidEquals(_ other: LiquidValue) -> Bool {
+    /// exactly, as Ruby compares an Integer with a Float; ``string(_:)`` and ``safe(_:)`` compare by their UTF-8
+    /// bytes, as Ruby does, so `"é"` precomposed does not equal `"é"` decomposed; a drop compares as the value its
+    /// `toLiquid()` returns, and arrays and objects compare element by element with these rules.
+    ///
+    /// - Throws: ``ValueTraversalFailure/tooDeep`` when the comparison reaches values nested deeper than
+    ///   ``maxTraversalDepth``.
+    package func liquidEquals(_ other: LiquidValue) throws -> Bool {
         var budget = Self.defaultTraversalBudget
-        return liquidEquals(other, budget: &budget)
+        return try liquidEquals(other, budget: &budget)
     }
 
     /// Whether two values are equal, as ``liquidEquals(_:)`` decides it, spending `budget`: a point for each element
-    /// compared and one for each KiB of text. When the budget runs out the values are not equal and `budget` is
+    /// compared and ``textCost(_:)`` for text. When the budget runs out the values are not equal and `budget` is
     /// negative, so a caller that charges for the work can tell the comparison was cut short.
-    package func liquidEquals(_ other: LiquidValue, budget: inout Int) -> Bool {
-        equals(other, depth: 0, budget: &budget)
+    ///
+    /// - Throws: ``ValueTraversalFailure/tooDeep`` when the comparison reaches values nested deeper than
+    ///   ``maxTraversalDepth``.
+    package func liquidEquals(_ other: LiquidValue, budget: inout Int) throws -> Bool {
+        try equals(other, depth: 0, budget: &budget)
     }
 
-    private func equals(_ other: LiquidValue, depth: Int, budget: inout Int) -> Bool {
+    private func equals(_ other: LiquidValue, depth: Int, budget: inout Int) throws -> Bool {
+        guard depth < Self.maxTraversalDepth else {
+            throw ValueTraversalFailure.tooDeep
+        }
         budget -= 1
-        guard budget >= 0, depth < Self.maxTraversalDepth else {
+        guard budget >= 0 else {
             return false
         }
         switch (resolvedForOutput, other.resolvedForOutput) {
@@ -28,21 +37,52 @@ extension LiquidValue {
             return left.numericOrder(comparedTo: right) == .same
         case (.string(let left), .string(let right)), (.string(let left), .safe(let right)),
             (.safe(let left), .string(let right)), (.safe(let left), .safe(let right)):
-            budget -= Self.kibibytes(min(left.utf8.count, right.utf8.count))
-            return budget >= 0 && left == right
+            return Self.bytesEqual(left, right, budget: &budget)
         case (.array(let left), .array(let right)):
-            guard left.count == right.count else {
-                return false
-            }
-            return zip(left, right).allSatisfy { $0.equals($1, depth: depth + 1, budget: &budget) }
+            return try Self.elementsEqual(left, right, depth: depth, budget: &budget)
         case (.object(let left), .object(let right)):
-            guard left.count == right.count else {
-                return false
-            }
-            return left.allSatisfy { right[$0.key]?.equals($0.value, depth: depth + 1, budget: &budget) ?? false }
+            return try Self.pairsEqual(left, right, depth: depth, budget: &budget)
         case (let left, let right):
             return left == right
         }
+    }
+
+    /// Whether two strings hold the same UTF-8 bytes. Strings of different lengths differ at no cost; equal lengths
+    /// are charged before they are compared.
+    private static func bytesEqual(_ left: String, _ right: String, budget: inout Int) -> Bool {
+        guard left.utf8.count == right.utf8.count else {
+            return false
+        }
+        budget -= textCost(left.utf8.count)
+        return budget >= 0 && left.utf8.elementsEqual(right.utf8)
+    }
+
+    private static func elementsEqual(
+        _ left: [LiquidValue], _ right: [LiquidValue], depth: Int, budget: inout Int
+    ) throws -> Bool {
+        guard left.count == right.count else {
+            return false
+        }
+        for (leftElement, rightElement) in zip(left, right) {
+            guard try leftElement.equals(rightElement, depth: depth + 1, budget: &budget) else {
+                return false
+            }
+        }
+        return true
+    }
+
+    private static func pairsEqual(
+        _ left: LiquidObject, _ right: LiquidObject, depth: Int, budget: inout Int
+    ) throws -> Bool {
+        guard left.count == right.count else {
+            return false
+        }
+        for pair in left {
+            guard let other = right[pair.key], try pair.value.equals(other, depth: depth + 1, budget: &budget) else {
+                return false
+            }
+        }
+        return true
     }
 
     /// Whether the value equals the `empty` literal: an empty string, array or object.
@@ -67,9 +107,12 @@ extension LiquidValue {
 
     /// Whether `self` contains `element`, as Liquid's `contains` decides it, spending at most
     /// ``defaultTraversalBudget``: see ``liquidContains(_:budget:)``.
-    package func liquidContains(_ element: LiquidValue) -> Bool {
+    ///
+    /// - Throws: ``ValueTraversalFailure/tooDeep`` when the search reaches values nested deeper than
+    ///   ``maxTraversalDepth``.
+    package func liquidContains(_ element: LiquidValue) throws -> Bool {
         var budget = Self.defaultTraversalBudget
-        return liquidContains(element, budget: &budget)
+        return try liquidContains(element, budget: &budget)
     }
 
     /// Whether `self` contains `element`, as Liquid's `contains` decides it: a substring of a string (the element is
@@ -77,21 +120,25 @@ extension LiquidValue {
     /// array, a key of an object, or an integer of a range. Anything else, and a `nil` or `false` element, contains
     /// nothing.
     ///
-    /// It spends `budget` as ``liquidEquals(_:budget:)`` does, a point per KiB of the string searched; when the budget
-    /// runs out the answer is `false` and `budget` is negative.
-    package func liquidContains(_ element: LiquidValue, budget: inout Int) -> Bool {
+    /// It spends `budget` as ``liquidEquals(_:budget:)`` does, and ``textCost(_:)`` of both strings for a substring
+    /// search; when the budget runs out the answer is `false` and `budget` is negative.
+    ///
+    /// - Throws: ``ValueTraversalFailure/tooDeep`` when the search reaches values nested deeper than
+    ///   ``maxTraversalDepth``.
+    package func liquidContains(_ element: LiquidValue, budget: inout Int) throws -> Bool {
         guard element.isTruthy else {
             return false
         }
         switch resolvedForOutput {
         case .string(let text), .safe(let text):
-            budget -= 1 + Self.kibibytes(text.utf8.count)
-            guard budget >= 0, let needle = element.rubyString(budget: &budget) else {
-                return false
-            }
-            return ByteSearch.contains(text, needle)
+            return try Self.search(text, for: element, budget: &budget)
         case .array(let elements):
-            return elements.contains { budget >= 0 && $0.liquidEquals(element, budget: &budget) }
+            for candidate in elements where budget >= 0 {
+                if try candidate.liquidEquals(element, budget: &budget) {
+                    return true
+                }
+            }
+            return false
         case .object(let object):
             return element.stringValue.map { object[$0] != nil } ?? false
         case .range(let range):
@@ -101,9 +148,21 @@ extension LiquidValue {
         }
     }
 
+    /// Whether `text` contains `element` as Ruby's `to_s` writes it, charged for both strings before the search.
+    private static func search(_ text: String, for element: LiquidValue, budget: inout Int) throws -> Bool {
+        budget -= 1
+        guard budget >= 0, let needle = try element.rubyString(budget: &budget) else {
+            return false
+        }
+        budget -= textCost(text.utf8.count) + textCost(needle.utf8.count)
+        return budget >= 0 && ByteSearch.contains(text, needle)
+    }
+
     /// The value as Ruby's `to_s` writes it: an array or a hash inspected, anything else as it is output. `nil` when
-    /// the budget runs out or the value nests too deeply.
-    private func rubyString(budget: inout Int) -> String? {
+    /// the budget runs out, which leaves it negative.
+    ///
+    /// - Throws: ``ValueTraversalFailure/tooDeep`` when the value nests too deeply to inspect.
+    private func rubyString(budget: inout Int) throws -> String? {
         if let piece = outputPiece {
             return piece.text
         }
@@ -112,6 +171,8 @@ extension LiquidValue {
         defer { budget = remaining }
         do {
             try RubyInspection.write(self, visit: { try Self.spend(&remaining) }) { text += $0 }
+        } catch let failure as ValueTraversalFailure where failure == .tooDeep {
+            throw failure
         } catch {
             remaining = -1
             return nil
@@ -157,18 +218,32 @@ extension LiquidValue {
             self = left < right ? .ascending : (left == right ? .same : .descending)
         }
 
+        /// Orders two byte sequences lexicographically, in one pass.
         init<Bytes: Sequence<UInt8>>(bytesOf left: Bytes, _ right: Bytes) {
-            guard !left.elementsEqual(right) else {
-                self = .same
-                return
+            var leftBytes = left.makeIterator()
+            var rightBytes = right.makeIterator()
+            while let leftByte = leftBytes.next() {
+                guard let rightByte = rightBytes.next() else {
+                    self = .descending
+                    return
+                }
+                if leftByte != rightByte {
+                    self = leftByte < rightByte ? .ascending : .descending
+                    return
+                }
             }
-            self = left.lexicographicallyPrecedes(right) ? .ascending : .descending
+            self = rightBytes.next() == nil ? .same : .ascending
         }
     }
 
-    /// The whole KiB in `bytes`: the unit in which work on text is charged.
-    package static func kibibytes(_ bytes: Int) -> Int {
-        bytes >> 10
+    /// How many bytes of text one point of render score pays for, measured so that a point of work on text takes
+    /// about as long as a point for a node: comparing, searching, measuring or writing text costs one point per
+    /// this many bytes.
+    package static let textBytesPerPoint = 32
+
+    /// The render score charged for working through `bytes` bytes of text.
+    package static func textCost(_ bytes: Int) -> Int {
+        bytes / textBytesPerPoint
     }
 
     private var textValue: String.UTF8View? {
