@@ -1,0 +1,61 @@
+import Liquid
+import LiquidTestSupport
+import Testing
+
+@Suite("tablerow")
+struct TablerowTagTests {
+    @Test func attributes() throws {
+        let source = "{% tablerow p in products cols: 3, limit: 4 offset: 1 %}{{ p }}{% endtablerow %}"
+        #expect(try TestEnvironments.dump(source) == "tablerow(p in products cols: 3 limit: 4 offset: 1){{{p}}}")
+        #expect(try TestEnvironments.dump("{% tablerow i in (1..3) %}{% endtablerow %}") == "tablerow(i in (1..3)){}")
+    }
+
+    @Test func unknownAttributesAreErrorsOnlyInStrictMode() throws {
+        let source = "{% tablerow p in products rows: 2 %}{% endtablerow %}"
+        #expect(
+            TestEnvironments.parseError(source)?.message
+                == "Invalid attribute 'rows' in tablerow. Valid attributes are cols, limit and offset")
+        #expect(try TestEnvironments.dump(source, .lax) == "tablerow(p in products){}")
+        let template = try TestEnvironments.environment(.warn).parse(source)
+        #expect(template.warnings.count == 1)
+    }
+
+    @Test(arguments: [
+        (
+            "{% tablerow p %}{% endtablerow %}",
+            "Syntax Error in 'table_row loop' - Valid syntax: table_row [item] in [collection] cols=3"
+        ),
+        ("{% tablerow p in c %}", "'tablerow' tag was never closed"),
+        ("{% tablerow p in c %}{% else %}{% endtablerow %}", "tablerow tag does not expect 'else' tag"),
+    ])
+    func errors(source: String, message: String) {
+        #expect(TestEnvironments.parseError(source)?.message == message)
+        #expect(TestEnvironments.parseError(source, .lax)?.message == message)
+    }
+
+    /// Shopify's lax `tablerow`: the leftmost `(\w+)\s+in\s+(QuotedFragment+)`, then every `name: value` anywhere.
+    @Test(arguments: [
+        ("{% tablerow p in c cols %}{% endtablerow %}", "tablerow(p in c){}"),
+        ("{% tablerow , p in c cols:2 junk %}{% endtablerow %}", "tablerow(p in c cols: 2){}"),
+        ("{% tablerow -x p in c, limit: 1, %}{% endtablerow %}", "tablerow(p in c limit: 1){}"),
+        (
+            "{% tablerow p in (1..3) offset:1 cols: 2 more %}{% endtablerow %}",
+            "tablerow(p in (1..3) cols: 2 offset: 1){}"
+        ),
+    ])
+    func laxModesRecover(source: String, expected: String) throws {
+        #expect(TestEnvironments.parseError(source)?.kind == .syntax)
+        #expect(try TestEnvironments.dump(source, .lax) == expected)
+        #expect(try TestEnvironments.environment(.warn).parse(source).warnings.count == 1)
+    }
+
+    @Test(arguments: [
+        "{% tablerow p %}{% endtablerow %}", "{% tablerow in c %}{% endtablerow %}",
+        "{% tablerow p in %}{% endtablerow %}",
+    ])
+    func laxModesStillRejectAMissingDeclaration(source: String) {
+        #expect(
+            TestEnvironments.parseError(source, .lax)?.message
+                == "Syntax Error in 'table_row loop' - Valid syntax: table_row [item] in [collection] cols=3")
+    }
+}

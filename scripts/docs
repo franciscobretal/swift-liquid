@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Builds the DocC documentation of the Liquid module into .build/Liquid.doccarchive.
+# Uses the docc that ships with the Swift toolchain, so the package needs no
+# documentation plugin dependency.
+#
+# Usage: scripts/docs [--warnings-as-errors] [any other docc convert flag]
+#
+# For a site that can be served from a subpath, such as GitHub Pages, add
+#   --transform-for-static-hosting --hosting-base-path swift-liquid
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+# Graphs left by an earlier run must not stand in for this one's.
+find .build -type d -name symbolgraph -prune -exec rm -rf {} + 2>/dev/null || true
+
+# dump-symbol-graph also tries the package's test module, which fails on macOS unless the tests were built.
+# Only the Liquid graph matters, and its absence is checked below.
+if ! swift package dump-symbol-graph --minimum-access-level public >/dev/null; then
+    echo "docs: dump-symbol-graph reported errors; continuing if the Liquid graph was produced" >&2
+fi
+
+liquid_graphs=.build/symbol-graphs-liquid
+rm -rf "$liquid_graphs" && mkdir -p "$liquid_graphs"
+find .build -path "$liquid_graphs" -prune -o \( -name 'Liquid.symbols.json' -o -name 'Liquid@*.symbols.json' \) -path '*symbolgraph*' -exec cp {} "$liquid_graphs"/ \;
+if [ -z "$(ls -A "$liquid_graphs")" ]; then
+    echo "docs: no symbol graph for Liquid was produced" >&2
+    exit 1
+fi
+
+docc_bin=$(command -v docc || xcrun --find docc)
+"$docc_bin" convert Sources/Liquid/Liquid.docc \
+    --fallback-display-name Liquid \
+    --fallback-bundle-identifier io.github.franciscobretal.swift-liquid \
+    --additional-symbol-graph-dir "$liquid_graphs" \
+    --output-path .build/Liquid.doccarchive \
+    "$@"
+echo "docs: .build/Liquid.doccarchive"

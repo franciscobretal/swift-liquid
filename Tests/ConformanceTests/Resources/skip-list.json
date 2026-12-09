@@ -1,0 +1,390 @@
+[
+  {
+    "name": "range, float from a variable is an error",
+    "reason": "Render time: range bounds are evaluated, and rejected when not integers, when the template renders."
+  },
+  {
+    "name": "filters, abs, unexpected argument",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, append, missing argument",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, append, too many arguments",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, at least, missing arg",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, at least, too many args",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, at most, missing arg",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, at most, too many args",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, base64 decode, not a string",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, base64 decode, unexpected argument",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, base64 encode, unexpected argument",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, base64 url safe decode, not a string",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, base64 url safe decode, unexpected argument",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, base64 url safe encode, unexpected argument",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, capitalize, unexpected argument",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, ceil, unexpected argument",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, compact, too many arguments",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, concat, missing argument is an error",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, concat, non array-like argument is an error",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, concat, undefined argument is an error",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, date, missing argument",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, date, too many arguments",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, default, too many arguments",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, divided by, arg string not a number",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, divided by, divied by zero",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, divided by, too many args",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, divided by, undefined argument",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, downcase, unexpected argument",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, escape, unexpected argument",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, escape once, unexpected argument",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, floor, unexpected argument",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, has, array of ints, string argument, default value",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, join, too many arguments",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, lstrip, unexpected argument",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, map, array containing a non object",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, map, left value not an array",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, minus, too many args",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, modulo, arg string not a number",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, modulo, too many args",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, modulo, undefined argument",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, newline to br, unexpected argument",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, plus, too many args",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, prepend, missing argument",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, prepend, too many arguments",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, reject, array containing an int, default value",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, reject, missing argument",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, reject, too many arguments",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, remove, missing argument",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, remove, too many arguments",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, remove first, missing argument",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, remove first, too many arguments",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, remove last, missing argument",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, remove last, too many arguments",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, replace, missing arguments",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, replace, too many arguments",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, replace first, missing arguments",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, replace first, too many arguments",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, replace last, missing argument",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, replace last, missing arguments",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, replace last, too many arguments",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, reverse, unexpected argument",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, round, too many args",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, rstrip, unexpected argument",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, size, unexpected argument",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, slice, first argument is a float",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, slice, first argument not an integer",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, slice, missing arguments",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, slice, second argument is a float",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, slice, second argument not an integer",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, slice, too many arguments",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, slice, undefined first argument",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, sort, incompatible types",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, sort, too many arguments",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, split, missing argument",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, split, too many arguments",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, strip, unexpected argument",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, strip html, unexpected argument",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, strip newlines, unexpected argument",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, sum, properties arguments with non-hash items",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, times, missing arg",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, times, too many args",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, truncate, too many arguments",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, truncate, undefined first argument",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, truncatewords, too many arguments",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, truncatewords, undefined first argument",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, uniq, too many arguments",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, upcase, unexpected argument",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, url decode, unexpected argument",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, url encode, unexpected argument",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, where, left value is not an array",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, where, missing argument",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "filters, where, too many arguments",
+    "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  },
+  {
+    "name": "tags, for, limit is a non-number string",
+    "reason": "Render time: for's limit and offset are evaluated, and rejected when not numbers, when the loop runs."
+  },
+  {
+    "name": "tags, for, limit is not a string or number",
+    "reason": "Render time: for's limit and offset are evaluated, and rejected when not numbers, when the loop runs."
+  },
+  {
+    "name": "tags, for, offset is a non-number string",
+    "reason": "Render time: for's limit and offset are evaluated, and rejected when not numbers, when the loop runs."
+  },
+  {
+    "name": "tags, for, offset is not a string or number",
+    "reason": "Render time: for's limit and offset are evaluated, and rejected when not numbers, when the loop runs."
+  },
+  {
+    "name": "tags, if, string greater than int",
+    "reason": "Render time: comparing a string with a number fails when the condition is evaluated."
+  }
+]
