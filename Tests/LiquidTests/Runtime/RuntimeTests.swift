@@ -67,13 +67,22 @@ struct RuntimeTests {
         #expect(environment.partials == nil)
     }
 
+    @Test func everyEnvironmentHasTheStandardFilters() throws {
+        #expect(Environment().filters.count == 61)
+        #expect(Environment().filters["upcase"]?.isUndefined == false)
+        let loud = Filter(name: "upcase") { _, _ in "replaced" }
+        let replaced = Environment(filters: [loud])
+        #expect(replaced.filters.count == 61)
+        #expect(try replaced.filters["upcase"]?.function("x", FilterArguments(), FilterContext()) == "replaced")
+    }
+
     @Test func hostFiltersAndTagsAreRegistered() throws {
         let first = Filter(name: "shout") { input, _ in input }
         let second = Filter(name: "shout") { _, _ in "replaced" }
         let environment = try Environment(
             undefined: .strict, outputEscaping: .none, filters: [first, second], tags: [ShoutTag.self],
             partials: Pages())
-        #expect(environment.filters.count == 1)
+        #expect(environment.filters.count == Environment().filters.count + 1)
         #expect(try environment.filters["shout"]?.function("x", FilterArguments(), FilterContext()) == "replaced")
         #expect(environment.filters["shout"]?.isUndefined == false)
         #expect(environment.tags["shout"] != nil)

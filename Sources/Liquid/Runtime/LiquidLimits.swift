@@ -9,8 +9,8 @@
 /// ```
 ///
 /// Breaching a limit throws a ``LiquidError`` of kind ``LiquidError/Kind/limitExceeded(_:)``, whose ``LimitKind``
-/// names the limit. Parsing enforces ``maxSourceBytes`` and ``maxParseDepth``; rendering enforces the others as the
-/// work happens. A render can override the environment's limits with ``RenderOptions/limits``.
+/// names the limit. Parsing enforces ``maxSourceBytes`` and ``maxParseDepth``; rendering, and the standard filters
+/// for ``maxAssignBytes``, enforce the others as the work happens. A render can override the environment's limits with ``RenderOptions/limits``.
 public struct LiquidLimits: Sendable, Hashable {
     /// The largest template source accepted, in UTF-8 bytes, checked before lexing. Default 1 MiB.
     public var maxSourceBytes: Int

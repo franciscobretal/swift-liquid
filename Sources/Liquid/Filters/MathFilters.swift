@@ -1,0 +1,67 @@
+/// The arithmetic filters. Inputs and arguments are read as Shopify reads them (see ``FilterNumber``): integer
+/// arithmetic is checked, and floats are computed as exact decimals where they fit, so `0.1 | plus: 0.2` is `0.3`.
+enum MathFilters {
+    static let all: [Filter] = [
+        abs, plus, minus, times, dividedBy, modulo, round, ceil, floor, atLeast, atMost,
+    ]
+
+    static let abs = FilterBuilder.make("abs") { input, _ in
+        switch try FilterNumber(input) {
+        case .integer(let number):
+            guard let magnitude = Int(exactly: number.magnitude) else {
+                throw FilterError.integerOverflow
+            }
+            return .int(magnitude)
+        case .float(let number):
+            return .double(number.magnitude)
+        }
+    }
+
+    static let plus = binary("plus") { try $0.adding($1) }
+    static let minus = binary("minus") { try $0.subtracting($1) }
+    static let times = binary("times") { try $0.multiplying(by: $1) }
+    static let dividedBy = binary("divided_by") { try $0.divided(by: $1) }
+    static let modulo = binary("modulo") { try $0.modulo($1) }
+
+    static let round = FilterBuilder.make("round", optional: 1) { input, run in
+        let places = try FilterNumber(run.argument(0) ?? .int(0)).truncatedPlaces
+        switch try FilterNumber(input) {
+        case .integer(let number): return .int(try Rounding.integer(number, toPlaces: places))
+        case .float(let number) where places < 1: return .int(try Rounding.wholeNumber(number, toPlaces: places))
+        case .float(let number): return .double(Rounding.float(number, toPlaces: places))
+        }
+    }
+
+    static let ceil = FilterBuilder.make("ceil") { input, _ in
+        .int(try Rounding.toInteger(FilterNumber(input), rule: .up))
+    }
+
+    static let floor = FilterBuilder.make("floor") { input, _ in
+        .int(try Rounding.toInteger(FilterNumber(input), rule: .down))
+    }
+
+    static let atLeast = FilterBuilder.make("at_least", required: 1) { input, run in
+        try bounded(input, run, keepBoundWhen: .descending)
+    }
+
+    static let atMost = FilterBuilder.make("at_most", required: 1) { input, run in
+        try bounded(input, run, keepBoundWhen: .ascending)
+    }
+
+    private static func binary(
+        _ name: String, _ operation: @escaping @Sendable (FilterNumber, FilterNumber) throws -> FilterNumber
+    ) -> Filter {
+        FilterBuilder.make(name, required: 1) { input, run in
+            try operation(FilterNumber(input), FilterNumber(run.argument(0) ?? .null)).value
+        }
+    }
+
+    /// The input, or the argument when it compares to the input as `order`.
+    private static func bounded(_ input: LiquidValue, _ run: FilterRun, keepBoundWhen order: LiquidValue.Order) throws
+        -> LiquidValue
+    {
+        let bound = try FilterNumber(run.argument(0) ?? .null).value
+        let value = try FilterNumber(input).value
+        return bound.numericOrder(comparedTo: value) == order ? bound : value
+    }
+}

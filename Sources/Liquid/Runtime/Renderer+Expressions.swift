@@ -66,21 +66,33 @@ extension Renderer {
 
     // MARK: Filters
 
-    /// Calls a filter, counting a point for the call and the cost of what it returns, which is checked against
-    /// ``LiquidLimits/maxAssignBytes``.
+    /// Calls a filter, counting a point for the call, the cost of what it returns, which is checked against
+    /// ``LiquidLimits/maxAssignBytes``, and, for a standard filter, the cost of what it read, at the rate for text.
     @inline(never)
     private func apply(_ call: FilterCall, to input: LiquidValue) throws -> LiquidValue {
         try countNode()
         let arguments = call.positional.isEmpty && call.keyword.isEmpty ? Self.noArguments : try arguments(of: call)
         let result: LiquidValue
+        var work = 0
         do {
-            result = try call.filter.function(input, arguments, state.filterContext)
+            result = try run(call.filter, input, arguments, work: &work)
         } catch {
+            try charge(LiquidValue.textCost(work))
             throw located(error, at: call.sourceOffset)
         }
+        try charge(LiquidValue.textCost(work))
         try checkAssignCost(of: result, at: call.sourceOffset)
         try charge(LiquidValue.textCost(result.assignCost))
         return result
+    }
+
+    private func run(
+        _ filter: Filter, _ input: LiquidValue, _ arguments: FilterArguments, work: inout Int
+    ) throws -> LiquidValue {
+        guard let metered = filter.metered else {
+            return try filter.function(input, arguments, state.filterContext)
+        }
+        return try metered(input, arguments, state.filterContext, &work)
     }
 
     private func arguments(of call: FilterCall) throws -> FilterArguments {

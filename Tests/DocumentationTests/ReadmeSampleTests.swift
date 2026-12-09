@@ -49,9 +49,19 @@ struct ReadmeSampleTests {
         #expect(html == "<h1>Draft</h1>")
     }
 
-    @Test func standardFiltersAreNotDefinedYet() {
-        #expect(throws: LiquidError.self) { try Environment().parse("{{ post.title | upcase }}") }
-        #expect((try? Environment(syntax: .lax).parse("{{ post.title | upcase }}")) != nil)
+    @Test func standardFiltersAreDefined() {
+        #expect((try? Environment().parse("{{ post.title | upcase }}")) != nil)
+        let error = thrownLiquidError { try Environment().parse("{{ post.title | shout }}") }
+        #expect(error?.kind == .undefinedFilter)
+        #expect(Environment().filters.count == 61)
+    }
+
+    @Test func filters() throws {
+        let date = Environment().filters["date"]
+        let context = FilterContext(now: 1_700_000_000, utcOffset: 3600)
+        let stamp = try date?.function("now", FilterArguments(positional: ["%b %-d, %Y %H:%M"]), context)
+        #expect(stamp == "Nov 14, 2023 23:13")
+        // "Nov 14, 2023 23:13"
     }
 
     @Test func renderingUntrustedTemplates() {
