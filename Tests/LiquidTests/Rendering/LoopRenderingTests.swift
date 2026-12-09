@@ -120,10 +120,19 @@ struct LoopRenderingTests {
         #expect(Rendering.error("{{ (a..1) }}", ["a": "99999999999999999999"])?.message == "invalid integer")
     }
 
-    @Test func offsetAndLimitOverflowIsAnError() {
-        let error = Rendering.error("{% for i in list offset: big limit: big %}{% endfor %}", globals)
-        #expect(error?.kind == .render)
-        #expect(error?.message == "The loop's offset and limit overflow")
+    /// Each source and output pair was rendered by Shopify Liquid 5.14.1 on Ruby 3.3, whose integers do not overflow.
+    @Test(arguments: [
+        ("-9223372036854775807", "-9223372036854775807", ""), ("-9223372036854775807", "9223372036854775807", ""),
+        ("9223372036854775807", "-9223372036854775807", ""), ("9223372036854775807", "9223372036854775807", ""),
+        ("1", "-9223372036854775807", ""), ("-1", "-1", ""), ("2", "9223372036854775807", "3"),
+        ("-9223372036854775807", "9223372036854775807", ""), ("-2", "3", "1"),
+    ])
+    func offsetAndLimitAtTheEdgesOfIntSliceAsRubyDoes(offset: String, limit: String, expected: String) throws {
+        let loop = "{% for i in (1..3) offset: \(offset) limit: \(limit) %}{{ i }}{% endfor %}"
+        #expect(try Rendering.render(loop) == expected)
+        let table = "{% tablerow i in (1..3) offset: \(offset) limit: \(limit) %}{{ i }}{% endtablerow %}"
+        let cells = expected.enumerated().map { "<td class=\"col\($0.offset + 1)\">\($0.element)</td>" }.joined()
+        #expect(try Rendering.render(table) == "<tr class=\"row1\">\n\(cells)</tr>\n")
     }
 
     @Test func dropsIterateTheirElements() throws {

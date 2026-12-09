@@ -101,11 +101,7 @@ extension Renderer {
     }
 
     private func tablerowLimit(_ expression: Expression, from: Int) throws -> Int {
-        let (to, overflow) = try truncatedInteger(try evaluate(expression)).addingReportingOverflow(from)
-        guard !overflow else {
-            throw failure(.render, "The table's offset and limit overflow")
-        }
-        return to
+        LoopSegment.end(from: from, limit: try truncatedInteger(try evaluate(expression)))
     }
 
     /// One cell: the body between `<td>` and `</td>`, then a new row after the last column.

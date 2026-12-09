@@ -158,11 +158,7 @@ extension Renderer {
         if case .null = value {
             return nil
         }
-        let (to, overflow) = try strictInteger(value).addingReportingOverflow(from)
-        guard !overflow else {
-            throw failure(.render, "The loop's offset and limit overflow")
-        }
-        return to
+        return LoopSegment.end(from: from, limit: try strictInteger(value))
     }
 
     /// The innermost `for` loop rendering in this template or the `include`s it entered, the parent of a loop that

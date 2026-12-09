@@ -76,13 +76,12 @@ struct TablerowRenderingTests {
         #expect(try cells("{% tablerow i in (1..4) limit: x %}{% endtablerow %}") == 0)
     }
 
-    @Test func invalidAttributesFail() {
+    @Test func invalidAttributesFail() throws {
         #expect(Rendering.error("{% tablerow i in (1..2) cols: true %}{% endtablerow %}")?.message == "invalid integer")
         #expect(
             Rendering.error("{% tablerow i in (1..2) offset: list %}{% endtablerow %}", ["list": [1]])?.message
                 == "invalid integer")
-        let overflow = Rendering.error(
-            "{% tablerow i in (1..2) offset: n limit: n %}{% endtablerow %}", ["n": .int(Int.max)])
-        #expect(overflow?.message == "The table's offset and limit overflow")
+        let edge = "{% tablerow i in (1..2) offset: n limit: n %}{% endtablerow %}"
+        #expect(try Rendering.render(edge, ["n": .int(Int.max)]) == "<tr class=\"row1\">\n</tr>\n")
     }
 }

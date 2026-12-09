@@ -50,6 +50,16 @@ struct LoopSegment {
         }
     }
 
+    /// `from + limit`, the end of a slice, saturated at the bounds of `Int`. Ruby's integers do not overflow, and
+    /// a saturated end selects the same elements, since no collection reaches either bound.
+    static func end(from: Int, limit: Int) -> Int {
+        let (end, overflow) = from.addingReportingOverflow(limit)
+        guard overflow else {
+            return end
+        }
+        return limit > 0 ? Int.max : Int.min
+    }
+
     private static func values(of collection: LiquidValue) -> [LiquidValue] {
         switch collection {
         case .array(let elements): elements
