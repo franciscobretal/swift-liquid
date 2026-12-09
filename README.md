@@ -135,7 +135,7 @@ let environment = Environment(limits: limits)
 | `maxParseDepth` | 100 (at most 128) | nesting of blocks, and separately of expressions | when parsing, before each nested level |
 | `maxPartialDepth` | 32 | the chain of `render` and `include` | when rendering, before each partial loads |
 | `maxLoopIterations` | 1,000,000 | loop iterations across one render | when rendering, before each iteration |
-| `maxRenderScore` | 10,000,000 | work: nodes, iterations, comparisons, filter calls, and each KiB scanned | when rendering, before the work |
+| `maxRenderScore` | 10,000,000 | work: nodes, iterations, comparisons, filter calls, and each 32 bytes of text scanned | when rendering, before the work |
 | `maxOutputBytes` | 8 MiB | UTF-8 bytes of output | when rendering, before each write |
 | `maxAssignBytes` | 8 MiB | all `assign` and `capture` values of one render, added up; each filter result | when rendering, before the value is stored |
 | `maxRenderDuration` | none | wall-clock time of one render | when rendering, as the render score grows, when a loop starts and after loading a partial |

@@ -29,7 +29,8 @@ public struct LiquidLimits: Sendable, Hashable {
     /// The total work of one render, in points. Default 10,000,000.
     ///
     /// One point for each node evaluated, loop iteration, comparison, `when` value and filter call, plus one for each
-    /// KiB of text written, compared, searched or parsed from a partial, and each element of a value walked.
+    /// 32 bytes of text written, compared, searched or measured, each 4 bytes of partial source parsed, and each
+    /// element of a value walked, so that a point costs about the same time whatever the work.
     public var maxRenderScore: Int
     /// The largest output of one render, in UTF-8 bytes. Default 8 MiB.
     public var maxOutputBytes: Int

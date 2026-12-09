@@ -118,7 +118,7 @@ Every limit has a safe default and is checked where the work happens, never afte
 | `maxParseDepth` | 100, at most 128 | before each nested block or expression |
 | `maxPartialDepth` | 32 | on entering `render`/`include`, before the partial is loaded; a partial may render itself, as in Shopify |
 | `maxLoopIterations` | 1,000,000 | per iteration, total across the render |
-| `maxRenderScore` | 10,000,000 | one point per node evaluated, loop iteration, comparison, `when` value and filter call (Ruby's `render_score`), plus one per KiB written, compared, searched or parsed and per element walked |
+| `maxRenderScore` | 10,000,000 | one point per node evaluated, loop iteration, comparison, `when` value and filter call (Ruby's `render_score`), plus one per 32 bytes of text written, compared, searched or measured, per 4 bytes of partial source parsed, and per element walked |
 | `maxOutputBytes` | 8 MiB | on every write |
 | `maxAssignBytes` | 8 MiB | a running total of every `assign`/`capture` in the render, with no credit on overwrite; each string or array a filter builds on its own |
 | `deadline` | none (host sets it per render) | when the render score crosses each multiple of 1,024, when a loop starts and after each `PartialSource` call, against `ContinuousClock` |
