@@ -1,0 +1,201 @@
+# swift-liquid — architecture
+
+swift-liquid is a Liquid template engine for Swift. It is written for one hard case: **rendering templates that the host did not write, in a long-running process that may be rendering many other templates at the same time.** Three properties follow from that case and are not negotiable:
+
+1. **Bounded.** No template can run longer, nest deeper, allocate more or write more than the host allows. Every limit is on by default.
+2. **Inspectable.** A host can ask what a template reads and what it renders before running it, and validate it against its own rules.
+3. **Fast.** Templates are parsed once and rendered many times, concurrently, from immutable values.
+
+Compatibility target: **Shopify Liquid 5**, measured by the Golden Liquid suite and Shopify's liquid-spec. A deviation is a bug unless it is listed, with its reason, in the conformance skip list.
+
+## Shape
+
+```mermaid
+flowchart LR
+    src["source String"] --> lexer["Lexer"]
+    lexer -->|"[Token]"| parser["Parser"]
+    parser -->|"AST (immutable, Sendable)"| template["Template"]
+    template --> renderer["Renderer"]
+    ctx["globals: [String: LiquidValue]"] --> renderer
+    renderer --> out["String"]
+    template --> analysis["Analyzer"]
+    analysis --> report["TemplateAnalysis"]
+    env["Environment<br/>(tags, filters, limits, options)"] -.-> parser
+    env -.-> renderer
+```
+
+One SwiftPM product, `Liquid`, one module, **no dependencies**. A single module keeps the hot path inside one optimisation unit and the public surface deliberate. Folders inside it:
+
+| Folder | Holds |
+|---|---|
+| `Values/` | `LiquidValue`, `LiquidDrop`, truthiness, equality, comparison, conversion to output |
+| `Syntax/` | `TemplateLocation`, `Token`, `Lexer`, `Parser`, `Expression`, `Node` (the AST, internal until the visitor) |
+| `Runtime/` | `Environment`, `Template`, `Renderer`, `RenderState` (scopes, counters), `OutputBuffer`, `LiquidLimits`, `LiquidError` |
+| `Tags/` | Each standard tag: its parsing and its rendering, one file per tag |
+| `Filters/` | Standard filters by group: `StringFilters`, `ArrayFilters`, `MathFilters`, `HTMLFilters`, `URLFilters`, `DateFilters` |
+| `Extensions/` | The public protocols for custom tags, blocks, filters and partial sources |
+| `Analysis/` | `TemplateAnalysis`, the analyzer and the public AST visitor |
+
+Tests: `Tests/LiquidTests` (unit, per component) and `Tests/ConformanceTests` (Golden Liquid, vendored at a pinned commit with its licence and a `skip-list.json` of named cases and reasons). Benchmarks live in a separate package under `Benchmarks/` so the library itself never gains a dependency.
+
+## Public API (the shape every milestone builds towards)
+
+```swift
+let environment = Environment(
+    limits: .default,                 // every limit on
+    syntax: .strict,                  // .lax | .warn | .strict — Shopify's default is lax
+    undefined: .lenient,              // .lenient (renders nothing) | .strict (throws)
+    outputEscaping: .html,            // .none | .html — Shopify never escapes; see "Escaping"
+    filters: [myFilter],              // added to the standard set
+    tags: [MyTag.self],               // added to the standard set
+    partials: mySource                // any PartialSource
+)
+
+let template = try environment.parse(source, name: "templates/article")   // Template: Sendable, immutable
+let html = try template.render(["article": articleValue, "blog": blogValue]) // synchronous
+let report = template.analyze(followingPartials: true)                  // TemplateAnalysis
+```
+
+- `Environment` is an immutable `Sendable` struct. Hosts build one per configuration and share it.
+- **Two defaults differ from Shopify, on purpose:** `syntax: .strict` (Shopify parses lax) and `outputEscaping: .html` (Shopify never escapes). Both fail safe for a host that renders templates it did not write. Shopify's behaviour is one line away: `Environment(syntax: .lax, outputEscaping: .none)`.
+- An environment that registers custom tags is built with the throwing initialiser: a tag that reuses a standard tag's name, or another custom tag's, is an `.argument` error rather than a silent override.
+- `Template.warnings` holds the first 100 problems `.warn` mode recovered from, each with its location; `omittedWarningCount` counts the rest, so a hostile template cannot make the parser store one per tag.
+- `Template` is an immutable `Sendable` value holding the AST. Rendering never mutates it, so one template renders on any number of threads at once.
+- **Rendering is synchronous.** The host loads all data before it renders. There is no async I/O inside a render, which is what makes the deadline, the counters and the output size exact.
+- `render` has an overload taking per-render overrides (`limits`, a `deadline`, extra registers), and one that writes into a caller-supplied `OutputBuffer`.
+
+## Values
+
+```swift
+public enum LiquidValue: Sendable, Hashable {
+    case null
+    case bool(Bool)
+    case int(Int)
+    case double(Double)
+    case string(String)
+    case safe(String)             // HTML already safe to emit; never escaped again
+    case array([LiquidValue])
+    case object(LiquidObject)     // insertion-ordered String-keyed map
+    case range(LiquidRange)       // iterated lazily, never materialised
+    case drop(AnyLiquidDrop)      // host object resolved key by key
+}
+```
+
+- `LiquidValue` is `Decodable`, so a host passes JSON straight through (`JSONDecoder` at the host's edge; the library itself does not import Foundation for this). Decoding nests one call per level, so arrays and objects deeper than `LiquidValue.defaultMaxDecodingDepth` (128) fail with `DecodingError.dataCorrupted`; a host sets another cap with `decoder.userInfo.liquidMaxDecodingDepth`. At 128 levels decoding fits a 512 KiB thread stack in debug builds.
+- `LiquidRange` rather than `ClosedRange<Int>`: Liquid allows a range whose lower bound is above its upper bound (it iterates nothing), which `ClosedRange` traps on.
+- `empty` and `blank` are **expression literals**, not values: they only exist as the right side of a comparison.
+- Liquid truthiness: only `null` and `bool(false)` are falsy.
+- `LiquidDrop` is a synchronous protocol (`func value(for key: String) -> LiquidValue?`, plus optional `size`, iteration and `toLiquid`), boxed in `AnyLiquidDrop` so `LiquidValue` stays `Hashable` and `Sendable`.
+- Integer arithmetic is **checked**: overflow is a render error, never a trap. Division and modulo by zero are render errors.
+
+## Syntax
+
+- The **lexer** splits source into text, `{{ … }}` output and `{% … %}` tag tokens, applies whitespace control (`{{-`, `-}}`, `{%-`, `-%}`), and passes `raw` and `comment` bodies through verbatim, ending them where Shopify's tokenizer does. It hands tokens to the parser one at a time rather than building a token array.
+- Every token carries only its **byte offset**. Line and column are worked out only when something is reported (an error, a warning, a custom tag's location), from a line table built on first use, so a template that parses cleanly never pays for them. The reported `TemplateLocation` holds the template name, line, column and offset.
+- The **parser** keeps open blocks on an **explicit stack** and never recurses into a block body; it checks `limits.maxParseDepth` before each push. Expressions are recursive descent and check the same limit before each nested call. Freeing a parsed tree still recurses once per level, so `maxParseDepth` is clamped to `LiquidLimits.maxSafeParseDepth` (128), at which parsing and freeing fit a 512 KiB stack in debug builds with blocks and expressions both at the limit. Expressions use a small precedence parser: `or`/`and` (right associative, as in Shopify), comparisons, `contains`, ranges `(a..b)`, literals, paths (`a.b[c]["d"].size`), and filter chains with positional and keyword arguments.
+- `.lax` and `.warn` recover from markup the strict grammar rejects with byte-level equivalents of Shopify's lax regexes, which are searched in linear time. `case`, `when`, `assign` and `capture` are read with those regexes in every mode, because Shopify reads them that way in strict mode too.
+- **Filters are resolved at parse time.** The AST stores the filter itself, not its name, so rendering never looks a filter up. An unknown filter is a syntax error in `.strict`, and renders the input unchanged in `.lax`, as Shopify does.
+- The AST is a tree of `Node` values: an enum with one case per standard tag and `.custom(any LiquidNode)` for extension tags. Standard tags are enum cases rather than protocol conformances because the switch is cheaper on the hot path; cases with large payloads are `indirect`, so a node is at most 64 bytes. Comments and `doc` leave no node. Extension tags use the same `TagParser` API the standard ones are written against.
+- The AST is **internal** (`package` access, for the library's own test targets) until the public visitor lands with analysis, so its shape can still change without a breaking release.
+
+## Rendering
+
+- A tree-walking interpreter over the AST, writing UTF-8 into an `OutputBuffer`. The buffer counts bytes as it goes, so the output limit is exact and cheap.
+- `RenderState` holds the scope stack, the counters (render score, loop iterations, assign bytes, partial depth), the `cycle`/`increment` registers and the deadline. It is created per render and never shared.
+- `break` and `continue` are a returned control-flow signal, not thrown errors: throwing is for failures only.
+- Scope rules follow Shopify: `assign` and `capture` write to the template's outermost scope; `for` and `tablerow` push a scope for the loop variable and `forloop`; `render` starts an **isolated** scope holding only its arguments and the environment's globals; `include` shares the caller's scope (and is disabled by an option, since Shopify deprecates it).
+- Partials come from `PartialSource`, a synchronous protocol returning a parsed `Template` or source for a name. The engine keeps no cache and no mutable shared state: caching parsed partials is the host's job, which keeps the engine lock-free.
+
+## Limits
+
+Every limit has a safe default and is checked where the work happens, never after the fact:
+
+| Limit | Default | Checked |
+|---|---|---|
+| `maxSourceBytes` | 1 MiB | before lexing |
+| `maxParseDepth` | 100, at most 128 | before each nested block or expression |
+| `maxPartialDepth` | 32 | on entering `render`/`include`; a name already on the stack is a cycle and fails at once |
+| `maxLoopIterations` | 1,000,000 | per iteration, total across the render |
+| `maxRenderScore` | 10,000,000 | one point per node evaluated, plus one per loop iteration (Ruby's `render_score`) |
+| `maxOutputBytes` | 8 MiB | on every write |
+| `maxAssignBytes` | 8 MiB | on every `assign`/`capture` and every string or array a filter builds |
+| `deadline` | none (host sets it per render) | every 1,024 render-score points, against `ContinuousClock` |
+
+Breaching a limit throws `LiquidError` with `.limitExceeded(LimitKind)`, the template name and the location reached. The host decides what to do with it.
+
+## Escaping
+
+Shopify Liquid never escapes output, because a merchant's own data is trusted. A host whose templates and data come from different sources cannot assume that. `outputEscaping: .html` escapes every `{{ }}` output unless the value is `.safe`, which the host uses for HTML it has already sanitised, and which `escape`, `escape_once`, `raw`-style filters and the engine's own HTML-producing filters return. `.none` gives exact Shopify behaviour and is what the conformance suite runs under.
+
+## Analysis
+
+`template.analyze(followingPartials:)` returns a `TemplateAnalysis`:
+
+- **variables**: every path read (`article.title`, `settings.colors.primary`), with locations, split into **globals** (roots not assigned inside the template) and **locals**;
+- **filters** and **tags** used, with locations;
+- **partials**: every `render`/`include`, with its kind, its name (a literal, or marked dynamic), and **its arguments** as expression summaries, so a host can check them against a declared schema.
+
+It is built on a public visitor over the AST (`ASTVisitor`), which custom nodes take part in through `LiquidNode.children` and `LiquidNode.analyze(into:)`.
+
+## Rules for the code
+
+These are the rules reviews hold every change to.
+
+**Safety (the engine runs untrusted input):**
+
+- No `!`, `try!`, `as!`, `fatalError`, `precondition` or `unsafe*` APIs anywhere in `Sources/`. A crash takes down every render in the host process.
+- No unbounded recursion: every recursive function either checks a depth limit or recurses over a structure whose depth a limit already bounds.
+- No unchecked arithmetic on values from templates or data: use the `reportingOverflow` forms and throw.
+- No allocation sized by input before it is checked against a limit (`(1..n)` ranges, `times`, `slice`, `truncate`, padding).
+- No regular expressions built from template or data input.
+
+**Performance:**
+
+- Nothing is looked up by name during rendering that could be resolved at parse time.
+- No existentials, closures or dictionary lookups on the hot path where an enum case or a stored reference will do.
+- Strings are appended to the output buffer, never concatenated into temporaries.
+- Every optimisation claim is backed by a benchmark in `Benchmarks/`.
+
+**Clean code:**
+
+- Swift 6 language mode, strict concurrency, **no warnings**.
+- Flat functions: guard and return early, at most three levels of nesting, small functions whose names say what they do.
+- One type per file. Public API is documented with `///`; internal code is not commented unless the *why* is not obvious.
+- Tests use swift-testing (`import Testing`). Every tag and filter has tests for its normal behaviour, its edge cases and its failure modes; every limit has a test that breaches it.
+
+## Testing
+
+The engine's promise is that a template renders correctly or fails cleanly, never anything in between, so the test suite is part of the design and grows with every change. Six layers:
+
+| Layer | Where | What it proves |
+|---|---|---|
+| **Unit** | `Tests/LiquidTests/<Component>/` | Each lexer rule, parser production, value operation, tag, filter and limit, including edge cases and failure modes with their locations |
+| **End to end** | `Tests/EndToEndTests/` | Whole templates through the public API only (`Environment` → `parse` → `render` / `analyze`), from fixtures that look like real use: a layout with partials and `render` arguments, loops over data decoded from JSON, escaping of hostile strings, custom tags and filters, a partial cycle, every limit breached by a realistic template, the same `Template` rendered concurrently from many tasks |
+| **Conformance** | `Tests/ConformanceTests/` | Golden Liquid and Shopify's liquid-spec, with every skipped case named and explained |
+| **Property and fuzz** | `Tests/FuzzTests/` | Random and mutated templates and data never crash, never exceed a limit without throwing it, and parse to the same result twice |
+| **Performance** | `Benchmarks/` | Parse and render times and allocations, compared with a stored baseline |
+| **Documentation** | `Tests/DocumentationTests/` | Every Swift sample in the README, the DocC articles and the `///` comments compiles and does what the text says |
+
+**Coverage is measured and held:** `swift test --enable-code-coverage`, reported by `scripts/coverage`. The target is **at least 95 % of lines and 90 % of regions** in `Sources/` (Swift's coverage has no branch counters; a region is each side of a condition, each operand of a short-circuit, each `guard` exit), and CI fails when either drops below the recorded floor. Code that cannot be reached by a test is a sign it should not exist. Coverage is a floor, not the goal: a change is tested when its behaviour, edges and failures are, whatever the percentage says.
+
+## Milestones to 0.1
+
+1. **Foundation**: package, values, errors, locations, limits, lexer.
+2. **Parser and AST**: every standard tag and expression form, syntax modes, depth limits.
+3. **Renderer**: scopes, every standard tag rendered, partials, limits enforced, escaping.
+4. **Standard filters**.
+5. **Conformance**: Golden Liquid runner and skip list.
+6. **Extension API**: custom tags, blocks, filters, drops, partial sources.
+7. **Analysis**.
+8. **Hardening**: fuzzing, limit torture tests, an independent security review.
+9. **Performance**: benchmarks against other engines, profiling pass.
+10. **0.1**: documentation, CI on Linux and macOS, the repository made public.
+
+Each milestone ships its documentation with its code: its `///` comments, its DocC article in `Sources/Liquid/Liquid.docc`, the README section, and a test in `Tests/DocumentationTests` for every sample. The articles that exist cover what milestones 1–2 built (getting started, values, limits, syntax modes, errors, Shopify compatibility). Planned:
+
+| Milestone | Article |
+|---|---|
+| 3. Renderer | *Rendering*: render, per-render limits and the deadline, scopes; *Partials*: `render` and `include`, `PartialSource`; *Escaping*: `OutputEscaping`, `.safe` values |
+| 4. Standard filters | *Filters*: every standard filter, with its arguments and its errors |
+| 6. Extension API | *Extending*: custom filters, tags, blocks, drops and partial sources |
+| 7. Analysis | *Analysis*: `TemplateAnalysis` and the AST visitor |

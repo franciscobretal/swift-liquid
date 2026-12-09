@@ -1,0 +1,47 @@
+/// A filter, as in `{{ value | name: argument }}`.
+///
+/// Filters are resolved when a template is parsed: the syntax tree holds the filter itself, so rendering never looks
+/// one up by name. Add filters to an ``Environment``; one with a standard filter's name replaces it.
+///
+/// ```swift
+/// let initials = Filter(name: "initials") { input, _ in
+///     guard case .string(let name) = input else {
+///         return input
+///     }
+///     return .string(String(name.split(separator: " ").compactMap(\.first)))
+/// }
+/// let environment = Environment(filters: [initials])
+/// ```
+///
+/// The renderer, which is not built yet, calls ``function`` with the value on the filter's left and its
+/// ``FilterArguments``.
+public struct Filter: Sendable {
+    /// The function a filter runs: the value on its left and its arguments, returning the new value.
+    public typealias Function = @Sendable (_ input: LiquidValue, _ arguments: FilterArguments) throws -> LiquidValue
+
+    /// The name the filter is written with.
+    public let name: String
+    /// What the filter does.
+    public let function: Function
+    /// Whether this stands for a filter the environment does not define, kept in lax mode and returning its input.
+    package let isUndefined: Bool
+
+    /// Creates a filter.
+    ///
+    /// - Parameters:
+    ///   - name: The name templates call the filter by, as in `{{ value | name }}`.
+    ///   - function: What the filter does. It throws to fail the render.
+    public init(name: String, function: @escaping Function) {
+        self.init(name: name, isUndefined: false, function: function)
+    }
+
+    private init(name: String, isUndefined: Bool, function: @escaping Function) {
+        self.name = name
+        self.function = function
+        self.isUndefined = isUndefined
+    }
+
+    static func undefined(named name: String) -> Filter {
+        Filter(name: name, isUndefined: true) { input, _ in input }
+    }
+}

@@ -1,0 +1,75 @@
+/// The bounds every parse and render runs within. Every limit is on by default.
+///
+/// Start from ``default`` and change what you need:
+///
+/// ```swift
+/// var limits = LiquidLimits.default
+/// limits.maxSourceBytes = 64 * 1024
+/// limits.maxParseDepth = 40
+/// ```
+///
+/// Breaching a limit throws a ``LiquidError`` of kind ``LiquidError/Kind/limitExceeded(_:)``, whose ``LimitKind``
+/// names the limit. Parsing enforces ``maxSourceBytes`` and ``maxParseDepth``; the other limits are enforced by the
+/// renderer, which is not built yet.
+public struct LiquidLimits: Sendable, Hashable {
+    /// The largest template source accepted, in UTF-8 bytes, checked before lexing. Default 1 MiB.
+    public var maxSourceBytes: Int
+    /// The deepest nesting of blocks, and separately of expressions, the parser accepts. Default 100.
+    ///
+    /// Values above ``maxSafeParseDepth`` act as ``maxSafeParseDepth``.
+    public var maxParseDepth: Int
+    /// The deepest chain of `render` and `include` a render may enter. Default 32.
+    public var maxPartialDepth: Int
+    /// The total loop iterations across one render. Default 1,000,000.
+    public var maxLoopIterations: Int
+    /// The total work of one render: one point per node evaluated and per loop iteration. Default 10,000,000.
+    public var maxRenderScore: Int
+    /// The largest output of one render, in UTF-8 bytes. Default 8 MiB.
+    public var maxOutputBytes: Int
+    /// The largest value an `assign`, `capture` or filter may build, in UTF-8 bytes. Default 8 MiB.
+    public var maxAssignBytes: Int
+    /// The longest one render may run, or `nil` for no time limit. Default `nil`; hosts usually set it per render.
+    public var maxRenderDuration: Duration?
+
+    /// Creates limits, each defaulting to the safe value documented on its property.
+    ///
+    /// - Parameters:
+    ///   - maxSourceBytes: The largest template source, in UTF-8 bytes.
+    ///   - maxParseDepth: The deepest nesting of blocks, and separately of expressions; at most
+    ///     ``maxSafeParseDepth`` takes effect.
+    ///   - maxPartialDepth: The deepest chain of `render` and `include`.
+    ///   - maxLoopIterations: The total loop iterations of one render.
+    ///   - maxRenderScore: The total work of one render.
+    ///   - maxOutputBytes: The largest output of one render, in UTF-8 bytes.
+    ///   - maxAssignBytes: The largest value an `assign`, `capture` or filter may build, in UTF-8 bytes.
+    ///   - maxRenderDuration: The longest one render may run, or `nil` for no time limit.
+    public init(
+        maxSourceBytes: Int = 1 << 20,
+        maxParseDepth: Int = 100,
+        maxPartialDepth: Int = 32,
+        maxLoopIterations: Int = 1_000_000,
+        maxRenderScore: Int = 10_000_000,
+        maxOutputBytes: Int = 8 << 20,
+        maxAssignBytes: Int = 8 << 20,
+        maxRenderDuration: Duration? = nil
+    ) {
+        self.maxSourceBytes = maxSourceBytes
+        self.maxParseDepth = maxParseDepth
+        self.maxPartialDepth = maxPartialDepth
+        self.maxLoopIterations = maxLoopIterations
+        self.maxRenderScore = maxRenderScore
+        self.maxOutputBytes = maxOutputBytes
+        self.maxAssignBytes = maxAssignBytes
+        self.maxRenderDuration = maxRenderDuration
+    }
+
+    /// The largest ``maxParseDepth`` the parser honours: 128.
+    ///
+    /// Parsing an expression, and freeing a parsed template, take native stack in proportion to nesting. At this
+    /// depth both fit in a 512 KiB stack, the size of a secondary thread on Darwin, in debug builds too, with blocks
+    /// and expressions each at the limit at once.
+    public static let maxSafeParseDepth = 128
+
+    /// Every limit at its default.
+    public static let `default` = LiquidLimits()
+}

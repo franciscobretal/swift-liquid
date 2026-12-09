@@ -1,0 +1,20 @@
+name: Feature request
+description: Propose a change to the engine or its API.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you are trying to do, and why the engine makes it hard today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: The API or behaviour you have in mind. Note any difference from Shopify Liquid.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered

@@ -1,0 +1,125 @@
+/// The configuration templates are parsed and rendered with: limits, syntax and undefined-variable modes, escaping,
+/// and the filters, tags and partials available.
+///
+/// An environment is an immutable `Sendable` value. Build one per configuration and share it: any number of tasks
+/// may parse with the same environment at once.
+///
+/// ```swift
+/// let environment = Environment(limits: LiquidLimits(maxSourceBytes: 64 * 1024), syntax: .warn)
+/// let template = try environment.parse("{{ page.title }}", name: "docs/title")
+/// ```
+///
+/// The defaults suit templates your application did not write: every limit on, ``SyntaxMode/strict`` parsing and
+/// ``OutputEscaping/html``. The last two differ from Shopify; `Environment(syntax: .lax, outputEscaping: .none)`
+/// behaves as Shopify does.
+///
+/// The standard filters are not built yet, so an environment defines only the filters passed to it.
+public struct Environment: Sendable {
+    /// The bounds every parse and render runs within.
+    public let limits: LiquidLimits
+    /// How strictly templates are parsed.
+    public let syntax: SyntaxMode
+    /// What happens when a template reads a variable that does not exist. Applied by the renderer, which is not built
+    /// yet.
+    public let undefined: UndefinedMode
+    /// Whether `{{ }}` output is escaped. Applied by the renderer, which is not built yet.
+    public let outputEscaping: OutputEscaping
+    /// Every filter available, the standard set and the host's, by name.
+    public let filters: [String: Filter]
+    /// The host's custom tags, by name.
+    public private(set) var tags: [String: any LiquidTag.Type]
+    /// Where `render` and `include` find partials, if anywhere. Read by the renderer, which is not built yet.
+    public let partials: (any PartialSource)?
+
+    /// Creates an environment with the standard tags.
+    ///
+    /// - Parameters:
+    ///   - limits: The bounds; every limit is on by default.
+    ///   - syntax: How strictly to parse. ``SyntaxMode/strict`` by default, which differs from Shopify; pass
+    ///     ``SyntaxMode/lax`` for Shopify's default.
+    ///   - undefined: What reading a missing variable does.
+    ///   - outputEscaping: Whether output is HTML-escaped. ``OutputEscaping/html`` by default, which differs from
+    ///     Shopify, because the engine is built for templates that render other people's text; pass
+    ///     ``OutputEscaping/none`` for Shopify's behaviour.
+    ///   - filters: Filters added to the standard set; one with a standard name replaces it.
+    ///   - partials: Where partials come from.
+    public init(
+        limits: LiquidLimits = .default,
+        syntax: SyntaxMode = .strict,
+        undefined: UndefinedMode = .lenient,
+        outputEscaping: OutputEscaping = .html,
+        filters: [Filter] = [],
+        partials: (any PartialSource)? = nil
+    ) {
+        self.limits = limits
+        self.syntax = syntax
+        self.undefined = undefined
+        self.outputEscaping = outputEscaping
+        self.filters = Dictionary((StandardFilters.all + filters).map { ($0.name, $0) }) { _, host in host }
+        self.tags = [:]
+        self.partials = partials
+    }
+
+    /// Creates an environment with the standard tags and the host's custom `tags`.
+    ///
+    /// - Parameters:
+    ///   - limits: The bounds; every limit is on by default.
+    ///   - syntax: How strictly to parse; see ``init(limits:syntax:undefined:outputEscaping:filters:partials:)``.
+    ///   - undefined: What reading a missing variable does.
+    ///   - outputEscaping: Whether output is HTML-escaped; see
+    ///     ``init(limits:syntax:undefined:outputEscaping:filters:partials:)``.
+    ///   - filters: Filters added to the standard set; one with a standard name replaces it.
+    ///   - tags: Custom tags. Each name must be a word (letters, digits and `_`), used by one tag only, and not the
+    ///     name of a standard tag or of one of their delimiters such as `else` or `endif`.
+    ///   - partials: Where partials come from.
+    /// - Throws: ``LiquidError`` of kind ``LiquidError/Kind/argument`` when a tag's name breaks those rules.
+    public init(
+        limits: LiquidLimits = .default,
+        syntax: SyntaxMode = .strict,
+        undefined: UndefinedMode = .lenient,
+        outputEscaping: OutputEscaping = .html,
+        filters: [Filter] = [],
+        tags: [any LiquidTag.Type],
+        partials: (any PartialSource)? = nil
+    ) throws {
+        self.init(
+            limits: limits, syntax: syntax, undefined: undefined, outputEscaping: outputEscaping, filters: filters,
+            partials: partials)
+        self.tags = try CustomTagNames.register(tags)
+    }
+
+    /// Parses `source` into a ``Template``.
+    ///
+    /// Parsing reads the whole template, so every syntax error is found before the template is used. In
+    /// ``SyntaxMode/warn`` the problems it recovered from are in the template's ``Template/warnings``.
+    ///
+    /// The source is checked against ``LiquidLimits/maxSourceBytes`` before any other work, and nesting against
+    /// ``LiquidLimits/maxParseDepth`` before each level is entered, so parsing time and stack stay bounded whatever
+    /// the source holds.
+    ///
+    /// - Parameters:
+    ///   - source: The template text.
+    ///   - name: The name used in error locations, such as a file path.
+    /// - Returns: The parsed template.
+    /// - Throws: ``LiquidError`` for invalid syntax, an undefined filter in ``SyntaxMode/strict``, a source larger
+    ///   than ``LiquidLimits/maxSourceBytes`` or nesting deeper than ``LiquidLimits/maxParseDepth``.
+    public func parse(_ source: String, name: String = "") throws -> Template {
+        let byteCount = source.utf8.count
+        guard byteCount <= limits.maxSourceBytes else {
+            throw LiquidError(
+                kind: .limitExceeded(.sourceBytes),
+                message: "The template is \(byteCount) bytes; the limit is \(limits.maxSourceBytes)",
+                location: nil
+            )
+        }
+        let context = ParseContext(source: Array(source.utf8), templateName: name, environment: self)
+        do {
+            let nodes = try Parser(context: context).parseDocument()
+            return Template(
+                name: name, nodes: nodes, warnings: context.warnings,
+                omittedWarningCount: context.omittedWarningCount)
+        } catch let failure as ParseFailure {
+            throw context.error(failure)
+        }
+    }
+}

@@ -1,0 +1,148 @@
+import Foundation
+import Liquid
+import Testing
+
+/// The samples of README.md, in the order they appear there.
+@Suite("README samples")
+struct ReadmeSampleTests {
+    @Test func atAGlance() throws {
+        let environment = Environment()
+        let template = try environment.parse(
+            "{% for post in posts %}<h2>{{ post.title }}</h2>{% endfor %}",
+            name: "index"
+        )
+        // template.name is "index"; template.warnings is empty
+        #expect(template.name == "index")
+        #expect(template.warnings.isEmpty)
+    }
+
+    @Test func quickStart() throws {
+        let environment = Environment()
+
+        let source = """
+            <article>
+              <h1>{{ post.title }}</h1>
+              {% if post.tags.size > 0 %}
+                <ul>{% for tag in post.tags %}<li>{{ tag }}</li>{% endfor %}</ul>
+              {% endif %}
+            </article>
+            """
+
+        do {
+            let template = try environment.parse(source, name: "posts/show")
+            #expect(template.name == "posts/show")
+            // Cache `template` and render it as often as needed.
+        } catch let error as LiquidError {
+            Issue.record(error)
+            print(error)
+        }
+    }
+
+    @Test func standardFiltersAreNotDefinedYet() {
+        #expect(throws: LiquidError.self) { try Environment().parse("{{ post.title | upcase }}") }
+        #expect((try? Environment(syntax: .lax).parse("{{ post.title | upcase }}")) != nil)
+    }
+
+    @Test func renderingUntrustedTemplates() {
+        var limits = LiquidLimits.default
+        limits.maxSourceBytes = 256 * 1024
+        limits.maxLoopIterations = 100_000
+        limits.maxOutputBytes = 2 * 1024 * 1024
+        limits.maxRenderDuration = .milliseconds(200)
+
+        let environment = Environment(limits: limits)
+        #expect(environment.limits.maxSourceBytes == 262_144)
+        #expect(environment.limits.maxParseDepth == 100)
+    }
+
+    @Test func limitsTableMatchesTheDefaults() {
+        let limits = LiquidLimits.default
+        #expect(limits.maxSourceBytes == 1024 * 1024)
+        #expect(limits.maxParseDepth == 100)
+        #expect(LiquidLimits.maxSafeParseDepth == 128)
+        #expect(limits.maxPartialDepth == 32)
+        #expect(limits.maxLoopIterations == 1_000_000)
+        #expect(limits.maxRenderScore == 10_000_000)
+        #expect(limits.maxOutputBytes == 8 * 1024 * 1024)
+        #expect(limits.maxAssignBytes == 8 * 1024 * 1024)
+        #expect(limits.maxRenderDuration == nil)
+        #expect(LimitKind.allCases.count == 8)
+    }
+
+    @Test func errorsAndLocations() throws {
+        do {
+            _ = try Environment().parse("{% if post.draft %}Draft{% endunless %}", name: "post")
+            Issue.record("expected a syntax error")
+        } catch let error as LiquidError {
+            print(error)
+            #expect(
+                "\(error)"
+                    == "Liquid syntax error (post:1:25): 'endunless' is not a valid delimiter for if tags. use endif")
+            #expect(error.kind == .syntax)
+            // Liquid syntax error (post:1:25): 'endunless' is not a valid delimiter for if tags. use endif
+        }
+    }
+
+    @Test func syntaxModes() throws {
+        let environment = Environment(syntax: .warn)
+        let template = try environment.parse("{{ post.title post.author }}", name: "post")
+        #expect(template.warnings.count == 1)
+
+        for warning in template.warnings {
+            print(warning)
+            #expect("\(warning)" == "Liquid syntax error (post:1:15): Expected the end of the markup but found 'post'")
+            // Liquid syntax error (post:1:15): Expected the end of the markup but found 'post'
+        }
+    }
+
+    @Test func dataFromLiterals() {
+        let globals: [String: LiquidValue] = [
+            "post": [
+                "title": "Parsing Liquid in Swift",
+                "tags": ["swift", "liquid"],
+                "word_count": 1_200,
+                "draft": false,
+            ]
+        ]
+        #expect(
+            globals["post"]
+                == .object([
+                    "title": "Parsing Liquid in Swift", "tags": .array(["swift", "liquid"]), "word_count": .int(1200),
+                    "draft": .bool(false),
+                ]))
+    }
+
+    @Test func dataFromJSON() throws {
+        let json = Data(#"{"post": {"title": "Hello", "tags": ["swift", "liquid"]}}"#.utf8)
+
+        let decoder = JSONDecoder()
+        decoder.userInfo.liquidMaxDecodingDepth = 32
+        let data = try decoder.decode([String: LiquidValue].self, from: json)
+        #expect(data["post"] == ["title": "Hello", "tags": ["swift", "liquid"]])
+    }
+
+    @Test func extending() throws {
+        let excerpt = Filter(name: "excerpt") { input, _ in
+            guard case .string(let text) = input else {
+                return input
+            }
+            return .string(text.split(separator: " ").prefix(20).joined(separator: " "))
+        }
+
+        let environment = Environment(filters: [excerpt])
+        let template = try environment.parse("<p>{{ post.body | excerpt }}</p>", name: "post")
+        #expect(template.warnings.isEmpty)
+        let long = LiquidValue.string((1...30).map(String.init).joined(separator: " "))
+        #expect(
+            try excerpt.function(long, FilterArguments()) == .string((1...20).map(String.init).joined(separator: " ")))
+        #expect(try excerpt.function(7, FilterArguments()) == 7)
+    }
+
+    @Test func compatibility() {
+        let environment = Environment(syntax: .lax, outputEscaping: .none)
+        #expect(environment.syntax == .lax)
+        #expect(environment.outputEscaping == .none)
+        #expect(Environment().syntax == .strict)
+        #expect(Environment().outputEscaping == .html)
+    }
+}

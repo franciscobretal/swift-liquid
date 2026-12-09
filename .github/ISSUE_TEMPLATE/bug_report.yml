@@ -1,0 +1,39 @@
+name: Bug report
+description: A template renders differently from Shopify Liquid, or the engine misbehaves.
+labels: [bug]
+body:
+  - type: textarea
+    id: template
+    attributes:
+      label: Template
+      description: The smallest template that shows the problem.
+      render: liquid
+    validations:
+      required: true
+  - type: textarea
+    id: data
+    attributes:
+      label: Data
+      description: The values passed to `render`, as JSON.
+      render: json
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected output
+      description: What Shopify Liquid (Ruby) produces, if you know.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual output or error
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Versions
+      description: swift-liquid version, Swift version, platform.
+      placeholder: "0.1.0, Swift 6.2, Ubuntu 24.04"
+    validations:
+      required: true

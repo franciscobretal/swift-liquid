@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Reports line and region coverage of Sources/ (Swift has no branch counters; a region is each side of a condition) from the last
+# `swift test --enable-code-coverage` run, and fails below a floor.
+#
+# Usage:
+#   swift test --enable-code-coverage
+#   scripts/coverage [--min-lines <pct>] [--min-regions <pct>] [--summary <file>] [--files]
+#
+#   --summary <file>  also append a Markdown table (for $GITHUB_STEP_SUMMARY)
+#   --files           list every source file with its own numbers
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+json=$(swift test --show-codecov-path)
+if [ ! -f "$json" ]; then
+    echo "coverage: no coverage data at $json; run swift test --enable-code-coverage first" >&2
+    exit 1
+fi
+exec swift scripts/coverage-report.swift "$json" "$PWD/Sources/" "$@"
