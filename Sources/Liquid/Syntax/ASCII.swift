@@ -60,6 +60,28 @@ enum ASCII {
         byte == doubleQuote || byte == singleQuote
     }
 
+    /// `byte` with an ASCII capital letter lowered.
+    static func lowercased(_ byte: UInt8) -> UInt8 {
+        byte >= UInt8(ascii: "A") && byte <= UInt8(ascii: "Z") ? byte | 0x20 : byte
+    }
+
+    /// `byte` with an ASCII small letter raised.
+    static func uppercased(_ byte: UInt8) -> UInt8 {
+        isLowercase(byte) ? byte & 0xDF : byte
+    }
+
+    /// The value of a hexadecimal digit in either case, or `nil`.
+    static func hexDigitValue(_ byte: UInt8) -> Int? {
+        if isDigit(byte) {
+            return Int(byte - zero)
+        }
+        let lowered = lowercased(byte)
+        guard lowered >= UInt8(ascii: "a"), lowered <= UInt8(ascii: "f") else {
+            return nil
+        }
+        return Int(lowered - UInt8(ascii: "a")) + 10
+    }
+
     /// A UTF-8 continuation byte, which does not start a new scalar.
     static func isContinuation(_ byte: UInt8) -> Bool {
         byte & 0xC0 == 0x80

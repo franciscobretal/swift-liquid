@@ -100,7 +100,7 @@ enum RubyInteger {
                 continue
             }
             previousWasUnderscore = false
-            guard let digit = digitValue(byte), digit < radix else {
+            guard let digit = ASCII.hexDigitValue(byte), digit < radix else {
                 return nil
             }
             let (shifted, shiftOverflow) = result.multipliedReportingOverflow(by: radix)
@@ -109,16 +109,5 @@ enum RubyInteger {
             result = isClamped ? Int.max : next
         }
         return (result, isClamped)
-    }
-
-    private static func digitValue(_ byte: UInt8) -> Int? {
-        if ASCII.isDigit(byte) {
-            return Int(byte - UInt8(ascii: "0"))
-        }
-        let lowered = byte | 0x20
-        guard lowered >= UInt8(ascii: "a"), lowered <= UInt8(ascii: "f") else {
-            return nil
-        }
-        return Int(lowered - UInt8(ascii: "a")) + 10
     }
 }
