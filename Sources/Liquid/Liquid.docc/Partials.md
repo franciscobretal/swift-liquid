@@ -7,16 +7,17 @@ Split templates into reusable pieces with `render` and `include`, and tell the e
 A partial is a template that another template renders by name. The environment's ``PartialSource`` turns a name into source text, or into a template you already parsed:
 
 ```swift
-struct ThemePartials: PartialSource {
+struct PartialFiles: PartialSource {
     let files: [String: String]
 
     func partial(named name: String) throws -> PartialContent? {
-        files["snippets/\(name).liquid"].map(PartialContent.source)
+        guard !name.contains(".."), !name.hasPrefix("/") else { return nil }
+        return files["partials/\(name)"].map(PartialContent.source)
     }
 }
 
-let partials = ThemePartials(files: [
-    "snippets/price.liquid": "<span class=\"price\">{{ amount }} {{ currency }}</span>"
+let partials = PartialFiles(files: [
+    "partials/price": "<span class=\"price\">{{ amount }} {{ currency }}</span>"
 ])
 let environment = Environment(partials: partials)
 let template = try environment.parse(
@@ -25,11 +26,15 @@ let html = try template.render(["product": ["title": "Mug", "price": 12]])
 // html == "Mug: <span class=\"price\">12 EUR</span>"
 ```
 
-Return `nil` for a name you do not have: the render fails with ``LiquidError/Kind/render``, located at the tag. Throw to fail the render with your own error. The source is asked each time a tag runs, so a source that serves many renders should cache parsed templates and return ``PartialContent/template(_:)``, which skips parsing. A partial given as source is parsed with the rendering environment, and its errors name the partial.
+Return `nil` for a name you do not have: the render fails with ``LiquidError/Kind/render``, located at the tag. Throw to fail the render with your own error.
+
+The name reaches your source exactly as the template wrote it, or as a variable held it for `include`: the library does not validate it. A source that reads files must reject names that leave its directory, such as `../secrets` or an absolute path, as the sample does.
+
+The source is asked once per name in each render, however many tags use the name; the next render asks again. A source that serves many renders should cache parsed templates and return ``PartialContent/template(_:)``, which skips parsing. A partial given as source is parsed with the rendering environment and the render's limits, its source bytes count towards the render score, and its errors name the partial. The deadline is checked after each call to the source, so a slow source cannot hold a render past its time.
 
 ### render
 
-`render` gives the partial a scope of its own. It sees the globals and the arguments the tag passes, and nothing the caller assigned; what it assigns stays inside it, and its `increment` counters start again from 0.
+`render` gives the partial a scope of its own. It sees the globals and the arguments the tag passes, and nothing the caller assigned; what it assigns stays inside it. Its `cycle` positions, `ifchanged` memory and `offset: continue` positions start fresh, and what it changes in them stays inside it. Its `increment` and `decrement` counters are its own too, but a counter whose name is a global starts from the global's value, as an `increment` outside a partial does.
 
 | Form | The partial sees |
 |---|---|
@@ -60,7 +65,7 @@ do {
 
 ### Depth and cycles
 
-``LiquidLimits/maxPartialDepth`` bounds how many partials can be open at once. A partial that renders itself, directly or through others, fails as soon as the cycle closes, with ``LimitKind/partialDepth``, instead of waiting for the limit. Partials and the blocks nested inside them also count together against a fixed bound of the stack a render may use, so even a raised ``LiquidLimits/maxPartialDepth`` cannot exhaust it.
+``LiquidLimits/maxPartialDepth`` bounds how many partials can be open at once. A partial may render itself, directly or through others, as Shopify allows, so that a partial can render a tree such as nested comments or menus. Recursion that does not end fails with ``LimitKind/partialDepth`` once the chain reaches the limit. Partials and the blocks nested inside them also count together against a fixed bound of the stack a render may use, so even a raised ``LiquidLimits/maxPartialDepth`` cannot exhaust it.
 
 ## Topics
 

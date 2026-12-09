@@ -116,12 +116,12 @@ Every limit has a safe default and is checked where the work happens, never afte
 |---|---|---|
 | `maxSourceBytes` | 1 MiB | before lexing |
 | `maxParseDepth` | 100, at most 128 | before each nested block or expression |
-| `maxPartialDepth` | 32 | on entering `render`/`include`; a name already on the stack is a cycle and fails at once |
+| `maxPartialDepth` | 32 | on entering `render`/`include`, before the partial is loaded; a partial may render itself, as in Shopify |
 | `maxLoopIterations` | 1,000,000 | per iteration, total across the render |
-| `maxRenderScore` | 10,000,000 | one point per node evaluated, plus one per loop iteration (Ruby's `render_score`) |
+| `maxRenderScore` | 10,000,000 | one point per node evaluated, loop iteration, comparison, `when` value and filter call (Ruby's `render_score`), plus one per KiB written, compared, searched or parsed and per element walked |
 | `maxOutputBytes` | 8 MiB | on every write |
-| `maxAssignBytes` | 8 MiB | on every `assign`/`capture` and every string or array a filter builds |
-| `deadline` | none (host sets it per render) | every 1,024 render-score points, against `ContinuousClock` |
+| `maxAssignBytes` | 8 MiB | a running total of every `assign`/`capture` in the render, with no credit on overwrite; each string or array a filter builds on its own |
+| `deadline` | none (host sets it per render) | when the render score crosses each multiple of 1,024, when a loop starts and after each `PartialSource` call, against `ContinuousClock` |
 
 Breaching a limit throws `LiquidError` with `.limitExceeded(LimitKind)`, the template name and the location reached. The host decides what to do with it.
 

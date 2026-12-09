@@ -49,17 +49,20 @@ struct RenderingSampleTests {
     }
 
     @Test func partials() throws {
-        struct ThemePartials: PartialSource {
+        struct PartialFiles: PartialSource {
             let files: [String: String]
 
             func partial(named name: String) throws -> PartialContent? {
-                files["snippets/\(name).liquid"].map(PartialContent.source)
+                guard !name.contains(".."), !name.hasPrefix("/") else { return nil }
+                return files["partials/\(name)"].map(PartialContent.source)
             }
         }
 
-        let partials = ThemePartials(files: [
-            "snippets/price.liquid": "<span class=\"price\">{{ amount }} {{ currency }}</span>"
+        let partials = PartialFiles(files: [
+            "partials/price": "<span class=\"price\">{{ amount }} {{ currency }}</span>"
         ])
+        #expect(try partials.partial(named: "../partials/price") == nil)
+        #expect(try partials.partial(named: "/partials/price") == nil)
         let environment = Environment(partials: partials)
         let template = try environment.parse(
             "{{ product.title }}: {% render 'price', amount: product.price, currency: 'EUR' %}")

@@ -45,7 +45,7 @@ struct SymbolDocumentationSampleTests {
     }
 
     @Test func partialSource() throws {
-        struct Snippets: PartialSource {
+        struct InMemoryPartials: PartialSource {
             let sources: [String: String]
 
             func partial(named name: String) throws -> PartialContent? {
@@ -53,7 +53,7 @@ struct SymbolDocumentationSampleTests {
             }
         }
 
-        let environment = Environment(partials: Snippets(sources: ["price": "{{ amount }} {{ currency }}"]))
+        let environment = Environment(partials: InMemoryPartials(sources: ["price": "{{ amount }} {{ currency }}"]))
         let template = try environment.parse("{% render 'price', amount: 12, currency: 'EUR' %}")
         // try template.render() == "12 EUR"
         #expect(try template.render() == "12 EUR")

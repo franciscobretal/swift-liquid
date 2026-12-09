@@ -34,7 +34,7 @@ Every entry today is a case whose error Shopify raises while *rendering*: a filt
 Read an entry's reason as the category of difference:
 
 - **Render time**: the behaviour is the same as Shopify's; it just cannot be observed before rendering. These entries leave the list as the rendering runner and the standard filters land.
-- **A deliberate difference**: a behaviour this library chooses not to copy, with the reason it does not. There are none yet.
+- **A deliberate difference**: a behaviour this library chooses not to copy, with the reason it does not. They are listed below, under *Deliberate differences*. None is exercised by a case the parse-only runner checks, so none is in the list yet; each joins it when the rendering runner meets a case that shows it.
 
 A test fails when a listed case starts passing, so the list cannot outlive what it excuses.
 
@@ -58,3 +58,21 @@ When the conformance suite renders, it renders with ``OutputEscaping/none``, whi
 ### Undefined variables
 
 ``UndefinedMode/lenient``, the default, matches Shopify: a missing variable is `nil` and renders nothing. ``UndefinedMode/strict`` makes reading one an error.
+
+### Deliberate differences
+
+Each difference below makes a template fail safe where Shopify's behaviour would depend on the host's trust in it, or could not be bounded:
+
+| Behaviour | This library | Shopify | Why |
+|---|---|---|---|
+| Output escaping | ``OutputEscaping/html`` by default | never escapes | see *Defaults that differ from Shopify* |
+| `capture` under ``OutputEscaping/html`` | stores the captured text as a `.safe` value | stores a plain string | the text was escaped as it was captured; escaping it again when it is output would escape it twice |
+| A partial name under ``OutputEscaping/html`` | `include` accepts a `.safe` value, such as a captured name, as a name | every value is a plain string | follows from the line above |
+| Globals inside `render` | visible, alongside the arguments | not visible: a rendered partial sees only its arguments and the static environment | an application passes its objects as globals and expects every partial to see them |
+| `increment` and `decrement` inside `render` | a counter named like a global starts from the global's value | starts from 0 | follows from the line above: the same template behaves the same inside a partial and outside it |
+| Integer arithmetic that overflows `Int` | a ``LiquidError/Kind/render`` error | Ruby integers grow without bound | a fixed-width integer cannot hold the result, and a silently wrapped one would be wrong |
+| Nesting across partials | fails with ``LimitKind/partialDepth`` past 160 levels of blocks and partials, whatever ``LiquidLimits/maxPartialDepth`` allows | limited only by the Ruby stack | the render's native stack is bounded; see <doc:BoundingTemplates> |
+| Values nested more than 64 levels | writing, comparing or inspecting one fails with ``LiquidError/Kind/render`` | Ruby recurses, and raises on a cycle | values from a drop may contain themselves; a walk over them must end |
+| Assigned memory | ``LiquidLimits/maxAssignBytes`` counts every `assign` and `capture` in a render, added up | no limit by default | a loop that captures a large string on every iteration must not exhaust memory |
+| Default limits | every limit in <doc:BoundingTemplates> is on | resource limits are off unless the host sets them | templates the host did not write must not hang or exhaust the process |
+| A `cycle` group named by a value | groups are told apart by the value's type and text | groups are told apart by the value itself | equal-looking arrays, objects and drops share a group here; this needs no hashing of arbitrarily large values |

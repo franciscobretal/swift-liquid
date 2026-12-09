@@ -47,7 +47,7 @@ Parsing checks the whole template and reports every problem with its location, s
 
 | | |
 |---|---|
-| **Bounded by default** | Every limit is on without configuration: source size, nesting, loop iterations, work done, output size, memory built by `assign` and `capture`, partial depth and time. A template that goes over one fails with an error; it does not hang, crash or exhaust the process. |
+| **Bounded by default** | Every limit is on without configuration: source size, nesting, loop iterations, work done, output size, memory built by `assign` and `capture`, partial depth and time. A template that goes over one fails with an error. Whatever the template, and whatever cyclic or oversized values the application passes in, a render ends with output or an error, within the limits; it does not hang, crash or exhaust the process's stack. |
 | **Errors you can act on** | Every error and warning carries a kind, a message and a location (template, line, column, byte offset). Where Shopify reports the same problem, the message uses Shopify's wording. |
 | **Shopify-compatible** | The target is Shopify Liquid 5, measured by the [Golden Liquid](https://github.com/jg-rp/golden-liquid) suite. Every case that does not pass is listed with its reason. |
 | **Safe output** | HTML escaping of every `{{ }}` is the default, with a `.safe` value for HTML you have already sanitized. |
@@ -133,14 +133,14 @@ let environment = Environment(limits: limits)
 |---|---|---|---|
 | `maxSourceBytes` | 1 MiB | UTF-8 bytes of template source | when parsing, before any work |
 | `maxParseDepth` | 100 (at most 128) | nesting of blocks, and separately of expressions | when parsing, before each nested level |
-| `maxPartialDepth` | 32 | the chain of `render` and `include` | when rendering, before the work |
-| `maxLoopIterations` | 1,000,000 | loop iterations across one render | when rendering, before the work |
-| `maxRenderScore` | 10,000,000 | nodes evaluated plus loop iterations | when rendering, before the work |
-| `maxOutputBytes` | 8 MiB | UTF-8 bytes of output | when rendering, before the work |
-| `maxAssignBytes` | 8 MiB | a value built by `assign`, `capture` or a filter | when rendering, before the work |
-| `maxRenderDuration` | none | wall-clock time of one render | when rendering, before the work |
+| `maxPartialDepth` | 32 | the chain of `render` and `include` | when rendering, before each partial loads |
+| `maxLoopIterations` | 1,000,000 | loop iterations across one render | when rendering, before each iteration |
+| `maxRenderScore` | 10,000,000 | work: nodes, iterations, comparisons, filter calls, and each KiB scanned | when rendering, before the work |
+| `maxOutputBytes` | 8 MiB | UTF-8 bytes of output | when rendering, before each write |
+| `maxAssignBytes` | 8 MiB | all `assign` and `capture` values of one render, added up; each filter result | when rendering, before the value is stored |
+| `maxRenderDuration` | none | wall-clock time of one render | when rendering, as the render score grows, when a loop starts and after loading a partial |
 
-`maxParseDepth` is clamped to `LiquidLimits.maxSafeParseDepth` (128), the depth at which parsing and freeing a template fit in a 512 KiB thread stack; rendering bounds how deeply partials and their blocks nest in the same way. Going over a limit throws a `LiquidError` whose kind is `.limitExceeded(_:)`, naming the limit, located where the template reached it.
+`maxParseDepth` is clamped to `LiquidLimits.maxSafeParseDepth` (128), the depth at which parsing and freeing a template fit in a 512 KiB thread stack; rendering bounds how deeply partials and their blocks nest in the same way. Rendering at that bound fits 512 KiB in release builds; a debug build needs a 1 MiB stack. Going over a limit throws a `LiquidError` whose kind is `.limitExceeded(_:)`, naming the limit, located where the template reached it.
 
 ## Errors and locations
 
