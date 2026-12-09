@@ -14,7 +14,7 @@ jobs:
     container: swift:6.4-noble
     steps:
       - uses: actions/checkout@v7
-      - run: swift build -Xswiftc -warnings-as-errors
+      - run: swift build --build-tests -Xswiftc -warnings-as-errors
       - run: swift test --parallel
 
   release:
