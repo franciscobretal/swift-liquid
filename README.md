@@ -283,15 +283,15 @@ let environment = Environment(syntax: .lax, outputEscaping: .none)
 
 | Milestone | Status |
 |---|---|
-| [1–2. Foundation, lexer, parser and AST](https://github.com/franciscobretal/swift-liquid/issues/2) | done |
-| [3. Renderer](https://github.com/franciscobretal/swift-liquid/issues/3) | done |
-| [4. Standard filters](https://github.com/franciscobretal/swift-liquid/issues/4) | planned |
-| [5. Conformance](https://github.com/franciscobretal/swift-liquid/issues/5) | parse-only runner done; the rendering runner is next |
-| [6. Extension API](https://github.com/franciscobretal/swift-liquid/issues/6) | planned |
-| [7. Static analysis](https://github.com/franciscobretal/swift-liquid/issues/7) | planned |
-| [8. Hardening](https://github.com/franciscobretal/swift-liquid/issues/8) | planned |
-| [9. Performance](https://github.com/franciscobretal/swift-liquid/issues/9) | planned |
-| [10. 0.1 release](https://github.com/franciscobretal/swift-liquid/issues/10) | planned |
+| [1–2. Foundation, lexer, parser and AST](https://github.com/franciscobretal/swift-liquid/pull/1) | done |
+| [3. Renderer](https://github.com/franciscobretal/swift-liquid/issues/2) | done |
+| [4. Standard filters](https://github.com/franciscobretal/swift-liquid/issues/3) | planned |
+| [5. Conformance](https://github.com/franciscobretal/swift-liquid/issues/4) | parse-only runner done; the rendering runner is next |
+| [6. Extension API](https://github.com/franciscobretal/swift-liquid/issues/5) | planned |
+| [7. Static analysis](https://github.com/franciscobretal/swift-liquid/issues/6) | planned |
+| [8. Hardening](https://github.com/franciscobretal/swift-liquid/issues/7) | planned |
+| [9. Performance](https://github.com/franciscobretal/swift-liquid/issues/8) | planned |
+| [10. 0.1 release](https://github.com/franciscobretal/swift-liquid/issues/9) | planned |
 
 ## Contributing
 
