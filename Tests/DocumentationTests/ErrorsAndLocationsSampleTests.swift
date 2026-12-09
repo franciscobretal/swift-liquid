@@ -16,7 +16,7 @@ func summary(of error: LiquidError) -> String {
 @Suite("Errors and locations samples")
 struct ErrorsAndLocationsSampleTests {
     @Test func descriptionJoinsTheParts() {
-        let error = #expect(throws: LiquidError.self) {
+        let error = thrownLiquidError {
             try Environment().parse("<main>\n\n    {% if page.draft %}Draft", name: "docs/page")
         }
         #expect(error?.description == "Liquid syntax error (docs/page:3:5): 'if' tag was never closed")
@@ -51,7 +51,7 @@ struct ErrorsAndLocationsSampleTests {
     }
 
     @Test func columnsCountScalarsAndOffsetsCountBytes() {
-        let error = #expect(throws: LiquidError.self) { try Environment().parse("é {% endif %}") }
+        let error = thrownLiquidError { try Environment().parse("é {% endif %}") }
         #expect(error?.location?.column == 3)
         #expect(error?.location?.offset == 3)
     }
@@ -71,9 +71,9 @@ struct ErrorsAndLocationsSampleTests {
     }
 
     @Test func customTagNamesThatCannotBeUsed() {
-        let delimiter = #expect(throws: LiquidError.self) { try Environment(tags: [ElseTag.self]) }
+        let delimiter = thrownLiquidError { try Environment(tags: [ElseTag.self]) }
         #expect(delimiter?.kind == .argument)
-        let twice = #expect(throws: LiquidError.self) {
+        let twice = thrownLiquidError {
             try Environment(tags: [TableOfContentsTag.self, TableOfContentsTag.self])
         }
         #expect(twice?.kind == .argument)
@@ -90,7 +90,7 @@ struct ErrorsAndLocationsSampleTests {
         ("{% render a %}", "Syntax error in tag 'render' - Template name must be a quoted string"),
     ])
     func messagesThatFollowShopify(source: String, message: String) {
-        let error = #expect(throws: LiquidError.self) { try Environment().parse(source) }
+        let error = thrownLiquidError { try Environment().parse(source) }
         #expect(error?.message == message)
     }
 }

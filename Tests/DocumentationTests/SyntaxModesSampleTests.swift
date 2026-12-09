@@ -64,7 +64,7 @@ struct SyntaxModesSampleTests {
     ])
     func whatLaxCannotRecover(source: String) {
         for mode in [SyntaxMode.lax, .warn, .strict] {
-            let error = #expect(throws: LiquidError.self) { try Environment(syntax: mode).parse(source) }
+            let error = thrownLiquidError { try Environment(syntax: mode).parse(source) }
             #expect(error?.kind == .syntax)
         }
     }

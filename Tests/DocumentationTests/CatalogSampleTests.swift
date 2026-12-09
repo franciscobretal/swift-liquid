@@ -45,7 +45,7 @@ struct CatalogSampleTests {
         #expect(heading.warnings.isEmpty)
         #expect(try slugify.function("Adding The Package", FilterArguments()) == "adding-the-package")
         #expect(try slugify.function(3, FilterArguments()) == 3)
-        let unknown = #expect(throws: LiquidError.self) { try environment.parse("{{ section.heading | slugify }}") }
+        let unknown = thrownLiquidError { try environment.parse("{{ section.heading | slugify }}") }
         #expect(unknown?.kind == .undefinedFilter)
     }
 }

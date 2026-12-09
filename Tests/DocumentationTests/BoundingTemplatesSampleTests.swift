@@ -31,7 +31,7 @@ struct BoundingTemplatesSampleTests {
 
     @Test func limitErrorsAreNeverRecovered() {
         let environment = Environment(limits: LiquidLimits(maxParseDepth: 3), syntax: .lax)
-        let error = #expect(throws: LiquidError.self) {
+        let error = thrownLiquidError {
             try environment.parse(
                 "{% if a %}{% if a %}{% if a %}{% if a %}{% endif %}{% endif %}{% endif %}{% endif %}")
         }
@@ -41,7 +41,7 @@ struct BoundingTemplatesSampleTests {
     @Test func depthAboveTheSafeMaximumIsClamped() {
         let environment = Environment(limits: LiquidLimits(maxParseDepth: 10_000))
         let deep = String(repeating: "{% if a %}", count: 129) + String(repeating: "{% endif %}", count: 129)
-        let error = #expect(throws: LiquidError.self) { try environment.parse(deep) }
+        let error = thrownLiquidError { try environment.parse(deep) }
         #expect(error?.message == "Nesting too deep: the limit is 128 levels")
     }
 
@@ -52,13 +52,13 @@ struct BoundingTemplatesSampleTests {
                 + String(repeating: "{% endif %}", count: 100)
         }
         #expect(throws: Never.self) { try Environment().parse(source(lookupDepth: 99)) }
-        let error = #expect(throws: LiquidError.self) { try Environment().parse(source(lookupDepth: 101)) }
+        let error = thrownLiquidError { try Environment().parse(source(lookupDepth: 101)) }
         #expect(error?.kind == .limitExceeded(.parseDepth))
     }
 
     @Test func oversizedSourceHasNoLocation() {
         let environment = Environment(limits: LiquidLimits(maxSourceBytes: 8))
-        let error = #expect(throws: LiquidError.self) { try environment.parse("{{ page.title }}") }
+        let error = thrownLiquidError { try environment.parse("{{ page.title }}") }
         #expect(error?.kind == .limitExceeded(.sourceBytes))
         #expect(error?.location == nil)
     }
