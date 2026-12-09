@@ -25,3 +25,23 @@ struct CaptureBuilder: BlockBuilder {
         ParsedNode(node: .capture(CaptureNode(name: name, body: body, sourceOffset: opening.offset)), isBlank: true)
     }
 }
+
+extension Renderer {
+    /// `{% capture name %}…{% endcapture %}`: renders the body aside, bounded by ``LiquidLimits/maxAssignBytes`` as
+    /// it is written, and sets the variable in the template's outermost scope. A `break` or `continue` in the body
+    /// still reaches the enclosing loop, as in Shopify.
+    ///
+    /// Under ``OutputEscaping/html`` the body's values were already escaped as they were written, so the captured
+    /// text is safe: writing it again must not escape it twice.
+    func renderCapture(_ tag: Node) throws -> RenderSignal {
+        guard case .capture(let node) = tag else {
+            return .normal
+        }
+        try enter(node.sourceOffset)
+        beginAside(.assignment(limit: state.limits.maxAssignBytes))
+        let signal = try renderBlock(node.body)
+        let text = endAside()
+        state.frames[0].variables[node.name] = state.escapesHTML ? .safe(text) : .string(text)
+        return signal
+    }
+}

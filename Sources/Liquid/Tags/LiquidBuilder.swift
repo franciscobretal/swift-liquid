@@ -4,7 +4,7 @@ struct LiquidBuilder: BlockBuilder {
     let blockName = "liquid"
     var body = ParsedBody()
 
-    func endSection(_ section: ParsedBody, at next: TagHead, parser: Parser) throws -> Bool {
+    mutating func endSection(_ section: ParsedBody, at next: TagHead, parser: Parser) throws -> Bool {
         throw parser.outerTagError(next)
     }
 

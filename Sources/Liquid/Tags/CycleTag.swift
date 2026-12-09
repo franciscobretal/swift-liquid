@@ -34,3 +34,17 @@ extension ExpressionParser {
         return (group, values)
     }
 }
+
+extension Renderer {
+    /// `cycle`: writes the next of its values, keeping its position under its group, or under its values when it has
+    /// no group.
+    func renderCycle(_ node: CycleNode) throws {
+        try enter(node.sourceOffset)
+        let key = try node.group.map { CycleKey.group(try evaluate($0)) } ?? .values(node.values)
+        let position = state.cycles[key] ?? 0
+        if node.values.indices.contains(position) {
+            try writeValue(try evaluate(node.values[position]))
+        }
+        state.cycles[key] = position + 1 < node.values.count ? position + 1 : 0
+    }
+}

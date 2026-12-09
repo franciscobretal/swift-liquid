@@ -102,3 +102,105 @@ extension ExpressionParser {
         }
     }
 }
+
+extension Renderer {
+    /// `for`: renders the body once per element of the collection's segment, in a scope holding the loop variable
+    /// and `forloop`, or the `else` body when the segment is empty. The segment's end is remembered for a later
+    /// `offset: continue` over the same collection.
+    func renderFor(_ tag: Node) throws -> RenderSignal {
+        switch try startFor(tag) {
+        case .loop(let run):
+            try renderLoop(run)
+            return .normal
+        case .otherwise(let body):
+            return try body.map(renderBlock) ?? .normal
+        }
+    }
+
+    @inline(never)
+    private func startFor(_ tag: Node) throws -> LoopStart {
+        guard case .for(let node) = tag else {
+            return .otherwise(nil)
+        }
+        try enter(node.sourceOffset)
+        let segment = try forSegment(node)
+        guard segment.count > 0 else {
+            return .otherwise(node.elseBody)
+        }
+        let loop = LoopState(kind: .forLoop(name: node.continueKey), length: segment.count, parent: innermostForLoop)
+        return .loop(startLoop(segment, loop, variable: node.variable, body: node.body))
+    }
+
+    private func forSegment(_ node: ForNode) throws -> LoopSegment {
+        let from = try forOffset(node)
+        let collection = try evaluate(node.collection)
+        let to = try node.limit.flatMap { try forLimit($0, from: from) }
+        let segment = LoopSegment(collection, from: from, to: to, reversed: node.reversed)
+        let (end, overflow) = from.addingReportingOverflow(segment.count)
+        state.forOffsets[node.continueKey] = overflow ? Int.max : end
+        return segment
+    }
+
+    private func forOffset(_ node: ForNode) throws -> Int {
+        switch node.offset {
+        case nil: return 0
+        case .continue: return state.forOffsets[node.continueKey] ?? 0
+        case .expression(let expression):
+            return try evaluate(expression) == .null ? 0 : try integer(expression)
+        }
+    }
+
+    private func forLimit(_ expression: Expression, from: Int) throws -> Int? {
+        guard try evaluate(expression) != .null else {
+            return nil
+        }
+        let (to, overflow) = try integer(expression).addingReportingOverflow(from)
+        guard !overflow else {
+            throw failure(.render, "The loop's offset and limit overflow")
+        }
+        return to
+    }
+
+    /// The innermost `for` loop rendering in this template or the `include`s it entered, the parent of a loop that
+    /// starts now. Loops outside a partial that `render` entered are not parents of the loops inside it.
+    var innermostForLoop: Int? {
+        state.loops[state.loopBase...].lastIndex { loop in
+            guard case .forLoop = loop.kind else {
+                return false
+            }
+            return true
+        }
+    }
+
+    /// Pushes the loop and a scope holding its object, ready for ``renderLoop(_:)``.
+    @inline(never)
+    func startLoop(_ segment: LoopSegment, _ loop: LoopState, variable: String, body: [Node]) -> LoopRun {
+        let index = state.loops.count
+        state.loops.append(loop)
+        let isTablerow = loop.isTablerow
+        state.frames.append(Frame(loop: (isTablerow ? "tablerowloop" : "forloop", index)))
+        return LoopRun(segment: segment, loopIndex: index, variable: variable, body: body, isTablerow: isTablerow)
+    }
+
+    /// Renders the loop's body once per element, counting each iteration, then pops what ``startLoop`` pushed. A
+    /// `break` from the body ends the loop; a `continue` moves to the next element.
+    func renderLoop(_ run: LoopRun) throws {
+        for position in 0..<run.segment.count {
+            try beginIteration(run, at: position)
+            let signal = run.isTablerow ? try renderCell(run.body) : try renderBlock(run.body)
+            guard case .break = signal else {
+                continue
+            }
+            break
+        }
+        state.frames.removeLast()
+        state.loops.removeLast()
+    }
+
+    @inline(never)
+    private func beginIteration(_ run: LoopRun, at position: Int) throws {
+        try countIteration()
+        state.loops[run.loopIndex].index0 = position
+        state.frames[state.frames.count - 1].variables[run.variable] = run.segment.element(at: position)
+    }
+}

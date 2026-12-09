@@ -19,3 +19,14 @@ extension Parser {
         return ParsedNode(node: .assign(node), isBlank: true)
     }
 }
+
+extension Renderer {
+    /// `{% assign name = value %}`: sets the variable in the template's outermost scope, after checking the value
+    /// against ``LiquidLimits/maxAssignBytes``.
+    func renderAssign(_ node: AssignNode) throws {
+        try enter(node.sourceOffset)
+        let value = try evaluate(node.value)
+        try checkAssignCost(of: value)
+        state.frames[0].variables[node.name] = value
+    }
+}

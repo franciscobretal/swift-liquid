@@ -63,3 +63,37 @@ extension Parser {
         )
     }
 }
+
+extension Renderer {
+    /// `if` and `unless`: renders the first branch whose condition holds, with the first condition negated for
+    /// `unless`.
+    func renderConditional(_ tag: Node) throws -> RenderSignal {
+        guard let body = try takenBranch(tag) else {
+            return .normal
+        }
+        return try renderBlock(body)
+    }
+
+    /// The body of the first branch that holds, kept out of ``renderConditional(_:)`` so that the frame which
+    /// stays on the stack while the body renders is small.
+    @inline(never)
+    private func takenBranch(_ tag: Node) throws -> [Node]? {
+        let (node, negatingFirst): (ConditionalNode, Bool)
+        switch tag {
+        case .if(let conditional): (node, negatingFirst) = (conditional, false)
+        case .unless(let conditional): (node, negatingFirst) = (conditional, true)
+        default: return nil
+        }
+        try enter(node.sourceOffset)
+        for (position, branch) in node.branches.enumerated() {
+            state.offset = branch.sourceOffset
+            guard let condition = branch.condition else {
+                return branch.body
+            }
+            if try holds(condition) != (negatingFirst && position == 0) {
+                return branch.body
+            }
+        }
+        return nil
+    }
+}

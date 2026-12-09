@@ -9,8 +9,8 @@
 /// ```
 ///
 /// Breaching a limit throws a ``LiquidError`` of kind ``LiquidError/Kind/limitExceeded(_:)``, whose ``LimitKind``
-/// names the limit. Parsing enforces ``maxSourceBytes`` and ``maxParseDepth``; the other limits are enforced by the
-/// renderer, which is not built yet.
+/// names the limit. Parsing enforces ``maxSourceBytes`` and ``maxParseDepth``; rendering enforces the others as the
+/// work happens. A render can override the environment's limits with ``RenderOptions/limits``.
 public struct LiquidLimits: Sendable, Hashable {
     /// The largest template source accepted, in UTF-8 bytes, checked before lexing. Default 1 MiB.
     public var maxSourceBytes: Int
@@ -19,6 +19,10 @@ public struct LiquidLimits: Sendable, Hashable {
     /// Values above ``maxSafeParseDepth`` act as ``maxSafeParseDepth``.
     public var maxParseDepth: Int
     /// The deepest chain of `render` and `include` a render may enter. Default 32.
+    ///
+    /// A partial that is already being rendered is a cycle and fails at once, however deep the chain. Independently
+    /// of this limit, a render fails when partials and the blocks inside them nest so deeply that they could exhaust
+    /// the stack.
     public var maxPartialDepth: Int
     /// The total loop iterations across one render. Default 1,000,000.
     public var maxLoopIterations: Int
@@ -27,8 +31,13 @@ public struct LiquidLimits: Sendable, Hashable {
     /// The largest output of one render, in UTF-8 bytes. Default 8 MiB.
     public var maxOutputBytes: Int
     /// The largest value an `assign`, `capture` or filter may build, in UTF-8 bytes. Default 8 MiB.
+    ///
+    /// A string counts its UTF-8 bytes; an array or object counts each element as the memory of one value.
     public var maxAssignBytes: Int
-    /// The longest one render may run, or `nil` for no time limit. Default `nil`; hosts usually set it per render.
+    /// The longest one render may run, or `nil` for no time limit. Default `nil`; hosts usually set it per render, or
+    /// pass a ``RenderOptions/deadline``.
+    ///
+    /// The clock is checked every 1,024 points of render score, so a render stops soon after its time runs out.
     public var maxRenderDuration: Duration?
 
     /// Creates limits, each defaulting to the safe value documented on its property.

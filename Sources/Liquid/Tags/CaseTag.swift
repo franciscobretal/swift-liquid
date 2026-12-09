@@ -80,3 +80,46 @@ extension Parser {
         )
     }
 }
+
+extension Renderer {
+    /// `case`: every `when` value equal to the subject renders its block, once per matching value as in Shopify, and
+    /// an `else` renders when no `when` before it matched.
+    func renderCase(_ tag: Node) throws -> RenderSignal {
+        var signal = RenderSignal.normal
+        for body in try bodiesToRender(tag) where signal == .normal {
+            signal = try renderBlock(body)
+        }
+        return signal
+    }
+
+    /// The bodies the `case` renders, in order. Every `when` is compared before any body renders, which differs
+    /// from Shopify only for a body that assigns the subject of its own `case`.
+    @inline(never)
+    private func bodiesToRender(_ tag: Node) throws -> [[Node]] {
+        guard case .case(let node) = tag else {
+            return []
+        }
+        try enter(node.sourceOffset)
+        var matched = false
+        var bodies: [[Node]] = []
+        for block in node.blocks {
+            let (body, times) = try runs(of: block, subject: node.subject, matched: &matched)
+            bodies += repeatElement(body, count: times)
+        }
+        return bodies
+    }
+
+    /// A block's body and how many times it renders: once per `when` value equal to the subject, and once for an
+    /// `else` when nothing before it matched.
+    @inline(never)
+    private func runs(of block: CaseBlock, subject: Expression, matched: inout Bool) throws -> ([Node], Int) {
+        switch block {
+        case .when(let values, let body):
+            let times = try values.reduce(0) { count, value in try equal(subject, value) ? count + 1 : count }
+            matched = matched || times > 0
+            return (body, times)
+        case .otherwise(let body):
+            return (body, matched ? 0 : 1)
+        }
+    }
+}

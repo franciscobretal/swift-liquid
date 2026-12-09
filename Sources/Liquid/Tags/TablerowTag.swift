@@ -70,3 +70,64 @@ extension ExpressionParser {
         }
     }
 }
+
+extension Renderer {
+    /// `tablerow`: an HTML table row per `cols` cells, one cell per element, with `tablerowloop` in scope. A `nil` or
+    /// `false` collection writes nothing; any other writes at least one row. `break` ends the table; `continue`
+    /// ends the cell.
+    func renderTablerow(_ tag: Node) throws {
+        guard let run = try startTablerow(tag) else {
+            return
+        }
+        try renderLoop(run)
+        try write("</tr>\n")
+    }
+
+    @inline(never)
+    private func startTablerow(_ tag: Node) throws -> LoopRun? {
+        guard case .tablerow(let node) = tag else {
+            return nil
+        }
+        try enter(node.sourceOffset)
+        let collection = try evaluate(node.collection)
+        guard collection.isTruthy else {
+            return nil
+        }
+        let from = try node.offset.map { try integer($0) } ?? 0
+        let to = try node.limit.map { try tablerowLimit($0, from: from) }
+        let segment = LoopSegment(collection, from: from, to: to)
+        let columns = try node.columns.map { try integer($0) } ?? segment.count
+        try write("<tr class=\"row1\">\n")
+        let loop = LoopState(kind: .tablerow(columns: columns), length: segment.count, parent: nil)
+        return startLoop(segment, loop, variable: node.variable, body: node.body)
+    }
+
+    private func tablerowLimit(_ expression: Expression, from: Int) throws -> Int {
+        let (to, overflow) = try integer(expression).addingReportingOverflow(from)
+        guard !overflow else {
+            throw failure(.render, "The table's offset and limit overflow")
+        }
+        return to
+    }
+
+    /// One cell: the body between `<td>` and `</td>`, then a new row after the last column.
+    func renderCell(_ body: [Node]) throws -> RenderSignal {
+        try openCell()
+        return try closeCell(after: try renderBlock(body))
+    }
+
+    @inline(never)
+    private func openCell() throws {
+        try write(state.loops[state.loops.count - 1].cellOpening)
+    }
+
+    /// Closes the cell, and turns a `continue`, which only ends the cell, into going on with the next one.
+    @inline(never)
+    private func closeCell(after signal: RenderSignal) throws -> RenderSignal {
+        try write(state.loops[state.loops.count - 1].cellClosing(after: signal))
+        guard case .break = signal else {
+            return .normal
+        }
+        return .break
+    }
+}

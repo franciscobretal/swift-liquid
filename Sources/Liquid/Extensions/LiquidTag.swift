@@ -1,10 +1,10 @@
 /// A custom tag the host adds to an ``Environment``.
 ///
 /// The parser calls ``parse(markup:location:environment:)`` with the text after the tag's name and keeps the node
-/// it returns in the template's syntax tree. Custom tags without a body are supported now; blocks arrive with the extension
-/// API.
+/// it returns in the template's syntax tree. Custom tags without a body are supported now, and render nothing; blocks
+/// and rendering arrive with the extension API.
 ///
-/// Register tags with ``Environment/init(limits:syntax:undefined:outputEscaping:filters:tags:partials:)``. Throw a
+/// Register tags with ``Environment/init(limits:syntax:undefined:outputEscaping:filters:tags:partials:allowsInclude:)``. Throw a
 /// ``LiquidError`` carrying the `location` you were given when the markup is invalid, so the error points at the
 /// tag.
 public protocol LiquidTag: Sendable {

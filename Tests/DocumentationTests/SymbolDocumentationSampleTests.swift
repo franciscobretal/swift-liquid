@@ -7,8 +7,56 @@ struct SymbolDocumentationSampleTests {
     @Test func environment() throws {
         let environment = Environment(limits: LiquidLimits(maxSourceBytes: 64 * 1024), syntax: .warn)
         let template = try environment.parse("{{ page.title }}", name: "docs/title")
+        let html = try template.render(["page": ["title": "Limits"]])
+        #expect(html == "Limits")
         #expect(template.name == "docs/title")
         #expect(environment.syntax == .warn)
+    }
+
+    @Test func template() throws {
+        let template = try Environment().parse("<h1>{{ page.title }}</h1>", name: "page")
+        let html = try template.render(["page": ["title": "Installation"]])
+        // html == "<h1>Installation</h1>"
+        #expect(html == "<h1>Installation</h1>")
+    }
+
+    @Test func outputBuffer() throws {
+        var buffer = OutputBuffer()
+        let template = try Environment().parse("<li>{{ page.title }}</li>")
+        for page in ["Home", "About"] {
+            try template.render(["page": ["title": .string(page)]], into: &buffer)
+        }
+        // buffer.text == "<li>Home</li><li>About</li>"
+        #expect(buffer.text == "<li>Home</li><li>About</li>")
+    }
+
+    @Test func renderOptions() throws {
+        let template = try Environment().parse("{{ page.title }}")
+        let page: LiquidValue = ["title": "Options"]
+        let options = RenderOptions(
+            limits: LiquidLimits(maxOutputBytes: 64 * 1024),
+            deadline: .now + .milliseconds(250),
+            now: 1_767_225_600,
+            utcOffset: 3_600
+        )
+        let html = try template.render(["page": page], options: options)
+        #expect(html == "Options")
+        #expect(options.now == 1_767_225_600)
+    }
+
+    @Test func partialSource() throws {
+        struct Snippets: PartialSource {
+            let sources: [String: String]
+
+            func partial(named name: String) throws -> PartialContent? {
+                sources[name].map(PartialContent.source)
+            }
+        }
+
+        let environment = Environment(partials: Snippets(sources: ["price": "{{ amount }} {{ currency }}"]))
+        let template = try environment.parse("{% render 'price', amount: 12, currency: 'EUR' %}")
+        // try template.render() == "12 EUR"
+        #expect(try template.render() == "12 EUR")
     }
 
     @Test func filter() throws {
