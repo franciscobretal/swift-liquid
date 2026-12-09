@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     container: swift:6.4-noble
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: swift build -Xswiftc -warnings-as-errors
       - run: swift test --parallel
 
@@ -22,7 +22,7 @@ jobs:
     needs: verify
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Extract this version's changelog
         run: |
           version="${GITHUB_REF_NAME#v}"
