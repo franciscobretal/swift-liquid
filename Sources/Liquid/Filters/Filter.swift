@@ -13,11 +13,29 @@
 /// let environment = Environment(filters: [initials])
 /// ```
 ///
-/// The renderer, which is not built yet, calls ``function`` with the value on the filter's left and its
-/// ``FilterArguments``.
+/// A filter that depends on the render, one that builds values sized by its input or one that works with dates, takes
+/// a third parameter, the ``FilterContext``:
+///
+/// ```swift
+/// let secondsAgo = Filter(name: "seconds_ago") { input, _, context in
+///     guard case .int(let timestamp) = input else {
+///         return input
+///     }
+///     return .double(context.now - Double(timestamp))
+/// }
+/// ```
+///
+/// The renderer calls ``function`` with the value on the filter's left, its ``FilterArguments`` and the render's
+/// ``FilterContext``.
 public struct Filter: Sendable {
-    /// The function a filter runs: the value on its left and its arguments, returning the new value.
-    public typealias Function = @Sendable (_ input: LiquidValue, _ arguments: FilterArguments) throws -> LiquidValue
+    /// The function a filter runs: the value on its left, its arguments and the render's context, returning the new
+    /// value.
+    public typealias Function =
+        @Sendable (_ input: LiquidValue, _ arguments: FilterArguments, _ context: FilterContext) throws -> LiquidValue
+
+    /// The function of a filter that does not read its ``FilterContext``.
+    public typealias ContextFreeFunction =
+        @Sendable (_ input: LiquidValue, _ arguments: FilterArguments) throws -> LiquidValue
 
     /// The name the filter is written with.
     public let name: String
@@ -26,13 +44,22 @@ public struct Filter: Sendable {
     /// Whether this stands for a filter the environment does not define, kept in lax mode and returning its input.
     package let isUndefined: Bool
 
-    /// Creates a filter.
+    /// Creates a filter that reads the render's ``FilterContext``.
     ///
     /// - Parameters:
     ///   - name: The name templates call the filter by, as in `{{ value | name }}`.
     ///   - function: What the filter does. It throws to fail the render.
     public init(name: String, function: @escaping Function) {
         self.init(name: name, isUndefined: false, function: function)
+    }
+
+    /// Creates a filter that does not read the render's ``FilterContext``.
+    ///
+    /// - Parameters:
+    ///   - name: The name templates call the filter by, as in `{{ value | name }}`.
+    ///   - function: What the filter does. It throws to fail the render.
+    public init(name: String, function: @escaping ContextFreeFunction) {
+        self.init(name: name, isUndefined: false) { input, arguments, _ in try function(input, arguments) }
     }
 
     private init(name: String, isUndefined: Bool, function: @escaping Function) {
@@ -42,6 +69,6 @@ public struct Filter: Sendable {
     }
 
     static func undefined(named name: String) -> Filter {
-        Filter(name: name, isUndefined: true) { input, _ in input }
+        Filter(name: name, isUndefined: true) { input, _, _ in input }
     }
 }

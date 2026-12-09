@@ -20,7 +20,29 @@ struct SymbolDocumentationSampleTests {
         }
         let environment = Environment(filters: [initials])
         #expect(environment.filters["initials"] != nil)
-        #expect(try initials.function("Ada King Lovelace", FilterArguments()) == "AKL")
+        #expect(try initials.function("Ada King Lovelace", FilterArguments(), FilterContext()) == "AKL")
+    }
+
+    @Test func filterWithContext() throws {
+        let secondsAgo = Filter(name: "seconds_ago") { input, _, context in
+            guard case .int(let timestamp) = input else {
+                return input
+            }
+            return .double(context.now - Double(timestamp))
+        }
+        let context = FilterContext(now: 1_700_000_000)
+        #expect(try secondsAgo.function(1_699_999_940, FilterArguments(), context) == 60.0)
+        #expect(try secondsAgo.function("soon", FilterArguments(), context) == "soon")
+    }
+
+    @Test func filterContext() throws {
+        let shout = Filter(name: "shout") { input, _ in input }
+        let context = FilterContext(now: 1_700_000_000)
+        let shouted = try shout.function("hello", FilterArguments(), context)
+        #expect(shouted == "hello")
+        #expect(context.now == 1_700_000_000)
+        #expect(context.limits == .default)
+        #expect(context.utcOffset == 0)
     }
 
     @Test func liquidValue() {

@@ -43,8 +43,8 @@ struct CatalogSampleTests {
         let withFilters = Environment(filters: [slugify])
         let heading = try withFilters.parse("<h2 id=\"{{ section.heading | slugify }}\">", name: "docs/heading")
         #expect(heading.warnings.isEmpty)
-        #expect(try slugify.function("Adding The Package", FilterArguments()) == "adding-the-package")
-        #expect(try slugify.function(3, FilterArguments()) == 3)
+        #expect(try slugify.function("Adding The Package", FilterArguments(), FilterContext()) == "adding-the-package")
+        #expect(try slugify.function(3, FilterArguments(), FilterContext()) == 3)
         let unknown = thrownLiquidError { try environment.parse("{{ section.heading | slugify }}") }
         #expect(unknown?.kind == .undefinedFilter)
     }

@@ -134,8 +134,9 @@ struct ReadmeSampleTests {
         #expect(template.warnings.isEmpty)
         let long = LiquidValue.string((1...30).map(String.init).joined(separator: " "))
         #expect(
-            try excerpt.function(long, FilterArguments()) == .string((1...20).map(String.init).joined(separator: " ")))
-        #expect(try excerpt.function(7, FilterArguments()) == 7)
+            try excerpt.function(long, FilterArguments(), FilterContext())
+                == .string((1...20).map(String.init).joined(separator: " ")))
+        #expect(try excerpt.function(7, FilterArguments(), FilterContext()) == 7)
     }
 
     @Test func compatibility() {
