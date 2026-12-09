@@ -1,8 +1,10 @@
-/// What a `cycle` tag keeps its position under: its group's value, or, without a group, the values it lists, so
-/// that cycles listing the same values share a position, as in Shopify.
+/// What a `cycle` tag keeps its position under.
 enum CycleKey: Hashable {
-    /// `{% cycle group: … %}`: the group evaluated.
-    case group(LiquidValue)
-    /// A cycle without a group.
-    case values([Expression])
+    /// `{% cycle group: … %}`: the group's value, as the kind of value it is and its text, so that `1` and `'1'`
+    /// stay apart as they do as Ruby hash keys.
+    case group(kind: Int, text: String)
+    /// A cycle without a group whose values are all literals: the text of those values, shared by every such cycle.
+    case literals(String)
+    /// Any other cycle without a group: the template and offset of the tag, its own.
+    case tag(template: String, offset: Int)
 }

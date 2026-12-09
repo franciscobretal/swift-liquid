@@ -1,8 +1,16 @@
 /// Substring search over UTF-8 bytes in linear time, so that a template cannot make `contains` take time
 /// proportional to the product of two long strings.
+///
+/// It copies the needle's bytes and builds a table of one `Int` per byte, about nine bytes per byte of the needle,
+/// freed when the search returns. A needle longer than the haystack is rejected before anything is allocated, so
+/// that memory is at most nine times the shorter of two strings that are already in memory; a render charges the
+/// search to its render score before it runs.
 enum ByteSearch {
     /// Whether `needle`'s bytes appear in `haystack`'s, as Ruby's `String#include?` decides it.
     static func contains(_ haystack: String, _ needle: String) -> Bool {
+        guard needle.utf8.count <= haystack.utf8.count else {
+            return false
+        }
         let pattern = Array(needle.utf8)
         guard !pattern.isEmpty else {
             return true

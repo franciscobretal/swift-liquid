@@ -27,21 +27,25 @@ struct CaptureBuilder: BlockBuilder {
 }
 
 extension Renderer {
-    /// `{% capture name %}…{% endcapture %}`: renders the body aside, bounded by ``LiquidLimits/maxAssignBytes`` as
-    /// it is written, and sets the variable in the template's outermost scope. A `break` or `continue` in the body
-    /// still reaches the enclosing loop, as in Shopify.
+    /// `{% capture name %}…{% endcapture %}`: renders the body aside, counting its bytes against what this render may
+    /// still assign (``LiquidLimits/maxAssignBytes``) as it is written, and sets the variable in the template's
+    /// outermost scope. A `break` or `continue` in the body still reaches the enclosing loop, as in Shopify.
     ///
     /// Under ``OutputEscaping/html`` the body's values were already escaped as they were written, so the captured
     /// text is safe: writing it again must not escape it twice.
-    func renderCapture(_ tag: Node) throws -> RenderSignal {
-        guard case .capture(let node) = tag else {
-            return .normal
-        }
+    func renderCapture(_ node: CaptureNode) throws -> RenderSignal {
         try enter(node.sourceOffset)
-        beginAside(.assignment(limit: state.limits.maxAssignBytes))
+        beginAside(.assignment(limit: state.remainingAssignBytes))
         let signal = try renderBlock(node.body)
-        let text = endAside()
-        state.frames[0].variables[node.name] = state.escapesHTML ? .safe(text) : .string(text)
+        try finishCapture(node)
         return signal
+    }
+
+    @inline(never)
+    private func finishCapture(_ node: CaptureNode) throws {
+        let text = endAside()
+        state.offset = node.sourceOffset
+        try chargeAssignment(text.utf8.count)
+        state.frames[0].variables[node.name] = state.escapesHTML ? .safe(text) : .string(text)
     }
 }

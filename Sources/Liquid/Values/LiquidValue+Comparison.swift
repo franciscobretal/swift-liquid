@@ -1,23 +1,47 @@
 extension LiquidValue {
-    /// Whether two values are equal in a Liquid condition, as Ruby's `==` decides it in Shopify Liquid.
+    /// Whether two values are equal in a Liquid condition, as Ruby's `==` decides it in Shopify Liquid, comparing at
+    /// most ``defaultTraversalBudget`` elements.
     ///
     /// Unlike the synthesized `==`, numbers compare by value across ``int(_:)`` and ``double(_:)`` (`1 == 1.0`),
-    /// ``string(_:)`` and ``safe(_:)`` compare by text, a drop compares as the value its `toLiquid()` returns, and
-    /// arrays and objects compare element by element with these rules.
+    /// exactly, as Ruby compares an Integer with a Float; ``string(_:)`` and ``safe(_:)`` compare by text, a drop
+    /// compares as the value its `toLiquid()` returns, and arrays and objects compare element by element with these
+    /// rules. Arrays and objects nested deeper than ``maxTraversalDepth`` are not equal.
     package func liquidEquals(_ other: LiquidValue) -> Bool {
+        var budget = Self.defaultTraversalBudget
+        return liquidEquals(other, budget: &budget)
+    }
+
+    /// Whether two values are equal, as ``liquidEquals(_:)`` decides it, spending `budget`: a point for each element
+    /// compared and one for each KiB of text. When the budget runs out the values are not equal and `budget` is
+    /// negative, so a caller that charges for the work can tell the comparison was cut short.
+    package func liquidEquals(_ other: LiquidValue, budget: inout Int) -> Bool {
+        equals(other, depth: 0, budget: &budget)
+    }
+
+    private func equals(_ other: LiquidValue, depth: Int, budget: inout Int) -> Bool {
+        budget -= 1
+        guard budget >= 0, depth < Self.maxTraversalDepth else {
+            return false
+        }
         switch (resolvedForOutput, other.resolvedForOutput) {
-        case (.int(let left), .int(let right)): left == right
-        case (.int(let left), .double(let right)): Double(left) == right
-        case (.double(let left), .int(let right)): left == Double(right)
-        case (.double(let left), .double(let right)): left == right
+        case (let left, let right) where left.isNumber && right.isNumber:
+            return left.numericOrder(comparedTo: right) == .same
         case (.string(let left), .string(let right)), (.string(let left), .safe(let right)),
             (.safe(let left), .string(let right)), (.safe(let left), .safe(let right)):
-            left == right
+            budget -= Self.kibibytes(min(left.utf8.count, right.utf8.count))
+            return budget >= 0 && left == right
         case (.array(let left), .array(let right)):
-            left.count == right.count && zip(left, right).allSatisfy { $0.liquidEquals($1) }
+            guard left.count == right.count else {
+                return false
+            }
+            return zip(left, right).allSatisfy { $0.equals($1, depth: depth + 1, budget: &budget) }
         case (.object(let left), .object(let right)):
-            left.count == right.count && left.allSatisfy { right[$0.key]?.liquidEquals($0.value) ?? false }
-        case (let left, let right): left == right
+            guard left.count == right.count else {
+                return false
+            }
+            return left.allSatisfy { right[$0.key]?.equals($0.value, depth: depth + 1, budget: &budget) ?? false }
+        case (let left, let right):
+            return left == right
         }
     }
 
@@ -41,40 +65,80 @@ extension LiquidValue {
         }
     }
 
-    /// Whether `self` contains `element`, as Liquid's `contains` decides it: a substring of a string (the element is
-    /// converted to text), an element of an array, a key of an object, or an integer of a range. Anything else,
-    /// and a `nil` or `false` element, contains nothing.
+    /// Whether `self` contains `element`, as Liquid's `contains` decides it, spending at most
+    /// ``defaultTraversalBudget``: see ``liquidContains(_:budget:)``.
     package func liquidContains(_ element: LiquidValue) -> Bool {
+        var budget = Self.defaultTraversalBudget
+        return liquidContains(element, budget: &budget)
+    }
+
+    /// Whether `self` contains `element`, as Liquid's `contains` decides it: a substring of a string (the element is
+    /// converted to text as Ruby's `to_s` converts it, so an array or a hash as Ruby inspects it), an element of an
+    /// array, a key of an object, or an integer of a range. Anything else, and a `nil` or `false` element, contains
+    /// nothing.
+    ///
+    /// It spends `budget` as ``liquidEquals(_:budget:)`` does, a point per KiB of the string searched; when the budget
+    /// runs out the answer is `false` and `budget` is negative.
+    package func liquidContains(_ element: LiquidValue, budget: inout Int) -> Bool {
         guard element.isTruthy else {
             return false
         }
         switch resolvedForOutput {
-        case .string(let text), .safe(let text): return ByteSearch.contains(text, element.outputText)
-        case .array(let elements): return elements.contains { $0.liquidEquals(element) }
-        case .object(let object): return element.stringValue.map { object[$0] != nil } ?? false
-        case .range(let range): return range.containsNumber(element.resolvedForOutput)
-        default: return false
+        case .string(let text), .safe(let text):
+            budget -= 1 + Self.kibibytes(text.utf8.count)
+            guard budget >= 0, let needle = element.rubyString(budget: &budget) else {
+                return false
+            }
+            return ByteSearch.contains(text, needle)
+        case .array(let elements):
+            return elements.contains { budget >= 0 && $0.liquidEquals(element, budget: &budget) }
+        case .object(let object):
+            return element.stringValue.map { object[$0] != nil } ?? false
+        case .range(let range):
+            return range.containsNumber(element.resolvedForOutput)
+        default:
+            return false
         }
     }
 
-    /// Orders two values for `<`, `>`, `<=` and `>=`: numbers by value and strings by their UTF-8 bytes.
+    /// The value as Ruby's `to_s` writes it: an array or a hash inspected, anything else as it is output. `nil` when
+    /// the budget runs out or the value nests too deeply.
+    private func rubyString(budget: inout Int) -> String? {
+        if let piece = outputPiece {
+            return piece.text
+        }
+        var text = ""
+        var remaining = budget
+        defer { budget = remaining }
+        do {
+            try RubyInspection.write(self, visit: { try Self.spend(&remaining) }) { text += $0 }
+        } catch {
+            remaining = -1
+            return nil
+        }
+        return text
+    }
+
+    /// Orders two values for `<`, `>`, `<=` and `>=`: numbers by value, exactly across integers and doubles, and
+    /// strings by their UTF-8 bytes.
     ///
     /// - Returns: The order, or `nil` when one side cannot be ordered at all (`nil`, booleans, arrays, objects),
     ///   which makes the comparison false, as in Shopify.
-    /// - Throws: ``LiquidError/Kind/argument`` when a number is compared with a string, worded as Ruby words it.
+    /// - Throws: ``ComparisonFailure`` when a number is compared with a string, worded as Ruby words it.
     package func liquidOrder(comparedTo other: LiquidValue) throws -> Order? {
         let left = resolvedForOutput
         let right = other.resolvedForOutput
-        if let leftNumber = left.number, let rightNumber = right.number {
-            return Order(leftNumber, rightNumber)
+        if left.isNumber, right.isNumber {
+            return left.numericOrder(comparedTo: right)
         }
         if let leftText = left.textValue, let rightText = right.textValue {
             return Order(bytesOf: leftText, rightText)
         }
-        if left.number != nil, right.textValue != nil {
-            throw ComparisonFailure(message: "comparison of Integer with String failed")
+        if left.isNumber, right.textValue != nil {
+            let type = if case .double = left { "Float" } else { "Integer" }
+            throw ComparisonFailure(message: "comparison of \(type) with String failed")
         }
-        if left.textValue != nil, right.number != nil {
+        if left.textValue != nil, right.isNumber {
             throw ComparisonFailure(message: "comparison of String with \(right.outputText) failed")
         }
         return nil
@@ -89,11 +153,11 @@ extension LiquidValue {
         /// The right value comes first.
         case descending
 
-        init(_ left: Double, _ right: Double) {
+        init<Number: Comparable>(_ left: Number, _ right: Number) {
             self = left < right ? .ascending : (left == right ? .same : .descending)
         }
 
-        init(bytesOf left: String.UTF8View, _ right: String.UTF8View) {
+        init<Bytes: Sequence<UInt8>>(bytesOf left: Bytes, _ right: Bytes) {
             guard !left.elementsEqual(right) else {
                 self = .same
                 return
@@ -102,13 +166,9 @@ extension LiquidValue {
         }
     }
 
-    /// The value as a `Double` when it is a number.
-    var number: Double? {
-        switch self {
-        case .int(let value): Double(value)
-        case .double(let value): value.isNaN ? nil : value
-        default: nil
-        }
+    /// The whole KiB in `bytes`: the unit in which work on text is charged.
+    package static func kibibytes(_ bytes: Int) -> Int {
+        bytes >> 10
     }
 
     private var textValue: String.UTF8View? {

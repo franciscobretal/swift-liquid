@@ -66,10 +66,21 @@ struct TablerowRenderingTests {
                 == "<tr class=\"row1\">\n<td class=\"col1\">false</td><td class=\"col2\">false</td></tr>\n")
     }
 
+    @Test func attributesAreReadWithRubysToI() throws {
+        let cells = { (source: String) in try Rendering.render(source).components(separatedBy: "<td").count - 1 }
+        #expect(try cells("{% tablerow i in (1..4) cols: 2.6 %}{% endtablerow %}") == 4)
+        #expect(try Rendering.render("{% tablerow i in (1..4) cols: 2.6 %}{% endtablerow %}").contains("row2"))
+        #expect(try cells("{% tablerow i in (1..4) offset: '2px' %}{% endtablerow %}") == 2)
+        #expect(try cells("{% tablerow i in (1..4) offset: nil %}{% endtablerow %}") == 4)
+        #expect(try cells("{% tablerow i in (1..4) limit: nil %}{% endtablerow %}") == 0)
+        #expect(try cells("{% tablerow i in (1..4) limit: x %}{% endtablerow %}") == 0)
+    }
+
     @Test func invalidAttributesFail() {
-        #expect(Rendering.error("{% tablerow i in (1..2) cols: 'x' %}{% endtablerow %}")?.message == "invalid integer")
+        #expect(Rendering.error("{% tablerow i in (1..2) cols: true %}{% endtablerow %}")?.message == "invalid integer")
         #expect(
-            Rendering.error("{% tablerow i in (1..2) offset: nil %}{% endtablerow %}")?.message == "invalid integer")
+            Rendering.error("{% tablerow i in (1..2) offset: list %}{% endtablerow %}", ["list": [1]])?.message
+                == "invalid integer")
         let overflow = Rendering.error(
             "{% tablerow i in (1..2) offset: n limit: n %}{% endtablerow %}", ["n": .int(Int.max)])
         #expect(overflow?.message == "The table's offset and limit overflow")

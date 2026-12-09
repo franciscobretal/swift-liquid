@@ -153,6 +153,16 @@ extension LiquidObject: Sequence {
     }
 }
 
+extension LiquidObject {
+    /// The pair at `position` in insertion order, or `nil` past the end, read without copying the object.
+    package func pair(at position: Int) -> (key: String, value: LiquidValue)? {
+        guard storedKeys.indices.contains(position) else {
+            return nil
+        }
+        return (storedKeys[position], storedValues[position])
+    }
+}
+
 extension LiquidObject: Hashable {
     /// Whether both objects hold the same keys with equal values, in any order.
     public static func == (lhs: LiquidObject, rhs: LiquidObject) -> Bool {

@@ -1,60 +1,123 @@
-/// Writes values the way Ruby's `inspect` shows them, which is how Shopify Liquid outputs a hash: `{"a"=>1}`.
+/// Writes values the way Ruby's `inspect` shows them, which is how Shopify Liquid outputs a hash (`{"a"=>1}`) and
+/// how its filters read an array or a hash as text (`["a", nil]`).
+///
+/// The text is handed over piece by piece through a throwing callback, so a caller that counts bytes, such as the
+/// output buffer of a render or a filter's limit, stops the walk as soon as the text grows too large.
 enum RubyInspection {
-    /// Nesting shown before the rest is elided as `...`, so that inspecting host data never recurses without bound.
-    static let maxDepth = 64
+    /// The deepest nesting inspected. A value nested deeper fails with ``ValueTraversalFailure/tooDeep``, as a value
+    /// that contains itself makes Ruby fail with a stack error.
+    static let maxDepth = LiquidValue.maxTraversalDepth
 
-    /// The inspected text of `value`.
-    static func inspect(_ value: LiquidValue) -> String {
+    /// The inspected text of `value`, visiting at most ``LiquidValue/defaultTraversalBudget`` elements.
+    ///
+    /// - Throws: ``ValueTraversalFailure`` when the value nests too deeply or holds too many elements.
+    static func inspect(_ value: LiquidValue) throws -> String {
         var text = ""
-        append(value, to: &text, depth: 0)
+        var budget = LiquidValue.defaultTraversalBudget
+        try write(value, visit: { try LiquidValue.spend(&budget) }) { text += $0 }
         return text
     }
 
-    private static func append(_ value: LiquidValue, to text: inout String, depth: Int) {
+    /// Hands the inspected text of `value` to `append`, piece by piece, calling `visit` before each element.
+    ///
+    /// - Throws: ``ValueTraversalFailure/tooDeep`` past ``maxDepth``, and whatever `visit` and `append` throw.
+    static func write(
+        _ value: LiquidValue, visit: () throws -> Void = {}, _ append: (String) throws -> Void
+    ) throws {
+        try write(value, visit, append, depth: 0)
+    }
+
+    private static func write(
+        _ value: LiquidValue, _ visit: () throws -> Void, _ append: (String) throws -> Void, depth: Int
+    ) throws {
         guard depth < maxDepth else {
-            text += "..."
-            return
+            throw ValueTraversalFailure.tooDeep
         }
+        try visit()
         switch value.resolvedForOutput {
-        case .null, .drop: text += "nil"
-        case .string(let string), .safe(let string): appendQuoted(string, to: &text)
-        case .array(let elements): appendArray(elements, to: &text, depth: depth)
-        case .object(let object): appendObject(object, to: &text, depth: depth)
-        case let scalar: text += scalar.outputText
+        case .null, .drop: try append("nil")
+        case .string(let string), .safe(let string): try writeQuoted(string, append)
+        case .array(let elements): try writeArray(elements, visit, append, depth: depth)
+        case .object(let object): try writeObject(object, visit, append, depth: depth)
+        case let scalar: try append(scalar.outputText)
         }
     }
 
-    private static func appendArray(_ elements: [LiquidValue], to text: inout String, depth: Int) {
-        text += "["
+    private static func writeArray(
+        _ elements: [LiquidValue], _ visit: () throws -> Void, _ append: (String) throws -> Void, depth: Int
+    ) throws {
+        try append("[")
         for (position, element) in elements.enumerated() {
-            text += position == 0 ? "" : ", "
-            append(element, to: &text, depth: depth + 1)
+            try append(position == 0 ? "" : ", ")
+            try write(element, visit, append, depth: depth + 1)
         }
-        text += "]"
+        try append("]")
     }
 
-    private static func appendObject(_ object: LiquidObject, to text: inout String, depth: Int) {
-        text += "{"
+    private static func writeObject(
+        _ object: LiquidObject, _ visit: () throws -> Void, _ append: (String) throws -> Void, depth: Int
+    ) throws {
+        try append("{")
         for (position, pair) in object.enumerated() {
-            text += position == 0 ? "" : ", "
-            appendQuoted(pair.key, to: &text)
-            text += "=>"
-            append(pair.value, to: &text, depth: depth + 1)
+            try append(position == 0 ? "" : ", ")
+            try writeQuoted(pair.key, append)
+            try append("=>")
+            try write(pair.value, visit, append, depth: depth + 1)
         }
-        text += "}"
+        try append("}")
     }
 
-    private static func appendQuoted(_ string: String, to text: inout String) {
-        text += "\""
+    /// Writes `string` as Ruby's `String#inspect` does: quoted, with quotes, backslashes, control characters and
+    /// the `#` that would start an interpolation escaped. Long strings are handed over in pieces.
+    static func writeQuoted(_ string: String, _ append: (String) throws -> Void) rethrows {
+        var pending = "\""
+        var previousWasHash = false
         for scalar in string.unicodeScalars {
-            switch scalar {
-            case "\"": text += "\\\""
-            case "\\": text += "\\\\"
-            case "\n": text += "\\n"
-            case "\t": text += "\\t"
-            default: text.unicodeScalars.append(scalar)
+            if previousWasHash {
+                pending += scalar == "{" || scalar == "$" || scalar == "@" ? "\\#" : "#"
+            }
+            previousWasHash = scalar == "#"
+            if !previousWasHash {
+                appendEscaped(scalar, to: &pending)
+            }
+            if pending.utf8.count >= 4096 {
+                try append(pending)
+                pending = ""
             }
         }
-        text += "\""
+        try append(pending + (previousWasHash ? "#\"" : "\""))
+    }
+
+    private static func appendEscaped(_ scalar: Unicode.Scalar, to text: inout String) {
+        guard let escape = escaped(scalar) else {
+            text.unicodeScalars.append(scalar)
+            return
+        }
+        text += escape
+    }
+
+    /// The escape Ruby writes for `scalar`, or `nil` when it writes the character as it is.
+    private static func escaped(_ scalar: Unicode.Scalar) -> String? {
+        switch scalar {
+        case "\"": "\\\""
+        case "\\": "\\\\"
+        case "\n": "\\n"
+        case "\t": "\\t"
+        case "\r": "\\r"
+        case "\u{0C}": "\\f"
+        case "\u{0B}": "\\v"
+        case "\u{08}": "\\b"
+        case "\u{07}": "\\a"
+        case "\u{1B}": "\\e"
+        case "\u{7F}": "\\x7F"
+        case ..<"\u{20}": "\\u00" + hexByte(UInt8(truncatingIfNeeded: scalar.value))
+        default: nil
+        }
+    }
+
+    /// `byte` as two uppercase hexadecimal digits.
+    static func hexByte(_ byte: UInt8) -> String {
+        let digits = Array("0123456789ABCDEF".utf8)
+        return String(decoding: [digits[Int(byte >> 4)], digits[Int(byte & 0x0F)]], as: UTF8.self)
     }
 }

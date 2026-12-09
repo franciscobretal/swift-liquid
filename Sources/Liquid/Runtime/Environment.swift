@@ -19,7 +19,7 @@
 /// The standard filters are not built yet, so an environment defines only the filters passed to it.
 public struct Environment: Sendable {
     /// The bounds every parse and render runs within.
-    public let limits: LiquidLimits
+    public private(set) var limits: LiquidLimits
     /// How strictly templates are parsed.
     public let syntax: SyntaxMode
     /// What happens when a template reads a variable that does not exist.
@@ -115,6 +115,16 @@ public struct Environment: Sendable {
     /// - Throws: ``LiquidError`` for invalid syntax, an undefined filter in ``SyntaxMode/strict``, a source larger
     ///   than ``LiquidLimits/maxSourceBytes`` or nesting deeper than ``LiquidLimits/maxParseDepth``.
     public func parse(_ source: String, name: String = "") throws -> Template {
+        try parse(source, name: name, limits: limits)
+    }
+
+    /// Parses `source` within `limits` instead of the environment's, as a render parses its partials within its own.
+    func parse(_ source: String, name: String, limits: LiquidLimits) throws -> Template {
+        guard limits == self.limits else {
+            var bounded = self
+            bounded.limits = limits
+            return try bounded.parse(source, name: name, limits: limits)
+        }
         let byteCount = source.utf8.count
         guard byteCount <= limits.maxSourceBytes else {
             throw LiquidError(

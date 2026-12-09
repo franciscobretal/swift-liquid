@@ -19,7 +19,10 @@ struct LoopRenderingTests {
         ("{% for i in list limit: -1 %}{{ i }}{% else %}none{% endfor %}", "none"),
         ("{% for i in list limit: nil offset: nil %}{{ i }}{% endfor %}", "12345"),
         ("{% for i in list limit: '2' %}{{ i }}{% endfor %}", "12"),
-        ("{% for i in list limit: 2.9 %}{{ i }}{% endfor %}", "12"),
+        ("{% for i in list limit: '0x2' %}{{ i }}{% endfor %}", "12"),
+        ("{% for i in list limit: ' 1_0 ' offset: '03' %}{{ i }}{% endfor %}", "45"),
+        ("{% for pair in object offset: 1 limit: 1 %}{{ pair[0] }}{% endfor %}", "b"),
+        ("{% for pair in object reversed %}{{ pair[0] }}{% endfor %}", "ba"),
         ("{% for i in (3..6) %}{{ i }}{% endfor %}", "3456"),
         ("{% for i in (3..6) reversed offset: 1 %}{{ i }}{% endfor %}", "654"),
         ("{% for i in (6..3) %}{{ i }}{% else %}empty{% endfor %}", "empty"),
@@ -45,11 +48,12 @@ struct LoopRenderingTests {
             {{ forloop.rindex }} {{ forloop.rindex0 }} {{ forloop.first }} {{ forloop.last }}|{% endfor %}
             """
         #expect(try Rendering.render(source, globals) == "t-tags 2 1 0 2 1 true false|t-tags 2 2 1 1 0 false true|")
-        let whole = "{% for t in tags limit: 1 %}{{ forloop }}{% endfor %}"
-        #expect(
-            try Rendering.render(whole, globals)
-                == #"{"name"=>"t-tags", "length"=>1, "index"=>1, "index0"=>0, "rindex"=>1, "rindex0"=>0, "first"=>true, "#
-                + #""last"=>true, "parentloop"=>nil}"#)
+        let whole = "{% for t in tags limit: 1 %}{{ forloop }}{% assign f = forloop %}{% endfor %}{{ f.name }}"
+        #expect(try Rendering.render(whole, globals) == "Liquid::ForloopDrop" + "t-tags")
+        let table = "{% tablerow t in tags %}{{ tablerowloop }}{% endtablerow %}"
+        #expect(try Rendering.render(table, globals).contains(">Liquid::TablerowloopDrop<"))
+        let shadowed = "{% for forloop in tags %}{{ forloop }}{% endfor %}"
+        #expect(try Rendering.render(shadowed, globals) == "xy")
         #expect(
             try Rendering.render("{% for t in tags %}{{ forloop.missing }}{{ forloop[0] }}{% endfor %}", globals) == "")
     }
@@ -96,7 +100,9 @@ struct LoopRenderingTests {
     @Test(arguments: [
         "{% for i in list limit: 'x' %}{% endfor %}", "{% for i in list offset: true %}{% endfor %}",
         "{% for i in list limit: list %}{% endfor %}", "{% for i in (1.5..x) %}{% endfor %}",
-        "{% for i in ('a'..x) %}{% endfor %}",
+        "{% for i in ('a'..x) %}{% endfor %}", "{% for i in list limit: 2.9 %}{% endfor %}",
+        "{% for i in list offset: x %}{% endfor %}", "{% for i in list limit: '2.0' %}{% endfor %}",
+        "{% for i in list limit: '08' %}{% endfor %}", "{% for i in (1..x) %}{% endfor %}",
     ])
     func invalidIntegersFail(source: String) {
         let error = Rendering.error(source, globals.merging(["x": 2.5]) { $1 })
@@ -108,6 +114,8 @@ struct LoopRenderingTests {
         #expect(try Rendering.render("{% for i in (a..b) %}{{ i }}{% endfor %}", ["a": " 2x", "b": "+4"]) == "234")
         #expect(try Rendering.render("{% for i in (a..b) %}{{ i }}{% endfor %}", ["a": "x", "b": .null]) == "0")
         #expect(try Rendering.render("{% for i in (1.9..2) %}{{ i }}{% endfor %}") == "12")
+        #expect(try Rendering.render("{% for i in ('2x'..nil) %}{{ i }}{% else %}e{% endfor %}") == "e")
+        #expect(try Rendering.render("{% for i in (a..b) %}{{ i }}{% endfor %}", ["a": "1_0", "b": "11"]) == "1011")
         #expect(try Rendering.render("{% for i in (a..b) %}{{ i }}{% endfor %}", ["a": "-1", "b": "-"]) == "-10")
         #expect(Rendering.error("{{ (a..1) }}", ["a": "99999999999999999999"])?.message == "invalid integer")
     }

@@ -2,6 +2,7 @@
 struct IsolatedScope {
     let frames: [Frame]
     let counters: [String: Int]
+    let registers: Registers
     let includeAllowed: Bool
     let loopBase: Int
 }

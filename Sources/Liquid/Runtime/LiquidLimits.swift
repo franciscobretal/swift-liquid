@@ -20,24 +20,31 @@ public struct LiquidLimits: Sendable, Hashable {
     public var maxParseDepth: Int
     /// The deepest chain of `render` and `include` a render may enter. Default 32.
     ///
-    /// A partial that is already being rendered is a cycle and fails at once, however deep the chain. Independently
-    /// of this limit, a render fails when partials and the blocks inside them nest so deeply that they could exhaust
-    /// the stack.
+    /// A partial may render itself, as in Shopify; recursion that does not end fails at this depth. Independently of
+    /// this limit, a render fails when partials and the blocks inside them nest so deeply that they could exhaust the
+    /// stack.
     public var maxPartialDepth: Int
     /// The total loop iterations across one render. Default 1,000,000.
     public var maxLoopIterations: Int
-    /// The total work of one render: one point per node evaluated and per loop iteration. Default 10,000,000.
+    /// The total work of one render, in points. Default 10,000,000.
+    ///
+    /// One point for each node evaluated, loop iteration, comparison, `when` value and filter call, plus one for each
+    /// KiB of text written, compared, searched or parsed from a partial, and each element of a value walked.
     public var maxRenderScore: Int
     /// The largest output of one render, in UTF-8 bytes. Default 8 MiB.
     public var maxOutputBytes: Int
-    /// The largest value an `assign`, `capture` or filter may build, in UTF-8 bytes. Default 8 MiB.
+    /// The memory `assign` and `capture` may build in one render, in UTF-8 bytes, and the largest value one filter
+    /// call may build. Default 8 MiB.
     ///
-    /// A string counts its UTF-8 bytes; an array or object counts each element as the memory of one value.
+    /// Every value an `assign` or `capture` stores adds to a total for the render, which overwriting a variable does
+    /// not reduce. A value a filter returns is checked on its own. A string counts its UTF-8 bytes; an array or object
+    /// counts each element as the memory of one value.
     public var maxAssignBytes: Int
     /// The longest one render may run, or `nil` for no time limit. Default `nil`; hosts usually set it per render, or
     /// pass a ``RenderOptions/deadline``.
     ///
-    /// The clock is checked every 1,024 points of render score, so a render stops soon after its time runs out.
+    /// The clock is checked each time the render score crosses a multiple of 1,024, when a loop starts and after each
+    /// call to the ``PartialSource``, so a render stops soon after its time runs out.
     public var maxRenderDuration: Duration?
 
     /// Creates limits, each defaulting to the safe value documented on its property.
@@ -50,7 +57,8 @@ public struct LiquidLimits: Sendable, Hashable {
     ///   - maxLoopIterations: The total loop iterations of one render.
     ///   - maxRenderScore: The total work of one render.
     ///   - maxOutputBytes: The largest output of one render, in UTF-8 bytes.
-    ///   - maxAssignBytes: The largest value an `assign`, `capture` or filter may build, in UTF-8 bytes.
+    ///   - maxAssignBytes: The memory `assign` and `capture` may build in one render, and the largest value one
+    ///     filter call may build, in UTF-8 bytes.
     ///   - maxRenderDuration: The longest one render may run, or `nil` for no time limit.
     public init(
         maxSourceBytes: Int = 1 << 20,

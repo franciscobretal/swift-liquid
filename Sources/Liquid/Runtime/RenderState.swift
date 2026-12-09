@@ -14,12 +14,18 @@ struct RenderState {
     /// The offset of the tag or output reached, for error locations.
     var offset = 0
 
+    /// Never more than ``LiquidLimits/maxRenderScore``, or 0 when that is negative.
     var renderScore = 0
     var loopIterations = 0
+    /// The bytes `assign` and `capture` have assigned. Never more than ``LiquidLimits/maxAssignBytes``, or 0.
+    var assignedBytes = 0
     /// How many block bodies are open, across partials.
     var nesting = 0
     /// The names of the partials being rendered, outermost first.
     var partials: [String] = []
+    /// The partials loaded so far, by name, so that a partial rendered again, in a loop or by recursion, is asked
+    /// for and parsed once per render.
+    var loadedPartials: [String: Template] = [:]
     /// Whether `include` may run here: not inside a partial that `render` entered, as in Shopify.
     var includeAllowed = true
 
@@ -31,9 +37,8 @@ struct RenderState {
     var loops: [LoopState] = []
     /// The first of ``loops`` that a loop starting now may have as its `parentloop`.
     var loopBase = 0
-    var cycles: [CycleKey: Int] = [:]
-    var forOffsets: [String: Int] = [:]
-    var lastIfchanged: String?
+    /// The registers of `cycle`, `offset: continue` and `ifchanged`, which `render` starts afresh and `include` shares.
+    var registers = Registers()
 
     init(template: Template, limits: LiquidLimits, deadline: ContinuousClock.Instant?, filterContext: FilterContext) {
         self.template = template
@@ -41,5 +46,15 @@ struct RenderState {
         self.deadline = deadline
         self.filterContext = filterContext
         escapesHTML = template.environment.outputEscaping == .html
+    }
+
+    /// The points of render score still allowed.
+    var remainingScore: Int {
+        max(0, limits.maxRenderScore - renderScore)
+    }
+
+    /// The bytes `assign` and `capture` may still assign.
+    var remainingAssignBytes: Int {
+        max(0, limits.maxAssignBytes - assignedBytes)
     }
 }

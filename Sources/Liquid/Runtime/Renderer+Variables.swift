@@ -1,16 +1,10 @@
-/// What a variable path has reached so far: a value, or a loop object read field by field.
-private enum Reached {
-    case value(LiquidValue)
-    case loop(Int)
-}
-
 extension Renderer {
     /// The value at the end of `path`, or `nil` (or an error in ``UndefinedMode/strict``) when a step finds nothing.
     func evaluate(_ path: VariablePath) throws -> LiquidValue {
         var reached = try root(path)
         var index = 0
         while index < path.lookups.count, let current = reached {
-            reached = step(current, try evaluate(path.lookups[index]))
+            reached = try step(current, path.lookups[index])
             index += 1
         }
         guard let reached else {
@@ -31,35 +25,30 @@ extension Renderer {
 
     private func rootName(_ root: PathSegment) throws -> String? {
         switch root {
-        case .key(let name): return name
+        case .key(let name), .command(let name): return name
         case .index: return nil
         case .expression(let expression): return try evaluate(expression).stringValue
         }
     }
 
-    private func evaluate(_ segment: PathSegment) throws -> LiquidValue {
-        guard case .expression(let expression) = segment else {
-            return Self.constantKey(segment)
-        }
-        return try evaluate(expression)
-    }
-
-    private static func constantKey(_ segment: PathSegment) -> LiquidValue {
+    private func key(of segment: PathSegment) throws -> LiquidValue {
         switch segment {
-        case .key(let key): .string(key)
+        case .key(let key), .command(let key): .string(key)
         case .index(let index): .int(index)
-        case .expression: .null
+        case .expression(let expression): try evaluate(expression)
         }
     }
 
-    /// Scopes from the innermost out, then the `increment` counters, then the globals.
+    /// Scopes from the innermost out, then the `increment` counters, then the globals. In a scope, a variable comes
+    /// before the loop object, so `{% for forloop in … %}` and a `render` argument named `forloop` win, as in
+    /// Shopify, where they are set after it.
     private func find(_ name: String) -> Reached? {
         for frame in state.frames.reversed() {
-            if let loop = frame.loop, loop.name == name {
-                return .loop(loop.index)
-            }
             if let value = frame.variables[name] {
                 return .value(value)
+            }
+            if let loop = frame.loop, loop.name == name {
+                return .loop(loop.index)
             }
         }
         if let counter = state.counters[name] {
@@ -69,11 +58,32 @@ extension Renderer {
     }
 
     @inline(never)
-    private func step(_ reached: Reached, _ key: LiquidValue) -> Reached? {
+    private func step(_ reached: Reached, _ segment: PathSegment) throws -> Reached? {
+        let key = try key(of: segment)
         switch reached {
-        case .value(let value): return value.lookup(key).map(Reached.value)
         case .loop(let index): return lookup(key, inLoop: index)
+        case .value(let value): return try lookup(key, in: value, commands: segment.isCommand)
         }
+    }
+
+    private func lookup(_ key: LiquidValue, in value: LiquidValue, commands: Bool) throws -> Reached? {
+        try chargeLookup(of: key, in: value, commands: commands)
+        if let found = value.lookup(key, commands: commands) {
+            return .value(found)
+        }
+        // An array answers an integer index past its end with nil, which is not undefined, as in Shopify.
+        guard case .array = value, case .int = key else {
+            return nil
+        }
+        return .value(.null)
+    }
+
+    /// Counting a string's characters for `size` reads all of it, so it is charged per KiB.
+    private func chargeLookup(of key: LiquidValue, in value: LiquidValue, commands: Bool) throws {
+        guard commands, let text = value.stringValue, key.stringValue == "size" else {
+            return
+        }
+        try charge(LiquidValue.kibibytes(text.utf8.count))
     }
 
     /// A field of a loop object, or its `parentloop`.
@@ -97,11 +107,12 @@ extension Renderer {
     /// `parentloop`, which is bounded by the nesting of loops.
     private func loopObject(_ index: Int) -> LiquidValue {
         let loop = state.loops[index]
-        var object = LiquidObject(loop.fieldNames.compactMap { name in loop.field(name).map { (name, $0) } })
+        var fields = LiquidObject(loop.fieldNames.compactMap { name in loop.field(name).map { (name, $0) } })
         if case .forLoop = loop.kind {
-            object["parentloop"] = loop.parent.map(loopObject) ?? .null
+            fields["parentloop"] = loop.parent.map(loopObject) ?? .null
         }
-        return .object(object)
+        let className = loop.isTablerow ? "Liquid::TablerowloopDrop" : "Liquid::ForloopDrop"
+        return .drop(AnyLiquidDrop(LoopDrop(fields: fields, className: className)))
     }
 
     @inline(never)
@@ -116,10 +127,20 @@ extension Renderer {
     private static func describe(_ path: VariablePath) -> String {
         ([path.root] + path.lookups).enumerated().map { position, segment in
             switch segment {
-            case .key(let key): position == 0 ? key : ".\(key)"
+            case .key(let key), .command(let key): position == 0 ? key : ".\(key)"
             case .index(let index): "[\(index)]"
             case .expression: "[…]"
             }
         }.joined()
+    }
+}
+
+extension PathSegment {
+    /// Whether this is `.size`, `.first` or `.last`, which fall back to the command of that name.
+    fileprivate var isCommand: Bool {
+        guard case .command = self else {
+            return false
+        }
+        return true
     }
 }

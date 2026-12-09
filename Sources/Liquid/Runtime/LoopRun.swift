@@ -10,4 +10,6 @@ struct LoopRun {
     let body: [Node]
     /// Whether each element renders as a `tablerow` cell.
     let isTablerow: Bool
+    /// The offset of the loop's tag, where an iteration past the limit is reported.
+    let sourceOffset: Int
 }

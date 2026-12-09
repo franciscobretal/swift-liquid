@@ -1,6 +1,6 @@
 import Liquid
 
-/// A small theme: a layout, the partials it renders, and the data a host would decode from JSON.
+/// A small site: a layout, the partials it renders, and the data a host would decode from JSON.
 enum RenderFixtures {
     static let layout = """
         {%- render 'header', title: blog.title, show_search: settings.search -%}

@@ -74,36 +74,34 @@ extension ExpressionParser {
 extension Renderer {
     /// `tablerow`: an HTML table row per `cols` cells, one cell per element, with `tablerowloop` in scope. A `nil` or
     /// `false` collection writes nothing; any other writes at least one row. `break` ends the table; `continue`
-    /// ends the cell.
-    func renderTablerow(_ tag: Node) throws {
-        guard let run = try startTablerow(tag) else {
+    /// ends the cell. `cols`, `limit` and `offset` are read with Ruby's `to_i`, as Shopify reads them.
+    func renderTablerow(_ node: TablerowNode) throws {
+        guard let run = try startTablerow(node) else {
             return
         }
         try renderLoop(run)
+        state.offset = node.sourceOffset
         try write("</tr>\n")
     }
 
     @inline(never)
-    private func startTablerow(_ tag: Node) throws -> LoopRun? {
-        guard case .tablerow(let node) = tag else {
-            return nil
-        }
+    private func startTablerow(_ node: TablerowNode) throws -> LoopRun? {
         try enter(node.sourceOffset)
         let collection = try evaluate(node.collection)
         guard collection.isTruthy else {
             return nil
         }
-        let from = try node.offset.map { try integer($0) } ?? 0
+        let from = try node.offset.map { try truncatedInteger(try evaluate($0)) } ?? 0
         let to = try node.limit.map { try tablerowLimit($0, from: from) }
         let segment = LoopSegment(collection, from: from, to: to)
-        let columns = try node.columns.map { try integer($0) } ?? segment.count
+        let columns = try node.columns.map { try truncatedInteger(try evaluate($0)) } ?? segment.count
         try write("<tr class=\"row1\">\n")
         let loop = LoopState(kind: .tablerow(columns: columns), length: segment.count, parent: nil)
-        return startLoop(segment, loop, variable: node.variable, body: node.body)
+        return startLoop(segment, loop, variable: node.variable, body: node.body, sourceOffset: node.sourceOffset)
     }
 
     private func tablerowLimit(_ expression: Expression, from: Int) throws -> Int {
-        let (to, overflow) = try integer(expression).addingReportingOverflow(from)
+        let (to, overflow) = try truncatedInteger(try evaluate(expression)).addingReportingOverflow(from)
         guard !overflow else {
             throw failure(.render, "The table's offset and limit overflow")
         }
@@ -118,13 +116,21 @@ extension Renderer {
 
     @inline(never)
     private func openCell() throws {
-        try write(state.loops[state.loops.count - 1].cellOpening)
+        try write("<td class=\"col")
+        try write(String(state.loops[state.loops.count - 1].column))
+        try write("\">")
     }
 
     /// Closes the cell, and turns a `continue`, which only ends the cell, into going on with the next one.
     @inline(never)
     private func closeCell(after signal: RenderSignal) throws -> RenderSignal {
-        try write(state.loops[state.loops.count - 1].cellClosing(after: signal))
+        let loop = state.loops[state.loops.count - 1]
+        try write("</td>")
+        if loop.endsRow(after: signal) {
+            try write("</tr>\n<tr class=\"row")
+            try write(String(loop.nextRow))
+            try write("\">")
+        }
         guard case .break = signal else {
             return .normal
         }

@@ -74,18 +74,18 @@ extension ExpressionParser {
 
 extension Renderer {
     /// `render`: renders the partial in an isolated scope that holds only its arguments, its `with` value (or one
-    /// element per render with `for`) and the globals. Its assignments, counters and any `break` stay inside it,
-    /// and `include` is not allowed within it, as in Shopify.
-    func renderPartial(_ tag: Node) throws {
-        guard let call = try startRender(tag) else {
-            return
-        }
+    /// element per render with `for`) and the globals. Its assignments, counters, registers and any `break` stay
+    /// inside it, and `include` is not allowed within it, as in Shopify.
+    func renderPartial(_ node: PartialNode) throws {
+        let call = try startRender(node)
         guard let elements = call.elements else {
             return try renderIsolated(call, value: call.value, loop: nil)
         }
         let index = state.loops.count
         state.loops.append(LoopState(kind: .forLoop(name: call.name), length: elements.count, parent: nil))
+        try checkDeadline()
         for position in 0..<elements.count {
+            state.offset = node.sourceOffset
             try countIteration()
             state.loops[index].index0 = position
             try renderIsolated(call, value: elements.element(at: position), loop: index)
@@ -94,11 +94,9 @@ extension Renderer {
     }
 
     @inline(never)
-    private func startRender(_ tag: Node) throws -> PartialCall? {
-        guard case .render(let node) = tag, case .literal(let name) = node.name else {
-            return nil
-        }
+    private func startRender(_ node: PartialNode) throws -> PartialCall {
         try enter(node.sourceOffset)
+        let name = try partialName(node.name, tag: "render")
         let partial = try loadPartial(name)
         let value = try node.binding.map { try evaluate($0.expression) } ?? .null
         let iterates = node.binding?.isFor == true && value.isCollection
@@ -111,7 +109,7 @@ extension Renderer {
     private func renderIsolated(_ call: PartialCall, value: LiquidValue, loop: Int?) throws {
         let saved = isolate(call, value: value, loop: loop)
         _ = try renderPartialBody(call.partial, name: call.name)
-        (state.frames, state.counters) = (saved.frames, saved.counters)
+        (state.frames, state.counters, state.registers) = (saved.frames, saved.counters, saved.registers)
         (state.includeAllowed, state.loopBase) = (saved.includeAllowed, saved.loopBase)
     }
 
@@ -125,10 +123,11 @@ extension Renderer {
             frame.variables[call.alias] = value
         }
         let saved = IsolatedScope(
-            frames: state.frames, counters: state.counters, includeAllowed: state.includeAllowed,
-            loopBase: state.loopBase)
+            frames: state.frames, counters: state.counters, registers: state.registers,
+            includeAllowed: state.includeAllowed, loopBase: state.loopBase)
         state.frames = [frame]
         state.counters = [:]
+        state.registers = Registers()
         state.includeAllowed = false
         state.loopBase = state.loops.count
         return saved
@@ -137,10 +136,8 @@ extension Renderer {
     /// `include`: renders the partial in a new scope of the caller's, so it reads and assigns the caller's
     /// variables. With `with` or `for` an array renders once per element; without a value, the variable named like
     /// the partial is passed. A `break` or `continue` in the partial reaches the caller's loop.
-    func renderInclude(_ tag: Node) throws -> RenderSignal {
-        guard let call = try startInclude(tag) else {
-            return .normal
-        }
+    func renderInclude(_ node: PartialNode) throws -> RenderSignal {
+        let call = try startInclude(node)
         var signal = RenderSignal.normal
         let elements: [LiquidValue]
         if case .array(let array) = call.value {
@@ -149,7 +146,7 @@ extension Renderer {
             elements = [call.value]
         }
         for element in elements where signal == .normal {
-            try beginInclusion(of: element, call)
+            try beginInclusion(of: element, call, at: node.sourceOffset)
             signal = try renderPartialBody(call.partial, name: call.name)
         }
         state.frames.removeLast()
@@ -158,15 +155,12 @@ extension Renderer {
 
     /// Loads the partial, evaluates what it receives, and pushes the scope it renders in.
     @inline(never)
-    private func startInclude(_ tag: Node) throws -> PartialCall? {
-        guard case .include(let node) = tag else {
-            return nil
-        }
+    private func startInclude(_ node: PartialNode) throws -> PartialCall {
         try enter(node.sourceOffset)
         guard environment.allowsInclude, state.includeAllowed else {
             throw failure(.render, "include usage is not allowed in this context")
         }
-        let name = try includeName(node.name)
+        let name = try partialName(node.name, tag: "include")
         let partial = try loadPartial(name)
         let value = try node.binding.map { try evaluate($0.expression) } ?? variable(named: name)
         state.frames.append(Frame())
@@ -179,8 +173,9 @@ extension Renderer {
     }
 
     @inline(never)
-    private func beginInclusion(of element: LiquidValue, _ call: PartialCall) throws {
+    private func beginInclusion(of element: LiquidValue, _ call: PartialCall, at offset: Int) throws {
         if case .array = call.value {
+            state.offset = offset
             try countIteration()
         }
         state.frames[state.frames.count - 1].variables[call.alias] = element
@@ -190,18 +185,20 @@ extension Renderer {
         try arguments.map { ($0.name, try evaluate($0.value)) }
     }
 
-    private func includeName(_ name: PartialName) throws -> String {
+    /// The partial's name: a literal, or for `include`, a variable holding a string, safe or not, since a name
+    /// captured under HTML escaping is safe.
+    private func partialName(_ name: PartialName, tag: String) throws -> String {
         switch name {
         case .literal(let literal): return literal
         case .dynamic(let expression):
-            guard case .string(let name) = try evaluate(expression) else {
-                throw failure(.argument, "Argument error in tag 'include' - Illegal template name")
+            guard let name = try evaluate(expression).stringValue else {
+                throw failure(.argument, "Argument error in tag '\(tag)' - Illegal template name")
             }
             return name
         }
     }
 
-    /// Renders a partial's nodes as part of this render, after checking the partial depth and cycles.
+    /// Renders a partial's nodes as part of this render, counting it against the nesting bound.
     private func renderPartialBody(_ partial: Template, name: String) throws -> RenderSignal {
         let caller = try enterPartial(partial, name: name)
         let signal = try renderBlock(partial.nodes)
@@ -213,14 +210,7 @@ extension Renderer {
 
     @inline(never)
     private func enterPartial(_ partial: Template, name: String) throws -> (Template, Int) {
-        guard !state.partials.contains(name) else {
-            throw failure(.limitExceeded(.partialDepth), "The partial '\(name)' renders itself")
-        }
-        guard state.partials.count < state.limits.maxPartialDepth else {
-            throw failure(
-                .limitExceeded(.partialDepth),
-                "Partials nest more than the limit of \(state.limits.maxPartialDepth) levels")
-        }
+        try checkPartialDepth()
         try openNesting(Renderer.partialNesting)
         let caller = (state.template, state.offset)
         state.partials.append(name)
@@ -228,8 +218,23 @@ extension Renderer {
         return caller
     }
 
-    /// The partial called `name`, from the environment's ``PartialSource``.
+    /// Throws when entering one more partial would nest past ``LiquidLimits/maxPartialDepth``. A partial may render
+    /// itself, as recursive menus and comment threads do; this limit and the nesting bound end the recursion.
+    private func checkPartialDepth() throws {
+        guard state.partials.count < state.limits.maxPartialDepth else {
+            throw failure(
+                .limitExceeded(.partialDepth),
+                "Partials nest more than the limit of \(state.limits.maxPartialDepth) levels")
+        }
+    }
+
+    /// The partial called `name`: loaded once per render from the environment's ``PartialSource``, after the depth
+    /// is checked, and parsed within the render's limits, its bytes counted towards the render score.
     private func loadPartial(_ name: String) throws -> Template {
+        try checkPartialDepth()
+        if let loaded = state.loadedPartials[name] {
+            return loaded
+        }
         guard let source = environment.partials else {
             throw failure(.render, "Could not find partial '\(name)': the environment has no partial source")
         }
@@ -239,10 +244,21 @@ extension Renderer {
         } catch {
             throw located(error, at: state.offset)
         }
+        try checkDeadline()
+        let partial = try template(from: content, name: name)
+        state.loadedPartials[name] = partial
+        return partial
+    }
+
+    private func template(from content: PartialContent?, name: String) throws -> Template {
         switch content {
-        case .template(let template): return template
-        case .source(let text): return try environment.parse(text, name: name)
-        case nil: throw failure(.render, "Could not find partial '\(name)'")
+        case .template(let template):
+            return template
+        case .source(let text):
+            try charge(1 + LiquidValue.kibibytes(text.utf8.count))
+            return try environment.parse(text, name: name, limits: state.limits)
+        case nil:
+            throw failure(.render, "Could not find partial '\(name)'")
         }
     }
 

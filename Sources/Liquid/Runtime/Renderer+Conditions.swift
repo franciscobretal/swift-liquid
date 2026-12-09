@@ -24,32 +24,74 @@ extension Renderer {
         switch comparison {
         case .equal: return try equal(left, right)
         case .notEqual: return try !equal(left, right)
-        case .contains:
-            guard !left.isMethodLiteral, !right.isMethodLiteral else {
-                return false
-            }
-            return try evaluate(left).liquidContains(try evaluate(right))
-        default:
-            return try order(left, right).map { comparison.accepts($0) } ?? false
+        case .contains: return try contains(left, right)
+        default: return try order(left, right).map { comparison.accepts($0) } ?? false
         }
     }
 
-    /// Liquid's `==`, under which `empty` and `blank` on either side test the other side.
+    /// Liquid's `==`, under which `empty` and `blank` on either side test the other side. Every comparison counts
+    /// a point, and comparing arrays, objects or long strings counts one per element and per KiB.
     func equal(_ left: Expression, _ right: Expression) throws -> Bool {
         switch (left, right) {
-        case (.empty, .empty), (.empty, .blank), (.blank, .empty), (.blank, .blank): return false
-        case (.empty, let other), (let other, .empty): return try evaluate(other).isLiquidEmpty
-        case (.blank, let other), (let other, .blank): return try evaluate(other).isLiquidBlank
-        default: return try evaluate(left).liquidEquals(try evaluate(right))
+        case (.empty, .empty), (.empty, .blank), (.blank, .empty), (.blank, .blank):
+            try countNode()
+            return false
+        case (.empty, let other), (let other, .empty):
+            try countNode()
+            return try evaluate(other).isLiquidEmpty
+        case (.blank, let other), (let other, .blank):
+            return try isBlank(try evaluate(other))
+        default:
+            return try equal(try evaluate(left), try evaluate(right))
         }
+    }
+
+    /// Whether two values are equal, charged for the work.
+    func equal(_ left: LiquidValue, _ right: LiquidValue) throws -> Bool {
+        let start = state.remainingScore
+        var budget = start
+        let result = left.liquidEquals(right, budget: &budget)
+        try charge(spending: budget, from: start)
+        return result
+    }
+
+    private func isBlank(_ value: LiquidValue) throws -> Bool {
+        try charge(1 + LiquidValue.kibibytes(value.stringValue?.utf8.count ?? 0))
+        return value.isLiquidBlank
+    }
+
+    /// `contains`. Shopify reads `empty` and `blank` as their text, which is empty, on the right of a string, so a
+    /// string contains them; anything else contains neither, and neither contains anything.
+    private func contains(_ left: Expression, _ right: Expression) throws -> Bool {
+        switch (left, right) {
+        case (.empty, _), (.blank, _):
+            try countNode()
+            return false
+        case (_, .empty), (_, .blank):
+            try countNode()
+            return try evaluate(left).resolvedForOutput.stringValue != nil
+        default:
+            return try contains(try evaluate(left), try evaluate(right))
+        }
+    }
+
+    private func contains(_ container: LiquidValue, _ element: LiquidValue) throws -> Bool {
+        let start = state.remainingScore
+        var budget = start
+        let result = container.liquidContains(element, budget: &budget)
+        try charge(spending: budget, from: start)
+        return result
     }
 
     private func order(_ left: Expression, _ right: Expression) throws -> LiquidValue.Order? {
+        try countNode()
         guard !left.isMethodLiteral, !right.isMethodLiteral else {
             return nil
         }
         let leftValue = try evaluate(left)
         let rightValue = try evaluate(right)
+        let shorter = min(leftValue.stringValue?.utf8.count ?? 0, rightValue.stringValue?.utf8.count ?? 0)
+        try charge(LiquidValue.kibibytes(shorter))
         do {
             return try leftValue.liquidOrder(comparedTo: rightValue)
         } catch let failure as ComparisonFailure {

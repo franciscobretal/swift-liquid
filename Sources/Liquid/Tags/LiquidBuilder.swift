@@ -9,6 +9,6 @@ struct LiquidBuilder: BlockBuilder {
     }
 
     func build(parser: Parser) -> ParsedNode {
-        ParsedNode(node: .liquid(body.nodes), isBlank: body.isBlank)
+        ParsedNode(node: .liquid(body.nodes, offset: opening.offset), isBlank: body.isBlank)
     }
 }

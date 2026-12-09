@@ -107,8 +107,8 @@ extension Renderer {
     /// `for`: renders the body once per element of the collection's segment, in a scope holding the loop variable
     /// and `forloop`, or the `else` body when the segment is empty. The segment's end is remembered for a later
     /// `offset: continue` over the same collection.
-    func renderFor(_ tag: Node) throws -> RenderSignal {
-        switch try startFor(tag) {
+    func renderFor(_ node: ForNode) throws -> RenderSignal {
+        switch try startFor(node) {
         case .loop(let run):
             try renderLoop(run)
             return .normal
@@ -118,17 +118,16 @@ extension Renderer {
     }
 
     @inline(never)
-    private func startFor(_ tag: Node) throws -> LoopStart {
-        guard case .for(let node) = tag else {
-            return .otherwise(nil)
-        }
+    private func startFor(_ node: ForNode) throws -> LoopStart {
         try enter(node.sourceOffset)
         let segment = try forSegment(node)
         guard segment.count > 0 else {
             return .otherwise(node.elseBody)
         }
         let loop = LoopState(kind: .forLoop(name: node.continueKey), length: segment.count, parent: innermostForLoop)
-        return .loop(startLoop(segment, loop, variable: node.variable, body: node.body))
+        return .loop(
+            startLoop(
+                segment, loop, variable: node.variable, body: node.body, sourceOffset: node.sourceOffset))
     }
 
     private func forSegment(_ node: ForNode) throws -> LoopSegment {
@@ -137,24 +136,29 @@ extension Renderer {
         let to = try node.limit.flatMap { try forLimit($0, from: from) }
         let segment = LoopSegment(collection, from: from, to: to, reversed: node.reversed)
         let (end, overflow) = from.addingReportingOverflow(segment.count)
-        state.forOffsets[node.continueKey] = overflow ? Int.max : end
+        state.registers.forOffsets[node.continueKey] = overflow ? Int.max : end
         return segment
     }
 
     private func forOffset(_ node: ForNode) throws -> Int {
         switch node.offset {
         case nil: return 0
-        case .continue: return state.forOffsets[node.continueKey] ?? 0
+        case .continue: return state.registers.forOffsets[node.continueKey] ?? 0
         case .expression(let expression):
-            return try evaluate(expression) == .null ? 0 : try integer(expression)
+            let value = try evaluate(expression)
+            if case .null = value {
+                return 0
+            }
+            return try strictInteger(value)
         }
     }
 
     private func forLimit(_ expression: Expression, from: Int) throws -> Int? {
-        guard try evaluate(expression) != .null else {
+        let value = try evaluate(expression)
+        if case .null = value {
             return nil
         }
-        let (to, overflow) = try integer(expression).addingReportingOverflow(from)
+        let (to, overflow) = try strictInteger(value).addingReportingOverflow(from)
         guard !overflow else {
             throw failure(.render, "The loop's offset and limit overflow")
         }
@@ -174,17 +178,23 @@ extension Renderer {
 
     /// Pushes the loop and a scope holding its object, ready for ``renderLoop(_:)``.
     @inline(never)
-    func startLoop(_ segment: LoopSegment, _ loop: LoopState, variable: String, body: [Node]) -> LoopRun {
+    func startLoop(_ segment: LoopSegment, _ loop: LoopState, variable: String, body: [Node], sourceOffset: Int)
+        -> LoopRun
+    {
         let index = state.loops.count
         state.loops.append(loop)
         let isTablerow = loop.isTablerow
         state.frames.append(Frame(loop: (isTablerow ? "tablerowloop" : "forloop", index)))
-        return LoopRun(segment: segment, loopIndex: index, variable: variable, body: body, isTablerow: isTablerow)
+        return LoopRun(
+            segment: segment, loopIndex: index, variable: variable, body: body, isTablerow: isTablerow,
+            sourceOffset: sourceOffset)
     }
 
     /// Renders the loop's body once per element, counting each iteration, then pops what ``startLoop`` pushed. A
-    /// `break` from the body ends the loop; a `continue` moves to the next element.
+    /// `break` from the body ends the loop; a `continue` moves to the next element. The deadline is checked as the
+    /// loop starts, since slicing its collection is work the score does not count.
     func renderLoop(_ run: LoopRun) throws {
+        try checkDeadline()
         for position in 0..<run.segment.count {
             try beginIteration(run, at: position)
             let signal = run.isTablerow ? try renderCell(run.body) : try renderBlock(run.body)
@@ -197,8 +207,10 @@ extension Renderer {
         state.loops.removeLast()
     }
 
+    /// Counts the iteration at the loop's tag, so that the loop limit is reported there, and sets the variable.
     @inline(never)
     private func beginIteration(_ run: LoopRun, at position: Int) throws {
+        state.offset = run.sourceOffset
         try countIteration()
         state.loops[run.loopIndex].index0 = position
         state.frames[state.frames.count - 1].variables[run.variable] = run.segment.element(at: position)

@@ -43,20 +43,24 @@ struct OutputRenderingTests {
         #expect(try Rendering.render("{{ o }}", ["o": object]) == #"{"q"=>"say \"hi\"\n\t\\"}"#)
     }
 
-    @Test func deeplyNestedArraysAreFlattenedWithoutRecursion() throws {
+    @Test func arraysNestedUpToTheLimitAreFlattened() throws {
         var value: LiquidValue = "x"
-        for _ in 0..<1_000 {
+        for _ in 0..<63 {
             value = [value]
         }
         #expect(try Rendering.render("{{ v }}", ["v": value]) == "x")
+        let error = Rendering.error("a{{ v }}", ["v": [value]])
+        #expect(error?.kind == .render)
+        #expect(error?.message == "The value nests more than 64 levels")
+        #expect(error?.location?.column == 2)
     }
 
-    @Test func deeplyNestedObjectsAreElided() {
+    @Test func objectsNestedPastTheLimitFail() {
         var value: LiquidValue = 1
         for _ in 0..<100 {
             value = ["k": value]
         }
-        let text = value.outputText
-        #expect(text.hasSuffix("{\"k\"=>...}" + String(repeating: "}", count: 63)))
+        #expect(Rendering.error("{{ v }}", ["v": value])?.message == "The value nests more than 64 levels")
+        #expect(value.outputText.hasPrefix(String(repeating: "{\"k\"=>", count: 64)))
     }
 }

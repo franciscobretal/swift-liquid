@@ -56,16 +56,21 @@ struct RenderingEndToEndTests {
         #expect(try template.render() == "GBH")
     }
 
-    @Test func aPartialCycleFailsAtOnce() throws {
+    @Test func recursivePartialsRenderTreesAndStopAtTheDepthLimit() throws {
         let partials = [
             "comment":
-                "{{ comment.body }}{% for reply in comment.replies %}{% render 'comment' with reply %}{% endfor %}"
+                "{{ comment.body }}{% for reply in comment.replies %}({% render 'comment' with reply %}){% endfor %}",
+            "forever": "{% render 'forever' %}",
         ]
         let template = try environment(partials: partials).parse("{% render 'comment' with thread %}", name: "page")
-        let thread: LiquidValue = ["body": "a", "replies": [["body": "b", "replies": []]]]
-        let error = try #require(thrownLiquidError { try template.render(["thread": thread]) })
+        let thread: LiquidValue = [
+            "body": "a", "replies": [["body": "b", "replies": [["body": "c"]]], ["body": "d"]],
+        ]
+        #expect(try template.render(["thread": thread]) == "a(b(c))(d)")
+        let endless = try environment(partials: partials).parse("{% render 'forever' %}", name: "page")
+        let error = try #require(thrownLiquidError { try endless.render() })
         #expect(error.kind == .limitExceeded(.partialDepth))
-        #expect(error.location?.templateName == "comment")
+        #expect(error.location?.templateName == "forever")
     }
 
     @Test func strictUndefinedVariables() throws {

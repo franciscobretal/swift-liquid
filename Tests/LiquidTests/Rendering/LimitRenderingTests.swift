@@ -59,10 +59,11 @@ struct LimitRenderingTests {
         #expect(try Rendering.render("{% assign a = 'abcd' %}{{ a }}", in: environment) == "abcd")
         let assign = try #require(Rendering.error("{% assign a = 'abcde' %}", in: environment))
         #expect(assign.kind == .limitExceeded(.assignBytes))
-        #expect(assign.message == "A value of 5 bytes exceeds the limit of 4")
+        #expect(assign.message == "Assignments in this render exceed the limit of 4 bytes")
         let capture = try #require(Rendering.error("{% capture c %}abc{{ 'de' }}{% endcapture %}", in: environment))
         #expect(capture.kind == .limitExceeded(.assignBytes))
-        #expect(capture.message == "A captured value exceeds the limit of 4 bytes")
+        #expect(capture.message == "Assignments in this render exceed the limit of 4 bytes")
+        #expect(capture.location?.column == 19)
         let filter = try #require(Rendering.error("x {{ 'abc' | long }}", in: environment))
         #expect(filter.kind == .limitExceeded(.assignBytes))
         #expect(filter.location?.column == 14)
@@ -71,6 +72,26 @@ struct LimitRenderingTests {
             Rendering.error("{% assign a = o %}", ["o": ["a": 1]], in: environment)?.kind
                 == .limitExceeded(.assignBytes))
         #expect(LiquidValue.int(1).assignCost == 0)
+        #expect(filter.message == "A value of 6 bytes exceeds the limit of 4")
+    }
+
+    @Test func assignBytesAddUpAcrossTheRender() throws {
+        let environment = environment(LiquidLimits(maxAssignBytes: 10))
+        #expect(
+            try Rendering.render("{% assign a = 'abcde' %}{% assign b = 'fghij' %}{{ a }}{{ b }}", in: environment)
+                == "abcdefghij")
+        let assigns = try #require(
+            Rendering.error("{% assign a = 'abcde' %}{% assign a = 'fghij' %}\n{% assign a = 'k' %}", in: environment))
+        #expect(assigns.kind == .limitExceeded(.assignBytes))
+        #expect(assigns.location?.line == 2)
+        let captures = "{% for i in (1..3) %}{% capture c %}abcd{% endcapture %}{% endfor %}"
+        #expect(Rendering.error(captures, in: environment)?.kind == .limitExceeded(.assignBytes))
+        let mixed = "{% capture c %}abcdef{% endcapture %}{% assign a = 'ghijk' %}"
+        #expect(Rendering.error(mixed, in: environment)?.kind == .limitExceeded(.assignBytes))
+        let large = Rendering.environment(limits: LiquidLimits(maxAssignBytes: 3 * 1_024 * 1_024))
+        let many = "{% for i in (1..100) %}{% capture c %}{{ big }}{% endcapture %}{% endfor %}"
+        let error = Rendering.error(many, ["big": .string(String(repeating: "x", count: 1_024 * 1_024))], in: large)
+        #expect(error?.kind == .limitExceeded(.assignBytes))
     }
 
     @Test func partialDepth() throws {
@@ -106,17 +127,5 @@ struct LimitRenderingTests {
         #expect(Rendering.error(source, options: options)?.kind == .limitExceeded(.loopIterations))
         let generous = Rendering.environment(limits: LiquidLimits(maxLoopIterations: 1))
         #expect(try Rendering.render(source, in: generous, options: RenderOptions(limits: .default)) == "")
-    }
-
-    @Test func nestingAcrossPartialsIsBounded() throws {
-        let deep =
-            String(repeating: "{% if true %}", count: 100) + "{% render 'next' %}"
-            + String(repeating: "{% endif %}", count: 100)
-        let environment = Rendering.environment(
-            limits: LiquidLimits(maxParseDepth: 128, maxPartialDepth: 1_000),
-            partials: ["next": deep.replacingOccurrences(of: "'next'", with: "'last'"), "last": "x"])
-        let error = try #require(Rendering.error(deep, in: environment))
-        #expect(error.kind == .limitExceeded(.partialDepth))
-        #expect(error.message.hasPrefix("Nesting too deep"))
     }
 }

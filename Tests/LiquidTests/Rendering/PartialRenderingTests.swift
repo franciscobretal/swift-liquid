@@ -1,3 +1,4 @@
+import Foundation
 import Liquid
 import LiquidTestSupport
 import Testing
@@ -31,6 +32,10 @@ struct PartialRenderingTests {
         "pong": "{% include 'ping' %}",
         "broken": "{% if %}",
         "counter": "{% increment c %}",
+        "menu":
+            "{% for item in items %}<li>{{ item.title }}{% if item.items %}<ul>{% render 'menu', items: item.items %}</ul>{% endif %}</li>{% endfor %}",
+        "registers":
+            "{% cycle 'a', 'b' %}{% ifchanged %}X{% endifchanged %}{% for i in (1..4) limit: 2 offset: continue %}{{ i }}{% endfor %}",
     ]
 
     private var environment: Environment {
@@ -99,13 +104,65 @@ struct PartialRenderingTests {
         #expect(error?.message == "Argument error in tag 'include' - Illegal template name")
     }
 
-    @Test func cyclesFailAtOnce() throws {
+    @Test func partialsMayRenderThemselves() throws {
+        let items: LiquidValue = [
+            ["title": "a", "items": [["title": "b", "items": [["title": "c"]]]]], ["title": "d"],
+        ]
+        #expect(
+            try Rendering.render("{% render 'menu', items: items %}", ["items": items], in: environment)
+                == "<li>a<ul><li>b<ul><li>c</li></ul></li></ul></li><li>d</li>")
+    }
+
+    @Test func unboundedRecursionStopsAtThePartialDepth() throws {
         let error = try #require(Rendering.error("{% render 'self' %}", in: environment))
         #expect(error.kind == .limitExceeded(.partialDepth))
-        #expect(error.message == "The partial 'self' renders itself")
+        #expect(error.message == "Partials nest more than the limit of 32 levels")
         #expect(error.location?.templateName == "self")
+        let mutual = Rendering.error("{% include 'ping' %}", in: environment)
+        #expect(mutual?.kind == .limitExceeded(.partialDepth))
+        let shallow = Rendering.environment(limits: LiquidLimits(maxPartialDepth: 3), partials: partials)
         #expect(
-            Rendering.error("{% include 'ping' %}", in: environment)?.message == "The partial 'ping' renders itself")
+            Rendering.error("{% render 'self' %}", in: shallow)?.message
+                == "Partials nest more than the limit of 3 levels")
+    }
+
+    @Test func renderStartsWithFreshRegistersAndKeepsItsChangesInside() throws {
+        let source = """
+            {% cycle 'a', 'b' %}{% render 'registers' %}{% cycle 'a', 'b' %}|\
+            {% ifchanged %}X{% endifchanged %}{% render 'registers' %}|\
+            {% for i in (1..4) limit: 2 %}{{ i }}{% endfor %}{% render 'registers' %}\
+            {% for i in (1..4) offset: continue %}{{ i }}{% endfor %}
+            """
+        #expect(try Rendering.render(source, in: environment) == "aaX12b|XaX12|12aX1234")
+        let included = "{% cycle 'a', 'b' %}{% include 'registers' %}{% cycle 'a', 'b' %}"
+        #expect(try Rendering.render(included, in: environment) == "abX12a")
+    }
+
+    @Test func eachPartialIsLoadedOncePerRender() throws {
+        let source = CountingSource(partials: ["item": "{{ item }}"])
+        let environment = Environment(syntax: .lax, partials: source)
+        let template = try environment.parse(
+            "{% for i in (1..5) %}{% render 'item', item: i %}{% include 'item' %}{% endfor %}")
+        #expect(try template.render() == "12345")
+        #expect(source.requests() == 1)
+        _ = try template.render()
+        #expect(source.requests() == 2)
+    }
+
+    @Test func partialsParseWithinTheRendersLimits() throws {
+        let environment = Rendering.environment(partials: ["big": String(repeating: "x", count: 100)])
+        let options = RenderOptions(limits: LiquidLimits(maxSourceBytes: 50))
+        let error = Rendering.error("{% render 'big' %}", in: environment, options: options)
+        #expect(error?.kind == .limitExceeded(.sourceBytes))
+        #expect(try Rendering.render("{% render 'big' %}", in: environment).count == 100)
+    }
+
+    @Test func theDepthIsCheckedBeforeThePartialIsLoaded() {
+        let source = CountingSource(partials: ["item": "x"])
+        let environment = Environment(limits: LiquidLimits(maxPartialDepth: 0), syntax: .lax, partials: source)
+        let error = thrownLiquidError { try environment.parse("{% render 'item' %}").render() }
+        #expect(error?.kind == .limitExceeded(.partialDepth))
+        #expect(source.requests() == 0)
     }
 
     @Test func missingPartialsAndSources() throws {
@@ -155,5 +212,25 @@ struct PartialRenderingTests {
         #expect(error?.kind == .limitExceeded(.loopIterations))
         let including = Rendering.error("{% include 'lists/item' with list %}", ["list": [1, 2, 3]], in: environment)
         #expect(including?.kind == .limitExceeded(.loopIterations))
+    }
+}
+
+/// A partial source that counts how often it is asked.
+private final class CountingSource: PartialSource, @unchecked Sendable {
+    private let partials: [String: String]
+    private let lock = NSLock()
+    private var count = 0
+
+    init(partials: [String: String]) {
+        self.partials = partials
+    }
+
+    func partial(named name: String) throws -> PartialContent? {
+        lock.withLock { count += 1 }
+        return partials[name].map(PartialContent.source)
+    }
+
+    func requests() -> Int {
+        lock.withLock { count }
     }
 }

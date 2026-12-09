@@ -20,6 +20,13 @@ struct RendererFuzzTests {
         RandomTemplates.pieces + [
             "(1..3)", "(1..999999)", "forloop.index", "tablerowloop.col", "'p'", "'q'", "'s'", "{% render 'p' %}",
             "{% include 'q' %}", "{% for i in (1..50) %}{% for j in (1..50) %}x{% endfor %}{% endfor %}",
+            "(9223372036854775807..9223372036854775807)", "(-9223372036854775808..9223372036854775807)",
+            "(1..9223372036854775807)", " offset: 9223372036854775807", " offset: 1", " offset: continue",
+            " limit: 9223372036854775807", " limit: -9223372036854775808", " offset: -9223372036854775808",
+            " cols: 2.5", "{% for i in (9223372036854775807..9223372036854775807) offset: 1 %}{{ i }}{% endfor %}",
+            "{% tablerow i in (1..9223372036854775807) offset: 9223372036854775807 %}{% endtablerow %}",
+            "c.parent", "c.child", "{{ c }}", "{% if c == c %}{% endif %}", "{% if 'x' contains c %}{% endif %}",
+            "{% cycle c: 1 %}", "{% render 's' %}",
         ]
 
     private static func randomTemplate(_ generator: inout SplitMix64) -> String {
@@ -40,6 +47,14 @@ struct RendererFuzzTests {
         default:
             return .object(LiquidObject(["a", "b", "c"].map { ($0, randomValue(&generator, depth: depth + 1)) }))
         }
+    }
+
+    private static func globals(_ generator: inout SplitMix64) -> [String: LiquidValue] {
+        let shape = Int(generator.next() % 3)
+        return [
+            "a": randomValue(&generator), "b": randomValue(&generator),
+            "c": .drop(AnyLiquidDrop(CyclicFuzzDrop(shape: shape))),
+        ]
     }
 
     private static func outcome(_ template: Template, _ globals: [String: LiquidValue]) -> String {
@@ -66,7 +81,7 @@ struct RendererFuzzTests {
             guard let template = try? environment.parse(source) else {
                 continue
             }
-            let globals = ["a": Self.randomValue(&generator), "b": Self.randomValue(&generator)]
+            let globals = Self.globals(&generator)
             let first = Self.outcome(template, globals)
             #expect(Self.outcome(template, globals) == first, "renders deterministically: \(source)")
         }
@@ -88,8 +103,30 @@ struct RendererFuzzTests {
             guard let template = try? environment.parse(source) else {
                 continue
             }
-            let globals = ["a": Self.randomValue(&generator), "b": Self.randomValue(&generator)]
+            let globals = Self.globals(&generator)
             #expect(Self.outcome(template, globals) == Self.outcome(template, globals))
+        }
+    }
+}
+
+/// A drop whose plain value contains the drop itself, so that every walk over values meets a cycle.
+private final class CyclicFuzzDrop: LiquidDrop {
+    let shape: Int
+
+    init(shape: Int) {
+        self.shape = shape
+    }
+
+    func value(for key: String) -> LiquidValue? {
+        key == "self" ? .drop(AnyLiquidDrop(self)) : nil
+    }
+
+    func toLiquid() -> LiquidValue? {
+        let me = LiquidValue.drop(AnyLiquidDrop(self))
+        switch shape {
+        case 0: return .object(["parent": me, "child": me])
+        case 1: return .array([me, me, me])
+        default: return me
         }
     }
 }

@@ -1,6 +1,7 @@
 /// Renders a template's syntax tree, once: a renderer is created per render and never shared. It is a class so that
-/// the many functions of one render share it by reference. It renders into an ``OutputBuffer``: a tree-walking interpreter whose recursion is bounded
-/// by the nesting of the template and its partials, and whose work is counted against the limits as it goes.
+/// the many functions of one render share it by reference. It renders into an ``OutputBuffer``: a tree-walking
+/// interpreter whose recursion is bounded by the nesting of the template and its partials, and whose work is counted
+/// against the limits as it goes.
 ///
 /// Each standard tag's rendering lives next to its parsing, in `Tags/`. A tag's work before and after its body runs
 /// in helpers marked `@inline(never)`, so that their locals stay out of the frames that remain on the stack while
@@ -32,7 +33,8 @@ final class Renderer {
         _ template: Template, globals: [String: LiquidValue], options: RenderOptions, into buffer: inout OutputBuffer
     ) throws {
         let limits = options.limits ?? template.environment.limits
-        guard abs(options.utcOffset) <= RenderOptions.maxUTCOffset else {
+        let offsets = -RenderOptions.maxUTCOffset...RenderOptions.maxUTCOffset
+        guard offsets.contains(options.utcOffset) else {
             throw LiquidError(
                 kind: .argument,
                 message: "The UTC offset \(options.utcOffset) is beyond ±\(RenderOptions.maxUTCOffset) seconds",
@@ -100,74 +102,45 @@ final class Renderer {
 
     private func render(_ node: Node) throws -> RenderSignal {
         switch node {
-        case .text, .raw:
-            try renderText(node)
-            return .normal
-        case .output, .echo:
-            try renderOutput(node)
-            return .normal
-        case .break, .continue: return try renderInterrupt(node)
-        case .if, .unless: return try renderConditional(node)
-        case .for: return try renderFor(node)
-        default: return try renderOther(node)
-        }
-    }
-
-    @inline(never)
-    private func renderText(_ node: Node) throws {
-        try countNode()
-        switch node {
-        case .text(let text), .raw(let text): try write(text)
-        default: break
-        }
-    }
-
-    /// `{% break %}` and `{% continue %}`, returned to the innermost loop.
-    @inline(never)
-    private func renderInterrupt(_ node: Node) throws -> RenderSignal {
-        switch node {
-        case .break(let offset):
-            try enter(offset)
-            return .break
-        case .continue(let offset):
-            try enter(offset)
-            return .continue
-        default: return .normal
-        }
-    }
-
-    private func renderOther(_ node: Node) throws -> RenderSignal {
-        switch node {
-        case .case: return try renderCase(node)
-        case .capture: return try renderCapture(node)
-        case .include: return try renderInclude(node)
-        case .liquid, .ifchanged: return try renderBodyTag(node)
-        case .tablerow: try renderTablerow(node)
-        case .render: try renderPartial(node)
-        default: try renderInlineTag(node)
-        }
-        return .normal
-    }
-
-    private func renderBodyTag(_ node: Node) throws -> RenderSignal {
-        switch node {
-        case .liquid(let body):
-            try countNode()
-            return try renderBlock(body)
-        case .ifchanged(let body): return try renderIfchanged(body)
-        default: return .normal
-        }
-    }
-
-    @inline(never)
-    private func renderInlineTag(_ node: Node) throws {
-        switch node {
+        case .text(let text, let offset), .raw(let text, let offset): try renderText(text, at: offset)
+        case .output(let output), .echo(let output): try renderOutput(output)
+        case .break(let offset): return try renderInterrupt(.break, at: offset)
+        case .continue(let offset): return try renderInterrupt(.continue, at: offset)
+        case .if(let conditional): return try renderConditional(conditional, negatingFirst: false)
+        case .unless(let conditional): return try renderConditional(conditional, negatingFirst: true)
+        case .for(let loop): return try renderFor(loop)
+        case .case(let node): return try renderCase(node)
+        case .capture(let node): return try renderCapture(node)
+        case .include(let node): return try renderInclude(node)
+        case .liquid(let body, let offset): return try renderLiquid(body, at: offset)
+        case .ifchanged(let body, let offset): return try renderIfchanged(body, at: offset)
+        case .tablerow(let node): try renderTablerow(node)
+        case .render(let node): try renderPartial(node)
         case .increment(let counter): try renderCounter(counter, increments: true)
         case .decrement(let counter): try renderCounter(counter, increments: false)
         case .assign(let assign): try renderAssign(assign)
         case .cycle(let cycle): try renderCycle(cycle)
-        default: try countNode()
+        case .custom: try countNode()
         }
+        return .normal
+    }
+
+    @inline(never)
+    private func renderText(_ text: String, at offset: Int) throws {
+        try enter(offset)
+        try write(text)
+    }
+
+    /// `{% break %}` and `{% continue %}`, returned to the innermost loop.
+    @inline(never)
+    private func renderInterrupt(_ signal: RenderSignal, at offset: Int) throws -> RenderSignal {
+        try enter(offset)
+        return signal
+    }
+
+    private func renderLiquid(_ body: [Node], at offset: Int) throws -> RenderSignal {
+        try enter(offset)
+        return try renderBlock(body)
     }
 
     // MARK: Counting
@@ -179,16 +152,31 @@ final class Renderer {
         try countNode()
     }
 
-    /// Counts one point of render score, checking the deadline every ``RenderState/deadlineCheckInterval`` points.
+    /// Counts one point of render score.
     func countNode() throws {
-        guard state.renderScore < state.limits.maxRenderScore else {
+        try charge(1)
+    }
+
+    /// Counts `points` of render score, for work that costs more than one node, such as a string searched per KiB.
+    /// The deadline is checked whenever the score crosses a multiple of ``RenderState/deadlineCheckInterval``.
+    func charge(_ points: Int) throws {
+        guard points <= state.remainingScore else {
             throw failure(
                 .limitExceeded(.renderScore), "The render score exceeds the limit of \(state.limits.maxRenderScore)")
         }
-        state.renderScore += 1
-        if state.renderScore % RenderState.deadlineCheckInterval == 0 {
-            try checkDeadline()
+        let before = state.renderScore
+        state.renderScore += points
+        guard before / RenderState.deadlineCheckInterval != state.renderScore / RenderState.deadlineCheckInterval
+        else {
+            return
         }
+        try checkDeadline()
+    }
+
+    /// Charges the work a call that spends a budget did: the budget it was given was the remaining score, so one it
+    /// overspent, which it leaves negative, breaches the limit.
+    func charge(spending budget: Int, from start: Int) throws {
+        try charge(budget < 0 ? start + 1 : start - budget)
     }
 
     /// Counts one loop iteration, which also scores one point.
@@ -203,7 +191,9 @@ final class Renderer {
         try countNode()
     }
 
-    private func checkDeadline() throws {
+    /// Throws when the render is past its deadline. Called as the score grows, and before work whose cost is not
+    /// scored as it happens: a loop starting, a partial loaded.
+    func checkDeadline() throws {
         guard let deadline = state.deadline, ContinuousClock.now >= deadline else {
             return
         }
@@ -214,23 +204,28 @@ final class Renderer {
 
     /// Writes literal text.
     func write(_ text: String) throws {
-        guard output.append(text) else {
-            throw outputLimitFailure()
-        }
+        try write(text, escaping: false)
     }
 
     /// Writes a value as `{{ }}` writes it, escaped as the environment asks unless it is ``LiquidValue/safe(_:)``.
+    /// Arrays and objects are written element by element, each counted, so a value too large to write fails at the
+    /// output limit, the render score or the deadline instead of being built in full.
     func writeValue(_ value: LiquidValue) throws {
         if let piece = value.outputPiece {
             try write(piece.text, escaping: state.escapesHTML && !piece.isSafe)
             return
         }
-        try value.forEachOutputPiece { text, isSafe in
-            try write(text, escaping: state.escapesHTML && !isSafe)
+        do {
+            try value.forEachOutputPiece(visit: countNode) { text, isSafe in
+                try write(text, escaping: state.escapesHTML && !isSafe)
+            }
+        } catch let failure as ValueTraversalFailure {
+            throw self.failure(.render, failure.message)
         }
     }
 
     private func write(_ text: String, escaping: Bool) throws {
+        try charge(LiquidValue.kibibytes(text.utf8.count))
         guard escaping ? output.appendEscapingHTML(text) : output.append(text) else {
             throw outputLimitFailure()
         }
@@ -241,8 +236,7 @@ final class Renderer {
             return failure(
                 .limitExceeded(.outputBytes), "The output exceeds the limit of \(state.limits.maxOutputBytes) bytes")
         }
-        return failure(
-            .limitExceeded(.assignBytes), "A captured value exceeds the limit of \(state.limits.maxAssignBytes) bytes")
+        return assignmentFailure()
     }
 
     /// Sends what is written next to `buffer`, until ``endAside()``: for a body whose text is assigned or compared
@@ -259,6 +253,23 @@ final class Renderer {
         let text = output.text
         output = setAside.popLast() ?? OutputBuffer()
         return text
+    }
+
+    // MARK: Assignments
+
+    /// Counts `bytes` assigned by `assign` or `capture` against ``LiquidLimits/maxAssignBytes``, which bounds what one
+    /// render assigns in all, as Shopify's assign score does.
+    func chargeAssignment(_ bytes: Int) throws {
+        guard bytes <= state.remainingAssignBytes else {
+            throw assignmentFailure()
+        }
+        state.assignedBytes += bytes
+    }
+
+    private func assignmentFailure() -> LiquidError {
+        failure(
+            .limitExceeded(.assignBytes),
+            "Assignments in this render exceed the limit of \(state.limits.maxAssignBytes) bytes")
     }
 
     // MARK: Errors

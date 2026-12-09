@@ -1,4 +1,7 @@
 extension Renderer {
+    /// Arguments for a filter called with none, shared so that the call allocates nothing.
+    private static let noArguments = FilterArguments()
+
     /// The value of `expression`. Its recursion is bounded by the expression's nesting, which the parser limits.
     func evaluate(_ expression: Expression) throws -> LiquidValue {
         guard case .path(let path) = expression else {
@@ -11,8 +14,9 @@ extension Renderer {
     private func evaluateOther(_ expression: Expression) throws -> LiquidValue {
         switch expression {
         case .literal(let value): return value
-        case .range(let lower, let upper): return .range(LiquidRange(try rangeBound(lower), try rangeBound(upper)))
-        default: return .string("")
+        case .range(let lower, let upper): return .range(try range(lower, upper))
+        case .path(let path): return try evaluate(path)
+        case .empty, .blank: return .string("")
         }
     }
 
@@ -25,54 +29,98 @@ extension Renderer {
         return value
     }
 
-    /// A range bound. A double written in the template is truncated, as Shopify does when it parses the range; one
-    /// read from a variable is an error.
-    private func rangeBound(_ expression: Expression) throws -> Int {
-        if case .literal(.double(let literal)) = expression, let truncated = Int(exactly: literal.rounded(.towardZero))
-        {
-            return truncated
+    /// A range. Two literal bounds are read as Shopify reads them when it parses the range, with Ruby's `to_i`, which
+    /// truncates a double; a range with a variable bound is read as it renders, where a double is an error.
+    private func range(_ lower: Expression, _ upper: Expression) throws -> LiquidRange {
+        guard case .literal(let first) = lower, case .literal(let last) = upper else {
+            return LiquidRange(try rangeBound(lower), try rangeBound(upper))
         }
-        let value = try evaluate(expression)
-        guard let bound = value.rangeBound else {
+        guard let firstBound = first.truncatedInteger, let lastBound = last.truncatedInteger else {
+            throw failure(.argument, "invalid integer")
+        }
+        return LiquidRange(firstBound, lastBound)
+    }
+
+    private func rangeBound(_ expression: Expression) throws -> Int {
+        guard let bound = try evaluate(expression).rangeBound else {
             throw failure(.argument, "invalid integer")
         }
         return bound
     }
 
-    /// An integer argument of `for` or `tablerow`, read as Shopify's `Utils.to_integer` reads it.
-    func integer(_ expression: Expression) throws -> Int {
-        guard let value = try evaluate(expression).strictInteger else {
+    /// An integer argument of `for`, read as Shopify's `Utils.to_integer` reads it.
+    func strictInteger(_ value: LiquidValue) throws -> Int {
+        guard let integer = value.strictInteger else {
             throw failure(.argument, "invalid integer")
         }
-        return value
+        return integer
+    }
+
+    /// An integer argument of `tablerow`, read with Ruby's `to_i`.
+    func truncatedInteger(_ value: LiquidValue) throws -> Int {
+        guard let integer = value.truncatedInteger else {
+            throw failure(.argument, "invalid integer")
+        }
+        return integer
     }
 
     // MARK: Filters
 
+    /// Calls a filter, counting a point for the call and one per KiB of what it returns, which is checked against
+    /// ``LiquidLimits/maxAssignBytes``.
     @inline(never)
     private func apply(_ call: FilterCall, to input: LiquidValue) throws -> LiquidValue {
+        try countNode()
+        let arguments = call.positional.isEmpty && call.keyword.isEmpty ? Self.noArguments : try arguments(of: call)
+        let result: LiquidValue
+        do {
+            result = try call.filter.function(input, arguments, state.filterContext)
+        } catch {
+            throw located(error, at: call.sourceOffset)
+        }
+        try checkAssignCost(of: result, at: call.sourceOffset)
+        try charge(LiquidValue.kibibytes(result.assignCost))
+        return result
+    }
+
+    private func arguments(of call: FilterCall) throws -> FilterArguments {
         let positional = try call.positional.map(evaluate)
         var keyword = LiquidObject()
         for argument in call.keyword {
             keyword[argument.name] = try evaluate(argument.value)
         }
-        let result: LiquidValue
-        do {
-            result = try call.filter.function(
-                input, FilterArguments(positional: positional, keyword: keyword), state.filterContext)
-        } catch {
-            throw located(error, at: call.sourceOffset)
-        }
-        try checkAssignCost(of: result, at: call.sourceOffset)
-        return result
+        return FilterArguments(positional: positional, keyword: keyword)
     }
 
-    /// Throws when `value` is larger than ``LiquidLimits/maxAssignBytes`` allows.
+    /// Throws when `value` alone is larger than ``LiquidLimits/maxAssignBytes`` allows.
     func checkAssignCost(of value: LiquidValue, at offset: Int? = nil) throws {
         guard value.assignCost <= state.limits.maxAssignBytes else {
             throw failure(
                 .limitExceeded(.assignBytes),
                 "A value of \(value.assignCost) bytes exceeds the limit of \(state.limits.maxAssignBytes)", at: offset)
         }
+    }
+
+    // MARK: Text
+
+    /// The value as Ruby's `to_s` writes it, as a key: scalars as they are output, arrays and objects as Ruby
+    /// inspects them, counting each element and bounded by ``LiquidLimits/maxAssignBytes``.
+    func rubyString(_ value: LiquidValue) throws -> String {
+        if let piece = value.outputPiece {
+            return piece.text
+        }
+        var text = OutputBuffer.assignment(limit: state.limits.maxAssignBytes)
+        do {
+            try RubyInspection.write(value, visit: countNode) { piece in
+                guard text.append(piece) else {
+                    throw failure(
+                        .limitExceeded(.assignBytes),
+                        "A value of more than \(state.limits.maxAssignBytes) bytes was read as text")
+                }
+            }
+        } catch let failure as ValueTraversalFailure {
+            throw self.failure(.render, failure.message)
+        }
+        return text.text
     }
 }

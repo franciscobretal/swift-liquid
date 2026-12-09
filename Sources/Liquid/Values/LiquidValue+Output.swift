@@ -1,46 +1,74 @@
 extension LiquidValue {
-    /// The text a scalar value is written as, following Ruby's `to_s` as Shopify Liquid uses it: `nil` is empty,
-    /// numbers use Ruby's notation (`1.0`, `1.0e+20`, `Infinity`), a range is `first..last`, and an object is shown
-    /// as Ruby shows a hash. An array is its elements' text, flattened and joined without a separator, as `{{ }}`
-    /// writes it.
+    /// The text the value is written as, following Ruby's `to_s` as Shopify Liquid uses it: `nil` is empty, numbers
+    /// use Ruby's notation (`1.0`, `1.0e+20`, `Infinity`), a range is `first..last`, and an object is shown as Ruby
+    /// shows a hash. An array is its elements' text, flattened and joined without a separator, as `{{ }}` writes it.
+    ///
+    /// A value too deep or too large to write, such as a drop that contains itself, gives the text written before
+    /// the walk stopped; a render writes such a value with ``forEachOutputPiece(visit:_:)`` and fails instead.
     package var outputText: String {
         if let piece = outputPiece {
             return piece.text
         }
         var text = ""
-        forEachOutputPiece { piece, _ in text += piece }
+        var budget = Self.defaultTraversalBudget
+        try? forEachOutputPiece(visit: { try Self.spend(&budget) }) { piece, _ in text += piece }
         return text
     }
 
     /// Calls `body` with each piece of text the value is written as, in order, and whether that piece is a
-    /// ``safe(_:)`` value that is never escaped.
+    /// ``safe(_:)`` value that is never escaped, visiting at most ``defaultTraversalBudget`` elements.
+    ///
+    /// - Throws: ``ValueTraversalFailure`` when the value nests too deeply or holds too many elements, and whatever
+    ///   `body` throws.
+    package func forEachOutputPiece(_ body: (String, Bool) throws -> Void) throws {
+        var budget = Self.defaultTraversalBudget
+        try forEachOutputPiece(visit: { try Self.spend(&budget) }, body)
+    }
+
+    /// Calls `body` with each piece of text the value is written as, and `visit` before each element, including
+    /// those that write nothing, so a caller can charge the walk as it goes.
     ///
     /// Arrays are flattened with an explicit stack, so a deeply nested array never deepens the call stack, and each
     /// element is handed over on its own, so a caller that counts bytes can stop before the whole text is built.
-    package func forEachOutputPiece(_ body: (String, Bool) throws -> Void) rethrows {
+    ///
+    /// - Throws: ``ValueTraversalFailure/tooDeep`` past ``maxTraversalDepth``, as Ruby fails to flatten an array that
+    ///   contains itself, and whatever `visit` and `body` throw.
+    package func forEachOutputPiece(visit: () throws -> Void, _ body: (String, Bool) throws -> Void) throws {
         var pending: [IndexingIterator<[LiquidValue]>] = [[self].makeIterator()]
-        while !pending.isEmpty {
-            guard let next = pending[pending.count - 1].next() else {
+        while let last = pending.indices.last {
+            guard let next = pending[last].next() else {
                 pending.removeLast()
                 continue
             }
+            try visit()
             let element = next.resolvedForOutput
-            if case .array(let nested) = element {
-                pending.append(nested.makeIterator())
+            guard case .array(let nested) = element else {
+                try element.writeScalar(visit: visit, body)
                 continue
             }
-            try element.writeScalar(body)
+            guard pending.count < Self.maxTraversalDepth else {
+                throw ValueTraversalFailure.tooDeep
+            }
+            pending.append(nested.makeIterator())
         }
     }
 
-    /// The text a value that is not an array is written as, and whether it is a ``safe(_:)`` value that is never
-    /// escaped; `nil` for an array, or a drop that stands for one, whose elements are written one by one.
+    /// Takes one element from `budget`, failing when it is spent.
+    package static func spend(_ budget: inout Int) throws {
+        guard budget > 0 else {
+            throw ValueTraversalFailure.tooLarge
+        }
+        budget -= 1
+    }
+
+    /// The text of a value written in one piece, and whether it is a ``safe(_:)`` value that is never escaped;
+    /// `nil` for an array or an object, and a drop that stands for one, which are written piece by piece.
     package var outputPiece: (text: String, isSafe: Bool)? {
         switch self {
         case .string(let text): (text, false)
         case .safe(let text): (text, true)
         case .null: ("", false)
-        case .array: nil
+        case .array, .object: nil
         case .drop: resolvedDropPiece
         default: (scalarText, false)
         }
@@ -54,7 +82,8 @@ extension LiquidValue {
         }
     }
 
-    /// The value a drop stands for when it is written or compared, or the value itself.
+    /// The value a drop stands for when it is written or compared, or the value itself. A drop is resolved once: one
+    /// that stands for another drop stands for `nil`, so resolving never follows a chain of drops.
     package var resolvedForOutput: LiquidValue {
         guard case .drop(let drop) = self, let plain = drop.base.toLiquid() else {
             return self
@@ -65,39 +94,30 @@ extension LiquidValue {
         return plain
     }
 
-    private func writeScalar(_ body: (String, Bool) throws -> Void) rethrows {
+    private func writeScalar(visit: () throws -> Void, _ body: (String, Bool) throws -> Void) throws {
         switch self {
         case .null, .drop: return
         case .safe(let text): try body(text, true)
         case .string(let text): try body(text, false)
+        case .object: try RubyInspection.write(self, visit: visit) { try body($0, false) }
         default: try body(scalarText, false)
         }
     }
 
-    /// The text of a value that is not a string or an array.
+    /// The text of a scalar: a boolean, a number or a range.
     private var scalarText: String {
         switch self {
         case .bool(let value): value ? "true" : "false"
         case .int(let value): String(value)
         case .double(let value): Self.rubyText(value)
         case .range(let range): "\(range.lowerBound)..\(range.upperBound)"
-        case .object: RubyInspection.inspect(self)
         default: ""
         }
     }
 
-    /// A double as Ruby's `Float#to_s` writes it. Swift and Ruby both print the shortest text that reads back as the
-    /// same double and switch to exponents at the same magnitudes; Ruby always keeps a fraction digit and spells the
-    /// infinities and NaN out.
+    /// A double as Ruby's `Float#to_s` writes it: `1.0`, `0.0001`, `1.0e-05`, `9999999999999998.0`, `1.0e+16`,
+    /// `NaN`, `Infinity`.
     package static func rubyText(_ value: Double) -> String {
-        guard value.isFinite else {
-            return value.isNaN ? "NaN" : (value < 0 ? "-Infinity" : "Infinity")
-        }
-        let text = value.description
-        guard let exponent = text.firstIndex(of: "e") else {
-            return text
-        }
-        let mantissa = text[..<exponent]
-        return mantissa.contains(".") ? text : mantissa + ".0" + text[exponent...]
+        RubyFloat.text(value)
     }
 }

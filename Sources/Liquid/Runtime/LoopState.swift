@@ -74,21 +74,26 @@ struct LoopState {
         return true
     }
 
-    /// The HTML that opens the current `tablerow` cell.
-    var cellOpening: String {
-        "<td class=\"col\(position.column0 + 1)\">"
+    /// The current `tablerow` cell's column, from 1.
+    var column: Int {
+        position.column0 + 1
     }
 
-    /// The HTML that closes the current `tablerow` cell, and starts the next row after the last column, unless the
-    /// cell is the last or a `break` ends the table.
-    func cellClosing(after signal: RenderSignal) -> String {
+    /// The row after the current one, from 1.
+    var nextRow: Int {
+        position.row + 1
+    }
+
+    /// Whether the current `tablerow` cell ends its row and a new row starts after it: it is in the last column, it
+    /// is not the last cell, and no `break` ends the table.
+    func endsRow(after signal: RenderSignal) -> Bool {
         guard case .tablerow(let columns) = kind, position.column0 + 1 == columns, index0 != length - 1 else {
-            return "</td>"
+            return false
         }
-        if case .break = signal {
-            return "</td>"
+        guard case .break = signal else {
+            return true
         }
-        return "</td></tr>\n<tr class=\"row\(position.row + 1)\">"
+        return false
     }
 
     /// The current cell's column, from 0, and row, from 1. Columns wrap after `columns` cells; with no positive

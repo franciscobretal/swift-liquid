@@ -22,7 +22,9 @@ struct Parser {
     private func parse(_ token: Token, root: inout ParsedBody, stack: inout [OpenBlock]) throws {
         switch token.kind {
         case .text(let range):
-            append(ParsedNode(node: .text(context.text(range)), isBlank: context.isBlank(range)), &root, &stack)
+            append(
+                ParsedNode(node: .text(context.text(range), offset: token.offset), isBlank: context.isBlank(range)),
+                &root, &stack)
         case .output(let markup):
             let output = OutputNode(
                 value: try parseFilteredMarkup(markup, tagOffset: token.offset), sourceOffset: token.offset)
@@ -144,7 +146,7 @@ struct Parser {
         guard tag == .raw else {
             return nil
         }
-        return ParsedNode(node: .raw(context.text(body)), isBlank: body.isEmpty)
+        return ParsedNode(node: .raw(context.text(body), offset: offset), isBlank: body.isEmpty)
     }
 
     /// Shopify requires every line of an inline comment after the first to start with `#`.

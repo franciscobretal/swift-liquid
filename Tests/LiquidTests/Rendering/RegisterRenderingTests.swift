@@ -10,7 +10,10 @@ struct RegisterRenderingTests {
         ("{% cycle 'g': 'a', 'b' %}{% cycle 'g': 'x', 'y', 'z' %}{% cycle 'g': 'x', 'y', 'z' %}", "ayz"),
         ("{% cycle 'g': 'a', 'b', 'c' %}{% cycle 'g': 'a', 'b', 'c' %}{% cycle 'g': 'x', 'y' %}", "ab"),
         ("{% cycle g: 'a', 'b' %}{% cycle h: 'a', 'b' %}", "ab"),
-        ("{% cycle 1, list, nil %}{% cycle 1, list, nil %}{% cycle 1, list, nil %}{% cycle 1, list, nil %}", "1xy1"),
+        ("{% cycle 1, list, nil %}{% cycle 1, list, nil %}{% cycle 1, list, nil %}{% cycle 1, list, nil %}", "1111"),
+        ("{% for i in (1..4) %}{% cycle 1, list, nil %}{% endfor %}", "1xy1"),
+        ("{% cycle 1, nil, 'x' %}{% cycle 1, nil, 'x' %}{% cycle 1, nil, 'x' %}", "1x"),
+        ("{% cycle g: 'a', 'b' %}{% cycle '1': 'a', 'b' %}{% cycle 1: 'a', 'b' %}{% cycle 1: 'a', 'b' %}", "aaab"),
         ("{% for i in (1..4) %}{% cycle 'odd', 'even' %} {% endfor %}", "odd even odd even "),
     ])
     func cycle(source: String, expected: String) throws {
