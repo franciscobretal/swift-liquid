@@ -110,7 +110,7 @@ jobs:
       - name: Unpack it
         run: mkdir site && tar -C site -xf documentation.tar
       - name: Package it for Pages
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: site
       - name: Deploy
