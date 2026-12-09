@@ -35,7 +35,7 @@ let body = try environment.parse("{{ article.body }}").render(globals)
 // body == "<p>Sanitized <em>HTML</em></p>"
 ```
 
-A safe string stays safe when it is passed around in variables, but text built from it by a filter is a new value, and is escaped unless the filter returns it safe. `capture` stores what its body wrote, whose values are already escaped, as safe text, so writing it again does not escape it twice.
+A safe string stays safe when it is passed around in variables, but text built from it by a filter is a new value, and is escaped unless the filter returns it safe. `capture` stores what its body wrote, whose values are already escaped, as safe text, so writing it again does not escape it twice. The standard filters never let plain text out unescaped and never escape safe HTML twice: `append`, `prepend`, `join` and `newline_to_br` escape the plain text they join to safe HTML, and filters that could rewrite markup return plain text. <doc:Filters> gives the rule filter by filter.
 
 ### Writing exactly what Shopify writes
 

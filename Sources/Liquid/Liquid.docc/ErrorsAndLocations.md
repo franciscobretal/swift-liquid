@@ -19,8 +19,8 @@ Its `description` puts the three together: `Liquid syntax error (docs/page:3:5):
 | ``LiquidError/Kind/syntax`` | the template is not valid Liquid |
 | ``LiquidError/Kind/undefinedFilter`` | a template uses a filter the environment does not define, in ``SyntaxMode/strict`` |
 | ``LiquidError/Kind/limitExceeded(_:)`` | a limit in ``LiquidLimits`` was breached; the ``LimitKind`` names which |
-| ``LiquidError/Kind/argument`` | a value cannot be used: a custom tag whose name is taken, a ``RenderOptions/utcOffset`` out of range, or, while rendering, a value a tag cannot use, such as a string compared with a number by `<` |
-| ``LiquidError/Kind/render`` | rendering failed for another reason, such as a partial that cannot be found, arithmetic that overflows, or an error thrown by a filter |
+| ``LiquidError/Kind/argument`` | a value cannot be used: a custom tag whose name is taken, a ``RenderOptions/utcOffset`` out of range, or, while rendering, a value a tag cannot use, such as a string compared with a number by `<`, or a filter argument, such as `slice: "two"` |
+| ``LiquidError/Kind/render`` | rendering failed for another reason, such as a partial that cannot be found, arithmetic that overflows, a filter dividing by zero, or an error thrown by your own filter |
 | ``LiquidError/Kind/undefinedVariable`` | a missing variable was read in ``UndefinedMode/strict`` |
 
 New kinds may be added before 1.0, so a `switch` over them needs a `default` branch:

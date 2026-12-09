@@ -12,7 +12,7 @@
 </div>
 
 > [!IMPORTANT]
-> **Status: before 0.1.** Parsing and rendering work: every standard tag and expression, partials, HTML escaping, the three syntax modes, errors and warnings with line and column, every limit, `LiquidValue` and JSON decoding. The standard filters, the rest of the extension API and template analysis are being built ([roadmap](#roadmap)). The API may change until 0.1.
+> **Status: before 0.1.** Parsing and rendering work: every standard tag and expression, partials, HTML escaping, the three syntax modes, errors and warnings with line and column, every limit, `LiquidValue` and JSON decoding. The standard filters are complete. The rest of the extension API and template analysis are being built ([roadmap](#roadmap)). The API may change until 0.1.
 
 ## Contents
 
@@ -24,6 +24,7 @@
 - [Errors and locations](#errors-and-locations)
 - [Syntax modes](#syntax-modes)
 - [Data](#data)
+- [Filters](#filters)
 - [Extending](#extending)
 - [Compatibility](#compatibility)
 - [Requirements](#requirements) · [Documentation](#documentation) · [Roadmap](#roadmap) · [Contributing](#contributing) · [Security](#security) · [License](#license)
@@ -112,8 +113,7 @@ let html = try preview.render(["post": ["title": "Draft"]], options: options)
 
 Partials come from a `PartialSource` you give the environment: `{% render 'name' %}` renders one in a scope of its own, and `{% include 'name' %}`, deprecated in Shopify, shares the caller's scope unless you turn it off with `allowsInclude: false`.
 
-> [!NOTE]
-> The standard filters (`upcase`, `date`, `escape`, …) arrive with milestone 4. Until then `Environment()` defines no filters, so in the default strict mode `{{ post.title | upcase }}` fails to parse with an undefined-filter error. Register your own filters, or parse in `.lax` mode, which keeps unknown filters.
+Every environment has Shopify's standard filters, so `{{ post.title | upcase }}` parses in strict mode; a filter the environment does not define is an error when the template is parsed, not when it is shown.
 
 ## Rendering untrusted templates
 
@@ -160,9 +160,9 @@ do {
 | `.syntax` | the template is not valid Liquid |
 | `.undefinedFilter` | a filter the environment does not define, in strict mode |
 | `.limitExceeded(_:)` | a limit was breached; the payload names which |
-| `.argument` | a value cannot be used: a custom tag whose name is taken, or, while rendering, a value a tag or filter cannot use |
+| `.argument` | a value cannot be used: a custom tag whose name is taken, or, while rendering, a value a tag or filter cannot use, with Shopify's message where it has one: `wrong number of arguments (given 1, expected 2)` |
 | `.undefinedVariable` | a missing variable was read, with `undefined: .strict` |
-| `.render` | rendering failed for another reason, such as a missing partial or an error thrown by a filter |
+| `.render` | rendering failed for another reason, such as a missing partial, a filter dividing by zero, or an error thrown by your own filter |
 
 Messages that Shopify also produces use Shopify's wording and are kept stable. Other messages may be reworded, so match on `kind`, not on `message`.
 
@@ -215,6 +215,28 @@ let data = try decoder.decode([String: LiquidValue].self, from: json)
 ```
 
 A document nested deeper than the cap fails with `DecodingError.dataCorrupted` instead of exhausting the stack.
+
+## Filters
+
+Every environment defines the 61 standard filters of Shopify Liquid 5: text (`append`, `capitalize`, `replace`, `split`, `truncate`, …), HTML and URL (`escape`, `strip_html`, `url_encode`, `base64_encode`, …), arrays (`where`, `map`, `sort`, `uniq`, `sum`, …), math (`plus`, `divided_by`, `round`, …), `default` and `date`. Each follows Shopify's Ruby, with its defaults and its error messages, and passes every Golden Liquid filter case; the few deliberate differences are listed in the Filters article.
+
+They are built for input you do not control:
+
+- Every string or array a filter builds is checked against `maxAssignBytes` before it is allocated, and a range is never expanded past it.
+- Integer arithmetic is checked: overflow and division by zero are errors, never a crash or a wrong number.
+- No filter uses regular expressions, and every search is linear, whatever the pattern.
+- Under HTML escaping, no plain text comes out unescaped and safe HTML is not escaped twice: `escape` returns `.safe` HTML, `append`, `prepend`, `join` and `newline_to_br` escape the plain text they join to safe HTML, and filters that could rewrite markup, such as `replace` or `truncate`, return plain text that output escapes whole.
+
+Dates need no Foundation and no time zone database. `"now"` is the moment you pass in `RenderOptions`, or the moment the render started, and dates are shown at the UTC offset you pass, or the one a date string names. A filter can be called directly with the context a render would give it:
+
+```swift
+let date = Environment().filters["date"]
+let context = FilterContext(now: 1_700_000_000, utcOffset: 3600)
+let stamp = try date?.function("now", FilterArguments(positional: ["%b %-d, %Y %H:%M"]), context)
+// "Nov 14, 2023 23:13"
+```
+
+The *Filters* article of the documentation lists every filter with its arguments and errors, the date forms that are read, and the few behaviours that differ from Shopify.
 
 ## Extending
 
@@ -285,7 +307,7 @@ let environment = Environment(syntax: .lax, outputEscaping: .none)
 |---|---|
 | [1–2. Foundation, lexer, parser and AST](https://github.com/franciscobretal/swift-liquid/pull/1) | done |
 | [3. Renderer](https://github.com/franciscobretal/swift-liquid/issues/2) | done |
-| [4. Standard filters](https://github.com/franciscobretal/swift-liquid/issues/3) | planned |
+| [4. Standard filters](https://github.com/franciscobretal/swift-liquid/issues/3) | done |
 | [5. Conformance](https://github.com/franciscobretal/swift-liquid/issues/4) | parse-only runner done; the rendering runner is next |
 | [6. Extension API](https://github.com/franciscobretal/swift-liquid/issues/5) | planned |
 | [7. Static analysis](https://github.com/franciscobretal/swift-liquid/issues/6) | planned |
