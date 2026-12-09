@@ -62,7 +62,7 @@ let report = template.analyze(followingPartials: true)                  // Templ
 - `Template.warnings` holds the first 100 problems `.warn` mode recovered from, each with its location; `omittedWarningCount` counts the rest, so a hostile template cannot make the parser store one per tag.
 - `Template` is an immutable `Sendable` value holding the AST. Rendering never mutates it, so one template renders on any number of threads at once.
 - **Rendering is synchronous.** The host loads all data before it renders. There is no async I/O inside a render, which is what makes the deadline, the counters and the output size exact.
-- `render` has an overload taking per-render overrides (`limits`, a `deadline`, extra registers), and one that writes into a caller-supplied `OutputBuffer`.
+- `render` has an overload taking per-render overrides (`RenderOptions`: `limits`, a `deadline`, and the `now` and `utcOffset` filters read from their `FilterContext`), and one that writes into a caller-supplied `OutputBuffer`. Extra registers for custom tags arrive with the extension API.
 
 ## Values
 
@@ -103,8 +103,9 @@ public enum LiquidValue: Sendable, Hashable {
 
 - A tree-walking interpreter over the AST, writing UTF-8 into an `OutputBuffer`. The buffer counts bytes as it goes, so the output limit is exact and cheap.
 - `RenderState` holds the scope stack, the counters (render score, loop iterations, assign bytes, partial depth), the `cycle`/`increment` registers and the deadline. It is created per render and never shared.
+- Recursion is bounded by a nesting count: every block body adds one level and every partial three, and a render fails with `.limitExceeded(.partialDepth)` past `maxSafeParseDepth + 32` levels, so partials cannot multiply the parse-depth bound into a stack overflow.
 - `break` and `continue` are a returned control-flow signal, not thrown errors: throwing is for failures only.
-- Scope rules follow Shopify: `assign` and `capture` write to the template's outermost scope; `for` and `tablerow` push a scope for the loop variable and `forloop`; `render` starts an **isolated** scope holding only its arguments and the environment's globals; `include` shares the caller's scope (and is disabled by an option, since Shopify deprecates it).
+- Scope rules follow Shopify: `assign` and `capture` write to the template's outermost scope; `for` and `tablerow` push a scope for the loop variable and `forloop`; `render` starts an **isolated** scope holding only its arguments and the environment's globals; `include` shares the caller's scope (and is disabled by `Environment.allowsInclude`, since Shopify deprecates it).
 - Partials come from `PartialSource`, a synchronous protocol returning a parsed `Template` or source for a name. The engine keeps no cache and no mutable shared state: caching parsed partials is the host's job, which keeps the engine lock-free.
 
 ## Limits
