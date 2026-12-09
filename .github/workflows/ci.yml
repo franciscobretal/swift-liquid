@@ -77,11 +77,15 @@ jobs:
       - name: Build the documentation with no warnings
         # Built for static hosting under /swift-liquid/, so the same artifact can be published to GitHub Pages.
         run: scripts/docs --warnings-as-errors --transform-for-static-hosting --hosting-base-path swift-liquid
+      - name: Pack the documentation
+        # DocC names operator pages after the operator, such as `!=(_:_:).json`, and artifact uploads refuse a colon
+        # in a file name, so the archive travels as one tarball.
+        run: tar -C .build/Liquid.doccarchive -cf documentation.tar .
       - name: Upload the documentation for review
         uses: actions/upload-artifact@v4
         with:
           name: documentation
-          path: .build/Liquid.doccarchive
+          path: documentation.tar
           retention-days: 14
 
   # Publishes the documentation to GitHub Pages from main. Off until the repository is public: then enable Pages
@@ -103,7 +107,8 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: documentation
-          path: site
+      - name: Unpack it
+        run: mkdir site && tar -C site -xf documentation.tar
       - name: Package it for Pages
         uses: actions/upload-pages-artifact@v3
         with:
