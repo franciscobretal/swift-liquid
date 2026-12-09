@@ -15,7 +15,7 @@ struct SharedSemanticsTests {
         #expect(LiquidValue.double(0.0001).outputText == "0.0001")
         #expect(LiquidValue.double(0.00001).outputText == "1.0e-05")
         #expect(LiquidValue.double(-0.0).outputText == "-0.0")
-        #expect(LiquidValue.double(5e-324).outputText == "5.0e-324")
+        #expect(LiquidValue.double(.leastNonzeroMagnitude).outputText == "5.0e-324")
     }
 
     @Test func integersAndFloatsCompareExactly() throws {
