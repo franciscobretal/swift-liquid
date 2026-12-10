@@ -10,11 +10,11 @@ enum SizeProbe {
     static func filter(sourceBytes: Int) -> Filter {
         Filter(name: "probe") { input, _, context in
             let bound = max(context.limits.maxAssignBytes, HostileData.longestString, sourceBytes)
-            if case .string(let text) = input {
+            switch input {
+            case .string(let text), .safe(let text):
                 Invariant.check(text.utf8.count <= bound, "a string of \(text.utf8.count) bytes, over \(bound)")
-            }
-            if case .safe(let text) = input {
-                Invariant.check(text.utf8.count <= bound, "a string of \(text.utf8.count) bytes, over \(bound)")
+            default:
+                break
             }
             return input
         }

@@ -1,8 +1,8 @@
 import Liquid
 
-/// Filter inputs and arguments read from the fuzzer's bytes: every kind of value, extreme numbers, text that dates
-/// and numbers parse, and strings and arrays of up to about a million bytes or elements.
-struct FilterValues {
+/// Values read from the fuzzer's bytes for filter inputs and arguments: every kind of value, extreme numbers, text
+/// that dates and numbers parse, and strings and arrays of up to about a million bytes or elements.
+struct GeneratedValues {
     private var input: FuzzInput
 
     init(_ bytes: [UInt8]) {
@@ -75,58 +75,105 @@ struct FilterValues {
         }
     }
 
-    /// Whether `needle` is `haystack` or one of the values it holds, a few levels down; `true` when that takes more
-    /// than ``maxComparisons`` comparisons to tell.
-    static func contains(_ haystack: LiquidValue, _ needle: LiquidValue) -> Bool {
+    /// What comparing two values found: the same, different, or unknown once ``maxComparisons`` values were compared.
+    enum Comparison {
+        case same, different, unknown
+    }
+
+    /// Whether `needle` is `haystack` or one of the values it holds, a few levels down, or unknown when that takes
+    /// more than ``maxComparisons`` comparisons to tell.
+    static func contains(_ haystack: LiquidValue, _ needle: LiquidValue) -> Comparison {
         var remaining = maxComparisons
         return contains(haystack, needle, depth: 0, &remaining)
     }
 
     private static func contains(
         _ haystack: LiquidValue, _ needle: LiquidValue, depth: Int, _ remaining: inout Int
-    ) -> Bool {
-        guard remaining > 0, !same(haystack, needle, &remaining) else {
-            return true
+    ) -> Comparison {
+        let comparison = compare(haystack, needle, &remaining)
+        guard comparison == .different, depth < 6 else {
+            return comparison
         }
-        guard depth < 6 else {
-            return false
-        }
+        let children: [LiquidValue]
         switch haystack {
-        case .array(let elements):
-            return elements.contains { contains($0, needle, depth: depth + 1, &remaining) }
-        case .object(let object):
-            return object.values.contains { contains($0, needle, depth: depth + 1, &remaining) }
-        case .drop(let drop):
-            return drop.base.toLiquid().map { contains($0, needle, depth: depth + 1, &remaining) } ?? false
-        default: return false
+        case .array(let elements): children = elements
+        case .object(let object): children = object.values
+        case .drop(let drop): children = drop.base.toLiquid().map { [$0] } ?? []
+        default: children = []
         }
+        var result = Comparison.different
+        for child in children {
+            switch contains(child, needle, depth: depth + 1, &remaining) {
+            case .same: return .same
+            case .unknown: result = .unknown
+            case .different: continue
+            }
+        }
+        return result
     }
 
     /// Whether two values are equal, counting NaN as equal to itself, as a value returned unchanged is.
     ///
     /// The generated values share their elements, so walking one can visit billions of values that take little
-    /// memory: past ``maxComparisons`` values, two values are taken as the same, which can only hide a finding.
-    static func same(_ lhs: LiquidValue, _ rhs: LiquidValue) -> Bool {
+    /// memory: arrays that share their storage are the same without a walk, and past ``maxComparisons`` values the
+    /// answer is unknown.
+    static func compare(_ lhs: LiquidValue, _ rhs: LiquidValue) -> Comparison {
         var remaining = maxComparisons
-        return same(lhs, rhs, &remaining)
+        return compare(lhs, rhs, &remaining)
     }
 
-    /// How many values ``same(_:_:)`` compares before it gives up.
+    /// How many values ``compare(_:_:)`` compares before it gives up.
     static let maxComparisons = 1 << 20
 
-    private static func same(_ lhs: LiquidValue, _ rhs: LiquidValue, _ remaining: inout Int) -> Bool {
+    private static func compare(_ lhs: LiquidValue, _ rhs: LiquidValue, _ remaining: inout Int) -> Comparison {
         remaining -= 1
         guard remaining > 0 else {
-            return true
+            return .unknown
         }
         switch (lhs, rhs) {
-        case (.double(let left), .double(let right)): return left == right || (left.isNaN && right.isNaN)
+        case (.double(let left), .double(let right)):
+            return left == right || (left.isNaN && right.isNaN) ? .same : .different
         case (.array(let left), .array(let right)):
-            return left.count == right.count && zip(left, right).allSatisfy { same($0, $1, &remaining) }
+            guard left.count == right.count else {
+                return .different
+            }
+            if sharesStorage(left, right) {
+                return .same
+            }
+            return all(zip(left, right).lazy.map { ($0, $1) }, &remaining)
         case (.object(let left), .object(let right)):
-            return left.count == right.count
-                && left.allSatisfy { pair in right[pair.key].map { same(pair.value, $0, &remaining) } ?? false }
-        default: return lhs == rhs
+            guard left.count == right.count else {
+                return .different
+            }
+            var pairs: [(LiquidValue, LiquidValue)] = []
+            for pair in left {
+                guard let other = right[pair.key] else {
+                    return .different
+                }
+                pairs.append((pair.value, other))
+            }
+            return all(pairs, &remaining)
+        default: return lhs == rhs ? .same : .different
+        }
+    }
+
+    private static func all<Pairs: Sequence>(_ pairs: Pairs, _ remaining: inout Int) -> Comparison
+    where Pairs.Element == (LiquidValue, LiquidValue) {
+        var result = Comparison.same
+        for (left, right) in pairs {
+            switch compare(left, right, &remaining) {
+            case .different: return .different
+            case .unknown: result = .unknown
+            case .same: continue
+            }
+        }
+        return result
+    }
+
+    /// Whether two arrays are one buffer: a value returned unchanged, or an element repeated by reference.
+    private static func sharesStorage(_ left: [LiquidValue], _ right: [LiquidValue]) -> Bool {
+        left.withUnsafeBufferPointer { leftBuffer in
+            right.withUnsafeBufferPointer { $0.baseAddress == leftBuffer.baseAddress }
         }
     }
 }

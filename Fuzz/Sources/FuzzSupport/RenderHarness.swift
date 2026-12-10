@@ -10,8 +10,12 @@ import Liquid
 ///   ``LiquidLimits/maxAssignBytes`` (checked by a probe filter on every output, in half the runs).
 /// - Raising the render limits never turns a render that finishes into one that fails, nor changes its output; and
 ///   a render stopped by ``LimitKind/outputBytes`` writes more than the limit when the limit is raised.
-/// - With HTML escaping on, and no `<` anywhere in the template and its partials, nothing in the data reaches the
-///   output as markup.
+/// - With HTML escaping on, and none of `<`, `>`, `"`, `'` and `&` anywhere in the template and its partials,
+///   nothing in the data reaches the output as markup: the output holds none of the first four but the engine's own
+///   markup, and every `&` starts an entity.
+/// - A render takes no more CPU time than ``WorkTime/bound(score:)`` allows its render score.
+///
+/// The environment registers custom tags and blocks, which render through the extension API. One input in eight renders with the default limits, without the deadline; the rest with tight limits.
 public enum RenderHarness {
     struct Setup {
         let environment: Environment
@@ -20,6 +24,9 @@ public enum RenderHarness {
         let limits: LiquidLimits
         let document: FuzzDocument
     }
+
+    /// The custom tags and blocks every render may use, to reach the extension API.
+    static let customTags: [any LiquidTag.Type] = [FuzzRepeatBlock.self, FuzzLoudBlock.self, FuzzTallyTag.self]
 
     /// Runs one input.
     public static func run(_ bytes: [UInt8]) {
@@ -31,15 +38,17 @@ public enum RenderHarness {
         let probes = input.flag()
         let seed = UInt64(input.byte())
         let utcOffset = input.pick([0, 3_600, -34_200, RenderOptions.maxUTCOffset])
-        let limits = FuzzLimits.tight(&input)
+        let limits = FuzzLimits.chosen(&input)
         let document = FuzzDocument(input.restText())
         let sourceBytes = ([document.template] + document.partials).map(\.utf8.count).max() ?? 0
-        let environment = Environment(
+        let environment = try? Environment(
             limits: limits, syntax: mode, undefined: undefined, outputEscaping: escaping,
-            filters: [SizeProbe.filter(sourceBytes: sourceBytes)], partials: FuzzPartials(document.partials),
-            allowsInclude: allowsInclude)
+            filters: [SizeProbe.filter(sourceBytes: sourceBytes)], tags: customTags,
+            partials: FuzzPartials(document.partials), allowsInclude: allowsInclude)
         let source = probes ? SizeProbe.instrument(document.template) : document.template
-        guard case .finished(let template) = Outcome({ try environment.parse(source, name: "main") }) else {
+        guard let environment,
+            case .finished(let template) = Outcome({ try environment.parse(source, name: "main") })
+        else {
             return
         }
         let globals = HostileData.globals(for: ([document.template] + document.partials).joined(), seed: seed)
@@ -56,7 +65,13 @@ public enum RenderHarness {
     }
 
     private static func check(_ template: Template, _ setup: Setup) {
-        let outcome = render(template, setup)
+        var rendered: Outcome<String>?
+        let seconds = WorkTime.measure { rendered = render(template, setup) }
+        guard let outcome = rendered else {
+            return
+        }
+        let bound = WorkTime.bound(score: setup.limits.maxRenderScore)
+        Invariant.check(seconds <= bound, "took \(seconds) s of CPU, past \(bound) s for its score")
         Invariant.check(outcome == render(template, setup), "renders differently the second time")
         if let output = outcome.result {
             Invariant.check(
@@ -68,7 +83,9 @@ public enum RenderHarness {
     }
 
     private static func checkLooserLimits(_ template: Template, _ setup: Setup, _ outcome: Outcome<String>) {
-        guard outcome.error == nil || outcome.breachedLimit == .outputBytes else {
+        guard setup.limits.maxRenderScore < FuzzLimits.defaults.maxRenderScore,
+            outcome.error == nil || outcome.breachedLimit == .outputBytes
+        else {
             return
         }
         let loose = render(template, setup, limits: FuzzLimits.loosened(setup.limits))
@@ -83,13 +100,24 @@ public enum RenderHarness {
 
     private static func checkEscaping(_ output: String, _ setup: Setup) {
         let sources = [setup.document.template] + setup.document.partials
-        guard setup.environment.outputEscaping == .html, !sources.contains(where: { $0.contains("<") }) else {
+        let special: Set<Character> = ["<", ">", "\"", "'", "&"]
+        guard setup.environment.outputEscaping == .html,
+            !sources.contains(where: { $0.contains(where: special.contains) })
+        else {
             return
         }
         let range = NSRange(output.startIndex..., in: output)
         let rest = engineMarkup?.stringByReplacingMatches(in: output, range: range, withTemplate: "") ?? output
-        Invariant.check(!rest.contains("<"), "data reached the output as markup: \(output.prefix(500))")
+        Invariant.check(
+            !rest.contains(where: ["<", ">", "\"", "'"].contains),
+            "data reached the output as markup: \(output.prefix(500))")
+        let unescaped = bareAmpersand?.firstMatch(in: rest, range: NSRange(rest.startIndex..., in: rest))
+        Invariant.check(unescaped == nil, "an & that starts no entity reached the output: \(output.prefix(500))")
     }
+
+    /// An `&` that does not start a named or numeric entity.
+    private static let bareAmpersand = try? NSRegularExpression(
+        pattern: #"&(?![A-Za-z]+;|#[0-9]+;|#[xX][0-9A-Fa-f]+;)"#)
 
     /// The markup the engine writes itself: `tablerow`'s rows and cells, and `newline_to_br`'s breaks.
     private static let engineMarkup = try? NSRegularExpression(pattern: #"</?t[rd]( class="(row|col)\d+")?>|<br />"#)

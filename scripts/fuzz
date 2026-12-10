@@ -6,6 +6,7 @@
 #   scripts/fuzz all [seconds]                             fuzzes every target for [seconds] each
 #   scripts/fuzz replay <target> <file>…                   runs saved inputs through <target>'s harness
 #   scripts/fuzz minimize <target> <file>                  writes the smallest input that still fails beside <file>
+#   scripts/fuzz merge <target>                            shrinks <target>'s corpus to the inputs that add coverage
 #
 # Targets: parser, render, json, analysis, filters.
 #
@@ -82,10 +83,11 @@ fuzz() {
     seeds "$target"
     mkdir -p "Fuzz/.corpus/$target" "Fuzz/Findings/$target"
     echo "fuzz: $target for ${seconds}s"
-    # -timeout: an input taking 10 s is a hang, since every limit is tight. -rss_limit_mb: a render that builds
-    # gigabytes is a finding even when it would end. -detect_leaks=0: as ASAN_OPTIONS above, for each input.
+    # -timeout: an input taking 30 s is a hang: the default limits, used for one input in eight, stop a render
+    # within seconds, and every other limit is tight. -rss_limit_mb: a render that builds gigabytes is a finding even
+    # when it would end. -detect_leaks=0: as ASAN_OPTIONS above, for each input.
     "$binary" "Fuzz/.corpus/$target" "Fuzz/Corpus/$target" "$scratch/seeds/$target" \
-        -dict="$(dictionary "$target")" -max_total_time="$seconds" -timeout=10 -rss_limit_mb=2048 \
+        -dict="$(dictionary "$target")" -max_total_time="$seconds" -timeout=30 -rss_limit_mb=2048 \
         -max_len=16384 -use_value_profile=1 -print_final_stats=1 -detect_leaks=0 \
         -artifact_prefix="Fuzz/Findings/$target/" ${parallel[@]+"${parallel[@]}"} "$@"
 }
@@ -133,6 +135,15 @@ replay)
 minimize)
     binary=$(build "$1")
     "$binary" -minimize_crash=1 -max_total_time=120 -exact_artifact_path="$2.min" "$2"
+    ;;
+merge)
+    target=${1:?a target}
+    binary=$(build "$target")
+    corpus="Fuzz/.corpus/$target"
+    mkdir -p "$corpus" "$corpus.merged"
+    "$binary" -merge=1 -timeout=30 -rss_limit_mb=2048 -detect_leaks=0 "$corpus.merged" "$corpus"
+    rm -rf "${corpus:?}"
+    mv "$corpus.merged" "$corpus"
     ;;
 -h | --help | help) usage ;;
 *) fuzz "$command" "$@" ;;

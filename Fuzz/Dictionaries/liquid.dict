@@ -147,3 +147,8 @@
 "url_decode"
 "url_encode"
 "where"
+"{% repeat "
+"{% endrepeat %}"
+"{% loud_block %}"
+"{% endloud_block %}"
+"{% tally %}"

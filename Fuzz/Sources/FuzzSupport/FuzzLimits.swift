@@ -12,7 +12,16 @@ public enum FuzzLimits {
             maxLoopIterations: input.pick([2_000, 50, 0, 20_000]),
             maxRenderScore: input.pick([50_000, 2_000, 200_000, 0]),
             maxOutputBytes: input.pick([16_384, 64, 0, 200_000]),
-            maxAssignBytes: input.pick([16_384, 256, 0, 100_000]))
+            maxAssignBytes: input.pick([16_384, 256, 0, 100_000]), maxRenderDuration: nil)
+    }
+
+    /// The default limits without the deadline, so that a render ends the same way however slow the build: the
+    /// render score stops it.
+    public static let defaults = LiquidLimits(maxRenderDuration: nil)
+
+    /// The default limits one input in eight, and tight limits the rest of the time.
+    public static func chosen(_ input: inout FuzzInput) -> LiquidLimits {
+        input.byte() % 8 == 0 ? defaults : tight(&input)
     }
 
     /// `limits` with every render limit `factor` times higher, and the parse limits unchanged, so a template parses
