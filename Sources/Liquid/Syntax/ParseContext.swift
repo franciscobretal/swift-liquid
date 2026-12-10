@@ -135,6 +135,14 @@ final class ParseContext {
         }
     }
 
+    /// Records `failure` as a warning in warn mode, and does nothing in the other modes.
+    func recordWarning(_ failure: ParseFailure) {
+        guard environment.syntax == .warn else {
+            return
+        }
+        warn { failure }
+    }
+
     private func warn(_ failure: () -> ParseFailure) {
         guard storedWarnings.count < Self.maxStoredWarnings else {
             omittedWarningCount += 1

@@ -44,6 +44,25 @@ struct ExtendingSampleTests {
         #expect(try environment.parse("{% shout 1 %}").render() == "")
     }
 
+    @Test func loopsOverTheMarkupReadOrThrow() throws {
+        let environment = try Environment(tags: [LabelsTag.self])
+        let template = try environment.parse("{% labels 'sale', 'new', product.type %}")
+        #expect(try template.render(["product": ["type": "hat"]]) == "sale new hat")
+        let error = try #require(thrownLiquidError { try environment.parse("{% labels 'sale' 'new' %}") })
+        #expect(error.message == "Expected ',' between labels")
+        #expect(error.location?.column == 18)
+    }
+
+    @Test func breakEndsOnlyTheBlocksLoop() throws {
+        let environment = try Environment(tags: [RepeatBlock.self])
+        let source =
+            "{% for i in (1..3) %}[{% repeat 3 %}{{ index }}{% if index == 2 %}{% break %}{% endif %}"
+            + "{% endrepeat %}]{% endfor %}"
+        #expect(try environment.parse(source).render() == "[12][12][12]")
+        let skipped = "{% repeat 3 %}{% if index == 2 %}{% continue %}{% endif %}{{ index }}{% endrepeat %}"
+        #expect(try environment.parse(skipped).render() == "13")
+    }
+
     @Test func customBlocks() throws {
         let environment = try Environment(tags: [RepeatBlock.self])
         let template = try environment.parse("{% repeat 3 %}{{ index }}{% else %}none{% endrepeat %}")

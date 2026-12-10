@@ -26,6 +26,15 @@ enum CustomTagNames {
         return registered
     }
 
+    /// The clauses of each block in `tags`, by the block's name, once ``register(_:)`` has accepted them.
+    static func clauseNames(of tags: [any LiquidTag.Type]) -> [String: Set<String>] {
+        var clauses: [String: Set<String>] = [:]
+        for case let block as any LiquidBlock.Type in tags {
+            clauses[block.name] = block.clauseNames
+        }
+        return clauses
+    }
+
     private static func endName(of tag: any LiquidTag.Type) -> [String] {
         tag is any LiquidBlock.Type ? ["end" + tag.name] : []
     }

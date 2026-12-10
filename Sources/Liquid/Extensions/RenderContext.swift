@@ -17,13 +17,16 @@
 /// ```
 ///
 /// A context cannot be copied or kept: it exists only while the node renders. The first error one of its operations
-/// throws fails the render, even if the node catches it, because the render cannot safely go on after it.
+/// throws fails the render, even if the node catches it, because the render cannot safely go on after it. Let the
+/// errors propagate: after the first, every operation throws it again without counting anything, so a loop that
+/// catches them and goes on, such as `while true { try? context.render(body) }`, is bounded by nothing.
 public struct RenderContext: ~Copyable {
     /// A `{% break %}` or `{% continue %}` that a body reached, or `nil`.
     ///
     /// While it is set, ``render(_:with:)`` and ``capture(_:with:)`` render nothing. When the node returns, an
     /// interrupt still set travels on to the enclosing loop, as it would from a standard block. A node that loops
-    /// over its body handles it and sets it back to `nil`; a node may also set it, to stop the enclosing loop.
+    /// over its body renders it with ``renderIteration(_:with:)``, which handles it; a node may also set it, to stop
+    /// the enclosing loop.
     public var interrupt: LiquidInterrupt?
 
     private let renderer: Renderer
@@ -96,20 +99,21 @@ public struct RenderContext: ~Copyable {
 
     /// Renders `body` where the node is, with `variables` set in a scope of their own for the body only.
     ///
-    /// Each call scores a point and nests one level deeper, so a node that renders bodies in a loop, or nests in
-    /// itself, stays within the render's limits. Nothing is rendered while ``interrupt`` is set; a `{% break %}` or
-    /// `{% continue %}` the body reaches sets it.
+    /// Each call scores a point, even while ``interrupt`` is set, and nests one level deeper, so a node that renders
+    /// bodies in a loop, or nests in itself, stays within the render's limits. Nothing is rendered while
+    /// ``interrupt`` is set; a `{% break %}` or `{% continue %}` the body reaches sets it. A node that loops over a
+    /// body should call ``renderIteration(_:with:)`` instead, which handles both.
     ///
     /// - Parameters:
     ///   - body: A body from the tag's ``TagParser``.
     ///   - variables: Variables the body reads, such as a loop's element, which hide any of the same name.
     /// - Throws: ``LiquidError`` from the body, or when a limit is reached.
     public mutating func render(_ body: LiquidBody, with variables: [String: LiquidValue] = [:]) throws {
+        try chargeCall()
         guard interrupt == nil else {
             return
         }
         // Not through `perform`: this call stays on the stack while the body renders, so it keeps its frame small.
-        try throwIfFailed()
         do {
             interrupt = LiquidInterrupt(try renderer.renderCustomBody(body, with: variables, at: offset))
         } catch {
@@ -122,7 +126,8 @@ public struct RenderContext: ~Copyable {
     /// `{% capture %}` does.
     ///
     /// The text counts against ``LiquidLimits/maxAssignBytes``. Under ``OutputEscaping/html`` the values in it were
-    /// escaped as they were written, so it comes back as ``LiquidValue/safe(_:)``, which is not escaped again.
+    /// escaped as they were written, so it comes back as ``LiquidValue/safe(_:)``, which is not escaped again. Text
+    /// of your own that you add to it must be escaped, or it is written unescaped too.
     ///
     /// - Parameters:
     ///   - body: A body from the tag's ``TagParser``.
@@ -132,10 +137,10 @@ public struct RenderContext: ~Copyable {
     public mutating func capture(_ body: LiquidBody, with variables: [String: LiquidValue] = [:]) throws
         -> LiquidValue
     {
+        try chargeCall()
         guard interrupt == nil else {
             return .string("")
         }
-        try throwIfFailed()
         do {
             let (text, signal) = try renderer.captureCustomBody(body, with: variables, at: offset)
             interrupt = LiquidInterrupt(signal)
@@ -144,6 +149,38 @@ public struct RenderContext: ~Copyable {
             failure = error
             throw error
         }
+    }
+
+    /// Renders `body` as one iteration of a loop the node runs, as `for` renders its body, and says whether the loop
+    /// goes on.
+    ///
+    /// It counts the iteration against ``LiquidLimits/maxLoopIterations``, then renders the body. A `{% continue %}`
+    /// in the body ends this iteration only; a `{% break %}` ends the loop. Both are consumed here, so they do not
+    /// reach a loop around the node:
+    ///
+    /// ```swift
+    /// for index in 1...count {
+    ///     guard try context.renderIteration(body, with: ["index": .int(index)]) else { break }
+    /// }
+    /// ```
+    ///
+    /// - Parameters:
+    ///   - body: A body from the tag's ``TagParser``.
+    ///   - variables: Variables the body reads, such as the loop's element.
+    /// - Returns: `false` when the loop must stop: the body reached `{% break %}`, or ``interrupt`` was already set
+    ///   when it was called, by a body rendered outside the loop, which is then left for the enclosing loop.
+    /// - Throws: ``LiquidError`` from the body, or when a limit is reached.
+    public mutating func renderIteration(_ body: LiquidBody, with variables: [String: LiquidValue] = [:]) throws
+        -> Bool
+    {
+        try countIteration()
+        guard interrupt == nil else {
+            return false
+        }
+        try render(body, with: variables)
+        let interrupted = interrupt
+        interrupt = nil
+        return interrupted != .break
     }
 
     // MARK: Limits
@@ -155,6 +192,18 @@ public struct RenderContext: ~Copyable {
     public mutating func countIteration() throws {
         let renderer = self.renderer
         try perform { try renderer.countIteration() }
+    }
+
+    /// Throws the first error, and otherwise scores the point every body rendered or captured costs, which checks the
+    /// deadline, so a node that loops over bodies is stopped even when it renders none.
+    private mutating func chargeCall() throws {
+        try throwIfFailed()
+        do {
+            try renderer.countNode()
+        } catch {
+            failure = error
+            throw error
+        }
     }
 
     /// Runs `operation`, keeping the first error so that the render fails even if the node catches it.

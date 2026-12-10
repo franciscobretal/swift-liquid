@@ -2,8 +2,8 @@
 ///
 /// When a body that ``RenderContext/render(_:with:)`` renders reaches one, the context holds it in
 /// ``RenderContext/interrupt`` and renders no more bodies. A node that is not a loop leaves it there, and it reaches
-/// the enclosing `for` once the node returns. A node that is a loop handles it itself and sets the interrupt back to
-/// `nil`.
+/// the enclosing `for` once the node returns. A node that is a loop renders its iterations with
+/// ``RenderContext/renderIteration(_:with:)``, which handles it as `for` does.
 public enum LiquidInterrupt: Sendable, Hashable {
     /// `{% break %}`: the loop stops.
     case `break`

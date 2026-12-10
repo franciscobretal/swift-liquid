@@ -101,8 +101,22 @@ struct CustomBlockTests {
         #expect(try render("{% repeat 1 %}a{% endrepeat anything %}") == "a")
     }
 
-    @Test func blocksAreNotBlank() throws {
-        #expect(try render("{% if true %} {% repeat 1 %} {% endrepeat %} {% endif %}") == "   ")
+    @Test func aBlockWhoseBodiesAreBlankIsBlankAsInShopify() throws {
+        #expect(try render("[{% if true %} {% repeat 1 %} {% endrepeat %} {% endif %}]") == "[ ]")
+        #expect(try render("[{% for i in (1..2) %} {% repeat 1 %} {% else %} {% endrepeat %} {% endfor %}]") == "[  ]")
+        #expect(
+            try render("[{% unless false %} {% repeat 1 %}{% assign a = 1 %} {% endrepeat %} {% endunless %}]") == "[ ]"
+        )
+    }
+
+    @Test func aBlockWithTextInAnyBodyIsNotBlank() throws {
+        #expect(try render("[{% if true %} {% repeat 1 %} {% else %}x{% endrepeat %} {% endif %}]") == "[   ]")
+        #expect(try render("[{% if true %} {% repeat 1 %}x{% endrepeat %} {% endif %}]") == "[ x ]")
+    }
+
+    @Test func tagsWithoutABodyAreNeverBlank() throws {
+        let environment = try ExtensionTesting.environment()
+        #expect(try ExtensionTesting.render("[{% if true %} {% loud '' %} {% endif %}]", in: environment) == "[  ]")
     }
 
     @Test func blocksNestWithinTheParseDepth() throws {

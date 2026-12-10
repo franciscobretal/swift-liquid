@@ -43,6 +43,26 @@ private struct StubbornBlock: LiquidBlock {
     }
 }
 
+/// `{% preface %}…{% endpreface %}`: renders its body once, then loops over it three times with `renderIteration`.
+private struct PrefaceBlock: LiquidBlock {
+    static let name = "preface"
+
+    struct Node: LiquidNode {
+        let body: LiquidBody
+
+        func render(into context: inout RenderContext) throws {
+            try context.render(body)
+            for _ in 1...3 {
+                guard try context.renderIteration(body) else { break }
+            }
+        }
+    }
+
+    static func parse(_ parser: inout TagParser) throws -> any LiquidNode {
+        Node(body: parser.body)
+    }
+}
+
 @Suite("Render context")
 struct RenderContextTests {
     @Test func writtenValuesAreEscapedUnlessSafe() throws {
@@ -141,6 +161,37 @@ struct RenderContextTests {
             {% otherwise %}never{% endonly_if %}{% endfor %}
             """
         #expect(try environment.parse(rendered).render() == "1")
+    }
+
+    @Test func breakInAnIterationEndsTheNodesLoopOnly() throws {
+        let source =
+            "{% for i in (1..3) %}[{% repeat 3 %}{{ index }}{% if index == 2 %}{% break %}{% endif %}"
+            + "{% endrepeat %}]{% endfor %}"
+        #expect(try ExtensionTesting.render(source) == "[12][12][12]")
+    }
+
+    @Test func continueInAnIterationEndsThatIterationOnly() throws {
+        let source = "{% repeat 3 %}{% if index == 2 %}{% continue %}{% endif %}{{ index }}{% endrepeat %}"
+        #expect(try ExtensionTesting.render(source) == "13")
+        let nested = "{% for i in (1..2) %}{% repeat 2 %}{% continue %}x{% endrepeat %}{{ i }}{% endfor %}"
+        #expect(try ExtensionTesting.render(nested) == "12")
+    }
+
+    @Test func anInterruptFromOutsideTheLoopIsLeftForTheEnclosingLoop() throws {
+        let environment = try Environment(outputEscaping: .none, tags: [PrefaceBlock.self])
+        let source = "{% for i in (1..3) %}{{ i }}{% preface %}{% break %}{% endpreface %}{% endfor %}"
+        #expect(try environment.parse(source).render() == "1")
+        let skipped = "{% for i in (1..3) %}{% preface %}{{ i }}{% continue %}{% endpreface %}!{% endfor %}"
+        #expect(try environment.parse(skipped).render() == "123")
+        #expect(try environment.parse("{% preface %}x{% endpreface %}").render() == "xxxx")
+    }
+
+    @Test func eachIterationCountsAgainstTheLoopLimit() throws {
+        let environment = try Environment(limits: LiquidLimits(maxLoopIterations: 3), tags: [PrefaceBlock.self])
+        #expect(try environment.parse("{% preface %}x{% endpreface %}").render() == "xxxx")
+        let limited = try Environment(limits: LiquidLimits(maxLoopIterations: 2), tags: [PrefaceBlock.self])
+        let error = thrownLiquidError { try limited.parse("{% preface %}x{% endpreface %}").render() }
+        #expect(error?.kind == .limitExceeded(.loopIterations))
     }
 
     @Test func oneTemplateRendersFromManyTasks() async throws {

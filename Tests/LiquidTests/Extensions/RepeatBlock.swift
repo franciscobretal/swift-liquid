@@ -19,13 +19,7 @@ struct RepeatBlock: LiquidBlock {
                 return
             }
             for index in 1...count {
-                try context.countIteration()
-                try context.render(body, with: ["index": .int(index)])
-                guard context.interrupt != .break else {
-                    context.interrupt = nil
-                    return
-                }
-                context.interrupt = nil
+                guard try context.renderIteration(body, with: ["index": .int(index)]) else { break }
             }
         }
     }

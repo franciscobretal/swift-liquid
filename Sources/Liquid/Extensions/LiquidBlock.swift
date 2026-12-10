@@ -4,7 +4,9 @@
 /// The parser reads the body as it reads the rest of the template, on its own stack and within
 /// ``LiquidLimits/maxParseDepth``, and calls ``LiquidTag/parse(_:)`` once the end tag is reached, with the opening
 /// tag's markup, ``TagParser/body`` and ``TagParser/clauses``. The node renders its bodies with
-/// ``RenderContext/render(_:with:)`` as many times as it needs, each one counted against the render's limits.
+/// ``RenderContext/render(_:with:)`` as many times as it needs, each one counted against the render's limits, and
+/// a body it renders as a loop's iterations with ``RenderContext/renderIteration(_:with:)``, which gives `break` and
+/// `continue` the meaning they have in `for`.
 ///
 /// ```swift
 /// struct RepeatBlock: LiquidBlock {
@@ -23,9 +25,8 @@
 ///                 }
 ///                 return
 ///             }
-///             for index in 0..<count {
-///                 try context.countIteration()
-///                 try context.render(body, with: ["index": .int(index + 1)])
+///             for index in 1...count {
+///                 guard try context.renderIteration(body, with: ["index": .int(index)]) else { break }
 ///             }
 ///         }
 ///     }

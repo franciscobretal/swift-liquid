@@ -35,12 +35,23 @@ public struct TagParser {
     public var clauses: [BlockClause]
 
     let context: ParseContext
+    /// What this parser and those of the same tag's clauses handed out, kept in the tag's node for analysis.
+    let parts: CustomParts
     private let markupRange: Range<Int>
     private let tagOffset: Int
     private var cursor: ExpressionParser
+    /// Where the strict grammar last failed, outside strict mode. Expressions before it are read the lax way at
+    /// once, so that a long markup the strict grammar reads to its end before failing is not read again for each
+    /// expression in it.
+    private var strictFailure = 0
+    private let stallWatch = StallWatch()
 
-    init(context: ParseContext, head: TagHead, body: LiquidBody = LiquidBody(), clauses: [BlockClause] = []) {
+    init(
+        context: ParseContext, head: TagHead, parts: CustomParts, body: LiquidBody = LiquidBody(),
+        clauses: [BlockClause] = []
+    ) {
         self.context = context
+        self.parts = parts
         name = context.text(head.name)
         markupRange = head.markup
         tagOffset = head.offset
@@ -65,8 +76,12 @@ public struct TagParser {
     }
 
     /// Whether the cursor has read the whole markup, apart from whitespace.
+    ///
+    /// A loop such as `while !parser.isAtEnd { … }` must read something on every turn or throw. One that does not,
+    /// because each read it tries finds something else and reads nothing, is ended: after 1,000 answers in a row at
+    /// the same place, this answers `true`, and ``expectEnd()`` then reports the markup left.
     public var isAtEnd: Bool {
-        cursor.current.kind == .end
+        cursor.current.kind == .end || stallWatch.hasStalled(at: cursor.current.start)
     }
 
     // MARK: Reading
@@ -79,7 +94,7 @@ public struct TagParser {
     public mutating func parseExpression() throws -> LiquidExpression {
         let context = self.context
         let expression = try Self.locating(context) { try readExpression() }
-        return LiquidExpression(storage: .value(FilteredExpression(expression: expression)))
+        return parts.record(LiquidExpression(storage: .value(FilteredExpression(expression: expression))))
     }
 
     /// Reads the rest of the markup as an output reads its markup: a value followed by filters, such as
@@ -95,7 +110,7 @@ public struct TagParser {
             try Parser(context: context).parseFilteredMarkup(range, tagOffset: tagOffset)
         }
         moveToEnd()
-        return LiquidExpression(storage: .value(value))
+        return parts.record(LiquidExpression(storage: .value(value)))
     }
 
     /// Reads the rest of the markup as `if` reads its condition: comparisons joined by `and` and `or`, such as
@@ -106,22 +121,9 @@ public struct TagParser {
     public mutating func parseConditionToEnd() throws -> LiquidExpression {
         let context = self.context
         let range = remainder
-        let tagName = name
-        let condition = try Self.locating(context) {
-            var strict = ExpressionParser(context: context, markup: range)
-            return try context.withLaxFallback(
-                strict: {
-                    let condition = try strict.parseCondition()
-                    try strict.expectEnd()
-                    return condition
-                },
-                lax: {
-                    try LaxParser(context: context, markup: range, tagOffset: tagOffset).condition(tagName: tagName)
-                }
-            )
-        }
+        let condition = try Self.locating(context) { try readCondition(in: range) }
         moveToEnd()
-        return LiquidExpression(storage: .condition(condition))
+        return parts.record(LiquidExpression(storage: .condition(condition)))
     }
 
     /// Reads a keyword argument, `name: expression`, if the markup has one here.
@@ -170,12 +172,23 @@ public struct TagParser {
     ///
     /// - Throws: ``LiquidError`` in ``SyntaxMode/strict`` when markup is left.
     public mutating func expectEnd() throws {
-        guard !isAtEnd else {
+        guard cursor.current.kind != .end else {
             return
         }
         let failure = cursor.unexpected(expecting: "the end of the markup")
         try Self.locating(context) { try context.tolerate(failure) }
         moveToEnd()
+    }
+
+    /// Records `message` as a warning located where the cursor is, in ``SyntaxMode/warn``, as the standard tags record
+    /// what they recover from; it does nothing in the other modes.
+    ///
+    /// Use it for markup your tag accepts but that is probably a mistake. Like every warning it counts towards the
+    /// first 100 that ``Template/warnings`` keeps.
+    ///
+    /// - Parameter message: What is wrong with the markup.
+    public mutating func warn(_ message: String) {
+        context.recordWarning(ParseFailure.syntax(message, at: cursor.current.start))
     }
 
     /// A ``LiquidError/Kind/syntax`` error with `message`, located where the cursor is, to throw from
@@ -200,27 +213,62 @@ public struct TagParser {
 
     /// The next expression, read with the strict grammar or, when that fails outside strict mode, as Shopify's lax
     /// parser reads the next quoted fragment. Every successful read moves the cursor forward.
+    ///
+    /// Outside strict mode, the strict grammar is not tried again before the offset where it last failed: it would
+    /// fail there again, after reading the same markup, which would make a long markup take quadratic time.
     private mutating func readExpression() throws -> Expression {
-        var strict = cursor
-        let context = self.context
         let start = cursor.current.start
-        let end = markupRange.upperBound
-        var resume = cursor
+        guard context.environment.syntax == .strict || start >= strictFailure else {
+            return try readLaxExpression(from: start)
+        }
+        var strict = cursor
+        var failure: Int?
+        var resumeLax = false
         let expression = try context.withLaxFallback(
             strict: {
-                let expression = try strict.parseExpression()
-                resume = strict
-                return expression
+                do {
+                    return try strict.parseExpression()
+                } catch let parseFailure as ParseFailure {
+                    // The failure may be reported before the markup the grammar read to find it.
+                    failure = max(parseFailure.offset, strict.current.start)
+                    throw parseFailure
+                }
             },
             lax: {
-                let fragment = try Self.laxFragment(context, from: start, to: end)
-                resume = ExpressionParser(context: context, markup: fragment.upperBound..<end)
-                return try LaxParser(context: context, markup: fragment, tagOffset: start).expression(
-                    fragment, depth: 0)
+                resumeLax = true
+                return .literal(.null)
             }
         )
-        cursor = resume
+        strictFailure = max(strictFailure, failure ?? 0)
+        guard !resumeLax else {
+            return try readLaxExpression(from: start)
+        }
+        cursor = strict
         return expression
+    }
+
+    /// The quoted fragment at `start`, read as Shopify's lax parser reads an expression.
+    private mutating func readLaxExpression(from start: Int) throws -> Expression {
+        let end = markupRange.upperBound
+        let fragment = try Self.laxFragment(context, from: start, to: end)
+        cursor = ExpressionParser(context: context, markup: fragment.upperBound..<end)
+        return try LaxParser(context: context, markup: fragment, tagOffset: start).expression(fragment, depth: 0)
+    }
+
+    /// The condition in `range`, read as `if` reads one.
+    private func readCondition(in range: Range<Int>) throws -> Condition {
+        let context = self.context
+        let tagName = name
+        var strict = ExpressionParser(context: context, markup: range)
+        let lax = LaxParser(context: context, markup: range, tagOffset: tagOffset)
+        return try context.withLaxFallback(
+            strict: {
+                let condition = try strict.parseCondition()
+                try strict.expectEnd()
+                return condition
+            },
+            lax: { try lax.condition(tagName: tagName) }
+        )
     }
 
     private static func laxFragment(_ context: ParseContext, from start: Int, to end: Int) throws -> Range<Int> {

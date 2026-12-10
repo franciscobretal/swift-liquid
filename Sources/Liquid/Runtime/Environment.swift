@@ -33,6 +33,8 @@ public struct Environment: Sendable {
     public let filters: [String: Filter]
     /// The host's custom tags and blocks, by name.
     public private(set) var tags: [String: any LiquidTag.Type]
+    /// The clauses of each custom block, by the block's name, read once when the environment is created.
+    private(set) var clauseNames: [String: Set<String>] = [:]
     /// Where `render` and `include` find partials, if anywhere. Without a source, rendering a partial is an error.
     public let partials: (any PartialSource)?
     /// Whether templates may use `include`. Shopify deprecates `include` in favour of `render`, whose partials cannot
@@ -103,6 +105,7 @@ public struct Environment: Sendable {
             limits: limits, syntax: syntax, undefined: undefined, outputEscaping: outputEscaping, filters: filters,
             partials: partials, allowsInclude: allowsInclude)
         self.tags = try CustomTagNames.register(tags)
+        self.clauseNames = CustomTagNames.clauseNames(of: tags)
     }
 
     /// Parses `source` into a ``Template``.

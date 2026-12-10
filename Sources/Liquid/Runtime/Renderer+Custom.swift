@@ -38,14 +38,13 @@ extension Renderer {
         state.frames[0].variables[name] = value
     }
 
-    /// A custom block's body, in a scope holding `variables` when there are any. It scores a point, so that a node
-    /// rendering an empty body again and again is bounded, and nests ``customBodyNesting`` levels: the body's, and
-    /// one for the host's frames, whose size the engine cannot know, that stay on the stack while it renders.
+    /// A custom block's body, in a scope holding `variables` when there are any. It nests ``customBodyNesting``
+    /// levels: the body's, and one for the host's frames, whose size the engine cannot know, that stay on the stack
+    /// while it renders. ``RenderContext`` scores the point each call costs before it calls this.
     @inline(never)
     func renderCustomBody(_ body: LiquidBody, with variables: [String: LiquidValue], at offset: Int) throws
         -> RenderSignal
     {
-        try countNode()
         try openNesting(Self.customBodyNesting - 1)
         if !variables.isEmpty {
             state.frames.append(Frame(variables: variables))

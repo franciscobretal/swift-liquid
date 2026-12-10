@@ -2,6 +2,38 @@ import Liquid
 import LiquidTestSupport
 import Testing
 
+/// `{% spin count %}…{% endspin %}` or `{% spin count capture %}`: renders or captures its body `count` times,
+/// ignoring `break` and `continue`, as a careless host loop would.
+private struct SpinBlock: LiquidBlock {
+    static let name = "spin"
+
+    struct Node: LiquidNode {
+        let count: LiquidExpression
+        let captures: Bool
+        let body: LiquidBody
+
+        func render(into context: inout RenderContext) throws {
+            guard case .int(let count) = try context.evaluate(count) else {
+                return
+            }
+            for _ in 0..<count {
+                if captures {
+                    _ = try context.capture(body)
+                } else {
+                    try context.render(body)
+                }
+            }
+        }
+    }
+
+    static func parse(_ parser: inout TagParser) throws -> any LiquidNode {
+        let count = try parser.parseExpression()
+        let captures = parser.consume("capture")
+        try parser.expectEnd()
+        return Node(count: count, captures: captures, body: parser.body)
+    }
+}
+
 /// Every limit a custom tag or block can reach, breached through the render context.
 @Suite("Extension limits")
 struct ExtensionLimitTests {
@@ -28,6 +60,25 @@ struct ExtensionLimitTests {
         #expect(emptyBodies?.kind == .limitExceeded(.renderScore))
         let environment = try ExtensionTesting.environment(limits: limits)
         #expect(try ExtensionTesting.render("{% hostile write 900 %}", in: environment) == "")
+    }
+
+    @Test(arguments: ["", " capture"])
+    func bodiesSkippedAfterAnInterruptStillCountTowardsTheScore(mode: String) throws {
+        let environment = try Environment(limits: LiquidLimits(maxRenderScore: 1_000), tags: [SpinBlock.self])
+        let source = "{% for i in (1..1) %}{% spin 1000000000\(mode) %}{% break %}{% endspin %}{% endfor %}"
+        let error = thrownLiquidError { try environment.parse(source).render() }
+        #expect(error?.kind == .limitExceeded(.renderScore))
+        let within = "{% for i in (1..1) %}{% spin 900\(mode) %}{% break %}{% endspin %}{% endfor %}"
+        #expect(try environment.parse(within).render() == "")
+    }
+
+    @Test(arguments: ["", " capture"])
+    func bodiesSkippedAfterAnInterruptStillCheckTheDeadline(mode: String) throws {
+        let environment = try Environment(tags: [SpinBlock.self])
+        let source = "{% for i in (1..1) %}{% spin 1000000000\(mode) %}{% continue %}{% endspin %}{% endfor %}"
+        let past = RenderOptions(deadline: .now - .seconds(1))
+        let error = thrownLiquidError { try environment.parse(source).render(options: past) }
+        #expect(error?.kind == .limitExceeded(.deadline))
     }
 
     @Test func loopIterations() throws {

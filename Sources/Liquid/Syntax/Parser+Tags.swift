@@ -36,8 +36,8 @@ extension Parser {
         guard let tag = customTag(head) else {
             return nil
         }
-        var tagParser = TagParser(context: context, head: head)
-        return try parseCustom(tag, &tagParser, at: head.offset)
+        var tagParser = TagParser(context: context, head: head, parts: CustomParts())
+        return try parseCustom(tag, &tagParser, at: head.offset, isBlank: false)
     }
 
     /// The builder of a custom block, or `nil` when `head` does not open one.
@@ -45,7 +45,9 @@ extension Parser {
         guard let tag = customTag(head), let block = tag as? any LiquidBlock.Type else {
             return nil
         }
-        return CustomBlockBuilder(opening: head, tag: block, endName: "end" + block.name)
+        return CustomBlockBuilder(
+            opening: head, tag: block, endName: "end" + block.name,
+            clauseNames: context.environment.clauseNames[block.name] ?? [])
     }
 
     private func customTag(_ head: TagHead) -> (any LiquidTag.Type)? {
@@ -58,7 +60,12 @@ extension Parser {
 
     /// Calls the host's parser. A ``LiquidError`` it throws without a location is located at the tag, and any other
     /// error becomes a syntax error there.
-    func parseCustom(_ tag: any LiquidTag.Type, _ tagParser: inout TagParser, at offset: Int) throws -> ParsedNode {
+    ///
+    /// A tag without a body is never blank, as in Ruby; a block is blank when all its bodies are, so that a blank
+    /// block inside `if` or `for` lets them drop the whitespace around it, as Ruby's `Block#blank?` does.
+    func parseCustom(
+        _ tag: any LiquidTag.Type, _ tagParser: inout TagParser, at offset: Int, isBlank: Bool
+    ) throws -> ParsedNode {
         let node: any LiquidNode
         do {
             node = try tag.parse(&tagParser)
@@ -70,7 +77,10 @@ extension Parser {
         } catch {
             throw ParseFailure.syntax(String(describing: error), at: offset)
         }
-        return ParsedNode(node: .custom(CustomNode(node: node, sourceOffset: offset)), isBlank: false)
+        let bodies = tag is any LiquidBlock.Type ? [tagParser.body] + tagParser.clauses.map(\.body) : []
+        let custom = CustomNode(
+            node: node, sourceOffset: offset, expressions: tagParser.parts.expressions, bodies: bodies)
+        return ParsedNode(node: .custom(custom), isBlank: isBlank)
     }
 
     private func counter(_ head: TagHead) -> CounterNode {

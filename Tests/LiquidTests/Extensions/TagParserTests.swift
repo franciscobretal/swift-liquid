@@ -75,12 +75,56 @@ private struct EchoMarkupTag: LiquidTag {
     }
 }
 
+/// `{% caution word %}`: accepts any word, and warns about `maybe`.
+private struct CautionTag: LiquidTag {
+    static let name = "caution"
+
+    struct Node: LiquidNode {
+        func render(into context: inout RenderContext) throws {}
+    }
+
+    static func parse(_ parser: inout TagParser) throws -> any LiquidNode {
+        if parser.consume("maybe") {
+            parser.warn("'maybe' is probably a mistake")
+        }
+        try parser.expectEnd()
+        return Node()
+    }
+}
+
+/// `{% stuck … %}`: a careless loop that reads only commas, and so reads nothing of other markup.
+private struct StuckTag: LiquidTag {
+    static let name = "stuck"
+
+    struct Node: LiquidNode {
+        let commas: Int
+
+        func render(into context: inout RenderContext) throws {
+            try context.write(.int(commas))
+        }
+    }
+
+    static func parse(_ parser: inout TagParser) throws -> any LiquidNode {
+        var commas = 0
+        while !parser.isAtEnd {
+            if parser.consume(",") {
+                commas += 1
+            }
+        }
+        try parser.expectEnd()
+        return Node(commas: commas)
+    }
+}
+
 @Suite("Tag parser")
 struct TagParserTests {
     private func environment(_ mode: SyntaxMode = .strict, limits: LiquidLimits = .default) throws -> Environment {
         try Environment(
             limits: limits, syntax: mode, outputEscaping: .none,
-            tags: [ProbeTag.self, ComplainingTag.self, EchoMarkupTag.self, LoudTag.self, SetTag.self])
+            tags: [
+                ProbeTag.self, ComplainingTag.self, EchoMarkupTag.self, LoudTag.self, SetTag.self, CautionTag.self,
+                StuckTag.self,
+            ])
     }
 
     private func render(_ source: String, _ globals: [String: LiquidValue] = [:], mode: SyntaxMode = .strict) throws
@@ -193,6 +237,30 @@ struct TagParserTests {
         #expect(foreign?.location?.offset == 0)
         let elsewhere = thrownLiquidError { try environment.parse("{% complain elsewhere %}") }
         #expect(elsewhere?.location?.templateName == "other")
+    }
+
+    @Test func hostsRecordWarningsInWarnModeOnly() throws {
+        let warned = try environment(.warn).parse("{% caution %}\n  {% caution maybe %}")
+        #expect(warned.warnings.map(\.message) == ["'maybe' is probably a mistake"])
+        #expect(warned.warnings.first?.location?.line == 2)
+        #expect(warned.warnings.first?.location?.column == 20)
+        #expect(try environment(.lax).parse("{% caution maybe %}").warnings.isEmpty)
+        #expect(try environment().parse("{% caution maybe %}").warnings.isEmpty)
+    }
+
+    @Test func hostWarningsCountTowardsTheCap() throws {
+        let source = String(repeating: "{% caution maybe %}", count: 150)
+        let warned = try environment(.warn).parse(source)
+        #expect(warned.warnings.count == 100)
+        #expect(warned.omittedWarningCount == 50)
+    }
+
+    @Test func aLoopThatReadsNothingIsEnded() throws {
+        #expect(try render("{% stuck ,, , %}") == "3")
+        let strict = thrownLiquidError { try environment().parse("{% stuck , x , %}") }
+        #expect(strict?.kind == .syntax)
+        #expect(strict?.location?.column == 12)
+        #expect(try render("{% stuck , x , %}", mode: .lax) == "1")
     }
 
     @Test func customTagsWorkInsideTheLiquidTag() throws {
