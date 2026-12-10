@@ -63,13 +63,13 @@ enum DecimalRemainder {
             case .integer(let integer):
                 self.init(significand: integer.magnitude, exponent: 0, isNegative: integer < 0)
             case .float(let float):
-                guard float.isFinite, case (let digits, let exponent) = RubyFloat.shortestDigits(float.magnitude),
-                    let significand = UInt(digits)
-                else {
+                guard float.isFinite else {
                     return nil
                 }
+                let shortest = ShortestDigits(float.magnitude)
                 self.init(
-                    significand: significand, exponent: exponent - digits.utf8.count, isNegative: float.sign == .minus)
+                    significand: UInt(shortest.value), exponent: shortest.exponent - shortest.count,
+                    isNegative: float.sign == .minus)
             }
         }
 

@@ -25,13 +25,12 @@ struct DecimalNumber: Equatable {
     /// The decimal Ruby reads a float as (`BigDecimal(float.to_s)`): its shortest round-tripping digits. `nil` for
     /// NaN, infinities and numbers whose digits do not fit.
     init?(_ number: Double) {
-        guard number.isFinite, case (let digits, let exponent) = RubyFloat.shortestDigits(number.magnitude),
-            let magnitude = Int(digits)
-        else {
+        guard number.isFinite else {
             return nil
         }
-        let scale = digits.count - exponent
-        let signed = number.sign == .minus ? -magnitude : magnitude
+        let shortest = ShortestDigits(number.magnitude)
+        let scale = shortest.count - shortest.exponent
+        let signed = number.sign == .minus ? -shortest.value : shortest.value
         guard scale < 0 else {
             guard scale <= Self.maxScale else {
                 return nil
@@ -49,9 +48,19 @@ struct DecimalNumber: Equatable {
         self.init(significand: value, scale: 0)
     }
 
-    /// The nearest `Double`.
+    /// The nearest `Double`. A significand of at most 53 bits and a power of ten up to `10^22` are both doubles
+    /// exactly, so dividing one by the other rounds once, to the nearest double, as reading the digits does; any
+    /// other decimal is read from its digits.
     var double: Double {
-        Double("\(significand)e-\(scale)") ?? Double(significand)
+        guard significand.magnitude <= 1 << 53, Self.exactPowersOfTen.indices.contains(scale) else {
+            return Double("\(significand)e-\(scale)") ?? Double(significand)
+        }
+        return Double(significand) / Self.exactPowersOfTen[scale]
+    }
+
+    /// `10^0` through `10^22`, the powers of ten a `Double` holds exactly.
+    private static let exactPowersOfTen: [Double] = (0...22).reduce(into: []) { powers, _ in
+        powers.append((powers.last ?? 1) * (powers.isEmpty ? 1 : 10))
     }
 
     /// `10^0` through `10^18`, every power of ten an `Int` holds.

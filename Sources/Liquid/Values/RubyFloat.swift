@@ -17,7 +17,8 @@ enum RubyFloat {
         guard number.isFinite else {
             return number.isNaN ? "NaN" : (number < 0 ? "-Infinity" : "Infinity")
         }
-        let (digits, exponent) = shortestDigits(number.magnitude)
+        let shortest = ShortestDigits(number.magnitude)
+        let (digits, exponent) = (shortest.text, shortest.exponent)
         let sign = number.sign == .minus ? "-" : ""
         if exponent > 0 && exponent <= largestPlainExponent {
             return sign + plainAboveOne(digits, exponent)
@@ -28,33 +29,13 @@ enum RubyFloat {
         return sign + scientific(digits, exponent)
     }
 
-    /// The shortest digits that round-trip `magnitude`, and the position of the decimal point: the value is
-    /// `0.digits × 10^exponent`.
-    static func shortestDigits(_ magnitude: Double) -> (digits: String, exponent: Int) {
-        let description = magnitude.description
-        let parts = description.split(separator: "e", maxSplits: 1)
-        let mantissa = parts.first.map(String.init) ?? description
-        let written = parts.count > 1 ? Int(parts[1]) ?? 0 : 0
-        let pieces = mantissa.split(separator: ".", omittingEmptySubsequences: false)
-        let whole = pieces.first.map(String.init) ?? ""
-        let fraction = pieces.count > 1 ? String(pieces[1]) : ""
-        var digits = Substring(whole + fraction)
-        var exponent = whole.count + written
-        while digits.first == "0" && digits.count > 1 {
-            digits.removeFirst()
-            exponent -= 1
-        }
-        while digits.last == "0" && digits.count > 1 {
-            digits.removeLast()
-        }
-        return digits == "0" ? ("0", 1) : (String(digits), exponent)
-    }
-
+    /// `digits`, which are ASCII, with the decimal point after the first `exponent` of them.
     private static func plainAboveOne(_ digits: String, _ exponent: Int) -> String {
-        guard digits.count > exponent else {
-            return digits + String(repeating: "0", count: exponent - digits.count) + ".0"
+        let count = digits.utf8.count
+        guard count > exponent else {
+            return digits + String(repeating: "0", count: exponent - count) + ".0"
         }
-        let point = digits.index(digits.startIndex, offsetBy: exponent)
+        let point = digits.utf8.index(digits.utf8.startIndex, offsetBy: exponent)
         return digits[..<point] + "." + digits[point...]
     }
 
