@@ -108,8 +108,9 @@ final class ParseContext {
     /// warnings when it succeeds, or its error as a warning, and then the lax reading's, when it fails.
     ///
     /// The strict attempt only looks for warnings, so it decides nothing else: when it nests past the depth limit,
-    /// its reading is dropped without a warning and the lax reading, which checks the same limit on what it reads,
-    /// decides, so warn mode accepts and rejects what the other modes do.
+    /// its failure is recorded as a warning, as Shopify's warn mode records any error of its strict parser, and the
+    /// lax reading, which checks the same limit on what it reads, decides, so warn mode accepts and rejects what the
+    /// other modes do.
     func withShopifyLaxReading<Result>(strict: () throws -> Result, lax: () throws -> Result) throws -> Result {
         guard environment.syntax == .warn else {
             return try lax()
@@ -123,6 +124,7 @@ final class ParseContext {
             return try lax()
         } catch let failure as ParseFailure where failure.kind == .limitExceeded(.parseDepth) {
             dropWarnings(since: saved)
+            warn { failure }
             return try lax()
         }
         let strictWarnings = (stored: storedWarnings.count, omitted: omittedWarningCount)

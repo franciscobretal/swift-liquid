@@ -119,7 +119,7 @@ struct ParseLimitTests {
         let template = try TestEnvironments.environment(.warn).parse(source)
         let lax = try TestEnvironments.environment(.lax).parse(source)
         #expect(ASTDump.template(template) == ASTDump.template(lax))
-        #expect(template.warnings.isEmpty)
+        #expect(template.warnings.map(\.kind) == [.limitExceeded(.parseDepth)])
     }
 
     private func nestedRange(depth: Int) -> String {
