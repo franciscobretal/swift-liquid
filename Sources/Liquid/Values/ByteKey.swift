@@ -9,10 +9,9 @@ struct ByteKey: Hashable, Sendable {
         lhs.text.utf8.count == rhs.text.utf8.count && lhs.text.utf8.elementsEqual(rhs.text.utf8)
     }
 
+    /// Hashes as `String` does, in one pass over its storage: strings with the same bytes are equal strings, so
+    /// they hash alike, and canonically equivalent keys only collide.
     func hash(into hasher: inout Hasher) {
-        hasher.combine(text.utf8.count)
-        for byte in text.utf8 {
-            hasher.combine(byte)
-        }
+        hasher.combine(text)
     }
 }

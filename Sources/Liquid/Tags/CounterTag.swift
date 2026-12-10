@@ -4,7 +4,7 @@ extension Renderer {
     /// counters live beside the globals. Assigned variables of the same name are separate.
     func renderCounter(_ node: CounterNode, increments: Bool) throws {
         try enter(node.sourceOffset)
-        try chargeName(node.name, times: 3)
+        try chargeName(node.name, times: Self.counterNameUses)
         let current = state.counters[node.name] ?? initialCounter(node.name)
         let (next, overflow) =
             increments ? current.addingReportingOverflow(1) : current.subtractingReportingOverflow(1)
@@ -14,6 +14,10 @@ extension Renderer {
         state.counters[node.name] = next
         try write(String(increments ? current : next))
     }
+
+    /// How many times a counter's name is hashed: to read the counter, to read the global it may start from, and to
+    /// store the counter.
+    static let counterNameUses = 3
 
     private func initialCounter(_ name: String) -> Int {
         guard case .int(let value)? = globals[name] else {

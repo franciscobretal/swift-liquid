@@ -22,7 +22,7 @@ public enum Rendering {
     /// An environment for rendering tests.
     public static func environment(
         _ mode: SyntaxMode = .lax, escaping: OutputEscaping = .none, undefined: UndefinedMode = .lenient,
-        limits: LiquidLimits = .default, filters: [Filter] = [], partials: [String: String] = [:],
+        limits: LiquidLimits = .untimed, filters: [Filter] = [], partials: [String: String] = [:],
         allowsInclude: Bool = true
     ) -> Environment {
         Environment(

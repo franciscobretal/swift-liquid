@@ -138,6 +138,7 @@ extension Renderer {
         } catch let failure as ValueTraversalFailure {
             throw self.failure(.render, failure.message)
         }
+        try charge(LiquidValue.inspectionCost(text.text.utf8.count))
         return text.text
     }
 }

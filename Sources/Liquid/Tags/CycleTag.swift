@@ -70,12 +70,11 @@ extension Renderer {
         state.registers.cycles[key] = position + 1 < node.values.count ? position + 1 : 0
     }
 
-    /// Finding and storing a position hashes its key, which for a group or literal values is text as long as they
-    /// are: 50,000 literal values made each run of the tag take almost a millisecond.
+    /// Finding and storing a position hashes its key, which is text as long as the group, the literal values or the
+    /// name of the template the tag is in: 50,000 literal values made each run of the tag take almost a millisecond.
     private func chargeHashing(of key: CycleKey) throws {
         switch key {
-        case .group(_, let text), .literals(let text): try charge(LiquidValue.textCost(text.utf8.count))
-        case .tag: return
+        case .group(_, let text), .literals(let text), .tag(let text, _): try chargeName(text)
         }
     }
 

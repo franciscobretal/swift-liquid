@@ -161,12 +161,12 @@ struct HostileRenderingTests {
 
     @Test func largePartialsAreChargedOncePerRender() {
         let partial = String(repeating: "x", count: 100 * 1_024)
-        // Parsing costs a point per 4 bytes (25,601) and each write of the partial one per 32 bytes (3,200): three
-        // renders cost about 35,250, and parsing the partial for each would cost about 86,450.
-        let environment = Rendering.environment(limits: LiquidLimits(maxRenderScore: 50_000), partials: ["p": partial])
+        // Parsing costs a point per byte (102,401) and each write of the partial one per 32 bytes (3,200): three
+        // renders cost about 112,050, and parsing the partial for each would cost about 316,850.
+        let environment = Rendering.environment(limits: LiquidLimits(maxRenderScore: 150_000), partials: ["p": partial])
         let looped = "{% for i in (1..3) %}{% render 'p' %}{% endfor %}"
         #expect(throws: Never.self) { try Rendering.render(looped, in: environment) }
-        let tight = Rendering.environment(limits: LiquidLimits(maxRenderScore: 20_000), partials: ["p": partial])
+        let tight = Rendering.environment(limits: LiquidLimits(maxRenderScore: 100_000), partials: ["p": partial])
         #expect(Rendering.error("{% render 'p' %}", in: tight)?.kind == .limitExceeded(.renderScore))
     }
 

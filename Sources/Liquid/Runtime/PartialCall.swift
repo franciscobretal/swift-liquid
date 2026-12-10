@@ -14,4 +14,7 @@ struct PartialCall {
     let arguments: [(String, LiquidValue)]
     /// The elements `render … for` renders the partial once for, or `nil` to render it once.
     let elements: LoopSegment?
+    /// The points binding its scope scores each time the partial renders: a point for each argument, and the text
+    /// of each name bound, the alias included, which is hashed to bind it.
+    let scopeCost: Int
 }

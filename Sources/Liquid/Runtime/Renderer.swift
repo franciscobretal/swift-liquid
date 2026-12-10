@@ -107,7 +107,7 @@ final class Renderer {
     /// Renders one node. It binds no payload itself: in a debug build every binding of a switch takes its own stack
     /// slot, and this frame stays on the stack while a block's body renders, so it dispatches to a helper per kind
     /// of node and binds the payload there, where only that kind's frames are on the stack. Each helper's `default`
-    /// is never reached.
+    /// is never reached, and throws ``misdispatched(_:)`` rather than skip the node.
     private func render(_ node: Node) throws -> RenderSignal {
         switch node {
         case .if, .unless: return try renderConditionalNode(node)
@@ -127,14 +127,14 @@ final class Renderer {
         switch node {
         case .if(let conditional): return try renderConditional(conditional, negatingFirst: false)
         case .unless(let conditional): return try renderConditional(conditional, negatingFirst: true)
-        default: return .normal
+        default: throw misdispatched(node)
         }
     }
 
     @inline(never)
     private func renderForNode(_ node: Node) throws -> RenderSignal {
         guard case .for(let loop) = node else {
-            return .normal
+            throw misdispatched(node)
         }
         return try renderFor(loop)
     }
@@ -142,23 +142,24 @@ final class Renderer {
     @inline(never)
     private func renderCaseNode(_ node: Node) throws -> RenderSignal {
         guard case .case(let caseNode) = node else {
-            return .normal
+            throw misdispatched(node)
         }
         return try renderCase(caseNode)
     }
 
     @inline(never)
     private func renderTablerowNode(_ node: Node) throws -> RenderSignal {
-        if case .tablerow(let tablerow) = node {
-            try renderTablerow(tablerow)
+        guard case .tablerow(let tablerow) = node else {
+            throw misdispatched(node)
         }
+        try renderTablerow(tablerow)
         return .normal
     }
 
     @inline(never)
     private func renderCaptureNode(_ node: Node) throws -> RenderSignal {
         guard case .capture(let capture) = node else {
-            return .normal
+            throw misdispatched(node)
         }
         return try renderCapture(capture)
     }
@@ -168,7 +169,7 @@ final class Renderer {
         switch node {
         case .liquid(let body, let offset): return try renderLiquid(body, at: offset)
         case .ifchanged(let body, let offset): return try renderIfchanged(body, at: offset)
-        default: return .normal
+        default: throw misdispatched(node)
         }
     }
 
@@ -177,7 +178,7 @@ final class Renderer {
         switch node {
         case .include(let include): return try renderInclude(include)
         case .render(let partial): try renderPartial(partial)
-        default: break
+        default: throw misdispatched(node)
         }
         return .normal
     }
@@ -185,9 +186,16 @@ final class Renderer {
     @inline(never)
     private func renderCustomNode(_ node: Node) throws -> RenderSignal {
         guard case .custom(let custom) = node else {
-            return .normal
+            throw misdispatched(node)
         }
         return try renderCustom(custom)
+    }
+
+    /// The error of a node handed to a helper for another kind, which ``render(_:)`` never does: a render error
+    /// rather than a node silently skipped.
+    @inline(never)
+    private func misdispatched(_ node: Node) -> LiquidError {
+        failure(.render, "Internal error: a node was rendered as one of another kind")
     }
 
     /// The nodes that render no body.
@@ -261,7 +269,8 @@ final class Renderer {
         try charge(budget < 0 ? start + 1 : start - budget)
     }
 
-    /// Counts one loop iteration, which also scores one point.
+    /// Counts one loop iteration, which also scores one point, and checks the deadline, so that a render stops within
+    /// an iteration of its time running out.
     @inline(never)
     func countIteration() throws {
         guard state.loopIterations < state.limits.maxLoopIterations else {
@@ -271,6 +280,7 @@ final class Renderer {
         }
         state.loopIterations += 1
         try countNode()
+        try checkDeadline()
     }
 
     /// Throws when the render is past its deadline. Called as the score grows, and before work whose cost is not
@@ -298,9 +308,12 @@ final class Renderer {
             return
         }
         do {
+            var inspected = 0
             try value.forEachOutputPiece(visit: countNode) { text, isSafe in
+                inspected += text.utf8.count
                 try write(text, escaping: state.escapesHTML && !isSafe)
             }
+            try charge(LiquidValue.inspectionCost(inspected))
         } catch let failure as ValueTraversalFailure {
             throw self.failure(.render, failure.message)
         }

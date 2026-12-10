@@ -11,6 +11,22 @@ struct RenderScoreCostTests {
             + String(repeating: "{% endfor %}", count: count)
     }
 
+    /// A tenth of the default render score, for work a debug build does much more slowly than a release build: the
+    /// default score stops it within the budget in a release build.
+    private static let tenthOfTheScore = LiquidLimits(maxRenderScore: 1_000_000, maxRenderDuration: nil)
+
+    /// Renders `source` and expects the score to stop it within `budget` seconds.
+    private func expectStopsAtTheScore(
+        _ source: String, _ globals: [String: LiquidValue] = [:], in environment: Environment = Rendering.environment(),
+        within budget: Double = LimitTiming.budget, sourceLocation: SourceLocation = #_sourceLocation
+    ) {
+        let clock = ContinuousClock()
+        var error: LiquidError?
+        let elapsed = clock.measure { error = Rendering.error(source, globals, in: environment) }
+        #expect(error?.kind == .limitExceeded(.renderScore), sourceLocation: sourceLocation)
+        #expect(elapsed < .seconds(budget), "took \(elapsed)", sourceLocation: sourceLocation)
+    }
+
     @Test func aReadScoresEachScopeItSearchesPastTheFirstTwo() throws {
         for depth in [1, 2, 20, 90] {
             let deep = try #require(Scoring.score(of: nestedLoops(depth, around: "{{ x }}")))
@@ -46,23 +62,13 @@ struct RenderScoreCostTests {
             partials["p\(level)"] = String(repeating: "{% \(tag) 'p\(level + 1)' %}", count: fanOut)
         }
         partials["p30"] = "x"
-        let clock = ContinuousClock()
-        var error: LiquidError?
-        let elapsed = clock.measure {
-            error = Rendering.error("{% \(tag) 'p0' %}", in: Rendering.environment(partials: partials))
-        }
-        #expect(error?.kind == .limitExceeded(.renderScore))
-        #expect(elapsed < .seconds(LimitTiming.budget), "took \(elapsed)")
+        expectStopsAtTheScore("{% \(tag) 'p0' %}", in: Rendering.environment(partials: partials))
     }
 
     /// Reads deep inside nested loops once searched a hundred scopes for one point each.
     @Test func deepReadsInALongLoopStopAtTheDefaultScoreQuickly() {
         let source = nestedLoops(98, around: "{% for i in (1..1000000) %}{{ missing }}{% endfor %}")
-        let clock = ContinuousClock()
-        var error: LiquidError?
-        let elapsed = clock.measure { error = Rendering.error(source) }
-        #expect(error?.kind == .limitExceeded(.renderScore))
-        #expect(elapsed < .seconds(LimitTiming.budget), "took \(elapsed)")
+        expectStopsAtTheScore(source)
     }
 
     /// `size` counts a string's characters by reading all of it, and took 14 s in a release build on 1,000 calls on
@@ -71,15 +77,10 @@ struct RenderScoreCostTests {
         let short = try #require(Scoring.score(of: "{{ s | size }}", ["s": "abc"]))
         let long = try #require(
             Scoring.score(of: "{{ s | size }}", ["s": .string(String(repeating: "a", count: 32_000))]))
-        #expect(long - short == 32_000 / 32 - 0)
+        #expect(long - short == 32_000 / 32)
         let big = LiquidValue.string(String(repeating: "a", count: 7_000_000))
-        let clock = ContinuousClock()
-        var error: LiquidError?
-        let elapsed = clock.measure {
-            error = Rendering.error("{% for i in (1..1000) %}{% assign n = s | size %}{% endfor %}", ["s": big])
-        }
-        #expect(error?.kind == .limitExceeded(.renderScore))
-        #expect(elapsed < .seconds(LimitTiming.textBudget), "took \(elapsed)")
+        expectStopsAtTheScore(
+            "{% for i in (1..1000) %}{% assign n = s | size %}{% endfor %}", ["s": big], within: LimitTiming.textBudget)
     }
 
     /// A filter that reads a collection as text writes its inspection a character at a time; calls on an array of
@@ -90,14 +91,9 @@ struct RenderScoreCostTests {
         // 1,001 values visited, and 2,998 bytes of `[0, 1, …]` at a point per 4 bytes.
         #expect(score >= 1_001 + 2_998 / 4)
         let million = LiquidValue.array((0..<1_000_000).map { .string("v\($0 % 1000)") })
-        let clock = ContinuousClock()
-        var error: LiquidError?
-        let elapsed = clock.measure {
-            error = Rendering.error(
-                "{% for i in (1..1000) %}{% assign t = a | split: 'x' %}{% endfor %}", ["a": million])
-        }
-        #expect(error?.kind == .limitExceeded(.renderScore))
-        #expect(elapsed < .seconds(LimitTiming.textBudget), "took \(elapsed)")
+        expectStopsAtTheScore(
+            "{% for i in (1..1000) %}{% assign t = a | split: 'x' %}{% endfor %}", ["a": million],
+            within: LimitTiming.textBudget)
     }
 
     /// A `cycle` without a group finds its position by the text of its literal values, hashed on every run: with
@@ -108,13 +104,7 @@ struct RenderScoreCostTests {
         let long = try #require(Scoring.score(of: "{% cycle \(values) %}"))
         #expect(long - short >= values.utf8.count / 32 - 1)
         let huge = (0..<50_000).map { "'v\($0)'" }.joined(separator: ", ")
-        let clock = ContinuousClock()
-        var error: LiquidError?
-        let elapsed = clock.measure {
-            error = Rendering.error("{% for i in (1..100000) %}{% cycle \(huge) %}{% endfor %}")
-        }
-        #expect(error?.kind == .limitExceeded(.renderScore))
-        #expect(elapsed < .seconds(LimitTiming.budget), "took \(elapsed)")
+        expectStopsAtTheScore("{% for i in (1..100000) %}{% cycle \(huge) %}{% endfor %}")
     }
 
     /// Every `for` loop records where it ended under the text of its variable and collection, hashed each time it
@@ -125,13 +115,7 @@ struct RenderScoreCostTests {
         let long = try #require(Scoring.score(of: "{% for x in '\(literal)' %}{% endfor %}"))
         #expect(long - short == 100)
         let huge = String(repeating: "a", count: 500_000)
-        let clock = ContinuousClock()
-        var error: LiquidError?
-        let elapsed = clock.measure {
-            error = Rendering.error("{% for i in (1..400000) %}{% for x in '\(huge)' %}{% endfor %}{% endfor %}")
-        }
-        #expect(error?.kind == .limitExceeded(.renderScore))
-        #expect(elapsed < .seconds(LimitTiming.budget), "took \(elapsed)")
+        expectStopsAtTheScore("{% for i in (1..400000) %}{% for x in '\(huge)' %}{% endfor %}{% endfor %}")
     }
 
     /// A name from the template is hashed whole each time it is looked up or stored. With a 500 KB name, 4,000 reads
@@ -139,7 +123,9 @@ struct RenderScoreCostTests {
     @Test(arguments: [
         "{{ NAME }}", "{% assign NAME = 1 %}", "{% capture NAME %}{% endcapture %}", "{% increment NAME %}",
         "{% render 'NAME' %}", "{% render 'p', NAME: 1 %}", "{% include 'NAME' %}",
-        "{% for NAME in (1..2) %}{% endfor %}",
+        "{% for NAME in (1..2) %}{% endfor %}", "{% tablerow NAME in (1..2) %}{% endtablerow %}",
+        "{% include 'p', NAME: 1 %}", "{% render 'p' with 1 as NAME %}", "{% render 'p' for (1..2) as NAME %}",
+        "{% include 'p' with 1 as NAME %}", "{% include 'p' for (1..2) as NAME %}",
     ])
     func longNamesScoreTheirText(template: String) throws {
         let partials = ["p": "", "a": "", String(repeating: "a", count: 3_200): ""]
@@ -154,10 +140,98 @@ struct RenderScoreCostTests {
         let environment = Rendering.environment(partials: ["p": "", huge: ""])
         let source =
             "{% for i in (1..400000) %}" + template.replacingOccurrences(of: "NAME", with: huge) + "{% endfor %}"
-        let clock = ContinuousClock()
-        var error: LiquidError?
-        let elapsed = clock.measure { error = Rendering.error(source, in: environment) }
-        #expect(error?.kind == .limitExceeded(.renderScore))
-        #expect(elapsed < .seconds(LimitTiming.textBudget), "took \(elapsed)")
+        expectStopsAtTheScore(source, in: environment, within: LimitTiming.textBudget)
+    }
+
+    /// A key is hashed whole, or compared, to find it. A 2 MiB key mapped over 2,000 objects took 7 s for one call
+    /// in a release build, and a 4 MiB key read from a loop object millisecond after millisecond, for no points.
+    @Test(arguments: [
+        "{{ o[k] }}", "{% if o contains k %}{% endif %}", "{{ list | map: k | size }}",
+        "{{ list | where: k | size }}", "{% for x in (1..1) %}{% assign f = forloop %}{% endfor %}{{ f[k] }}",
+    ])
+    func keysScoreTheirText(template: String) throws {
+        let object = LiquidValue.object(LiquidObject((0..<20).map { ("k\($0)", .int($0)) }))
+        func score(_ key: String) -> Int? {
+            Scoring.score(of: template, ["o": object, "list": [object, object], "k": .string(key)])
+        }
+        let short = try #require(score("a"))
+        let long = try #require(score(String(repeating: "a", count: 3_200)))
+        #expect(long - short >= 100)
+        let huge = LiquidValue.string(String(repeating: "a", count: 2 << 20))
+        let list = LiquidValue.array(Array(repeating: object, count: 2_000))
+        expectStopsAtTheScore(
+            "{% for i in (1..1000000) %}\(template){% endfor %}", ["o": object, "list": list, "k": huge])
+    }
+
+    /// Each step of a path is a lookup: `{{ i.size.size… }}` with 200,000 steps took 1.4 ms per iteration in a
+    /// release build for two points.
+    @Test func eachStepOfAPathScoresAPoint() throws {
+        let short = try #require(Scoring.score(of: "{{ i }}", ["i": 1]))
+        let long = try #require(Scoring.score(of: "{{ i.size.size.size }}", ["i": 1]))
+        #expect(long - short == 3)
+        let steps = String(repeating: ".size", count: 100_000)
+        expectStopsAtTheScore("{% for i in (1..1000000) %}{{ i\(steps) }}{% endfor %}")
+    }
+
+    /// Binding a partial's keyword arguments is a hash insertion each: 90,000 arguments took 7.5 ms per `render`
+    /// in a release build for a few points.
+    @Test(arguments: ["render", "include"])
+    func eachPartialArgumentScoresAPoint(tag: String) throws {
+        let arguments = (0..<100).map { "a\($0): 1" }.joined(separator: ", ")
+        let none = try #require(Scoring.score(of: "{% \(tag) 'p' %}", partials: ["p": ""]))
+        let many = try #require(Scoring.score(of: "{% \(tag) 'p', \(arguments) %}", partials: ["p": ""]))
+        #expect(many - none >= 100)
+        let huge = (0..<90_000).map { "a\($0): 1" }.joined(separator: ",")
+        // A tenth of the default score, which a debug build spends ten times slower than a release build.
+        expectStopsAtTheScore(
+            "{% for i in (1..1000000) %}{% \(tag) 'p', \(huge) %}{% endfor %}",
+            in: Rendering.environment(limits: Self.tenthOfTheScore, partials: ["p": ""]))
+    }
+
+    /// Building a loop object whole builds its `parentloop` chain: inside 99 nested loops, each
+    /// `{% assign x = forloop %}` took 3 ms of a release build for a point.
+    @Test func aLoopObjectScoresEachFieldOfItsChain() throws {
+        let shallow = try #require(Scoring.score(of: nestedLoops(1, around: "{% assign x = forloop %}")))
+        let deep = try #require(Scoring.score(of: nestedLoops(10, around: "{% assign x = forloop %}")))
+        let loops = try #require(Scoring.score(of: nestedLoops(10, around: "")))
+        let loop = try #require(Scoring.score(of: nestedLoops(1, around: "")))
+        // Nine more loop objects in the chain, of eight fields and `parentloop` each.
+        #expect((deep - loops) - (shallow - loop) == 9 * 9)
+        let body = String(repeating: "{% assign x = forloop %}", count: 20)
+        expectStopsAtTheScore(
+            nestedLoops(99, around: "{% for z in (1..1000000) %}\(body){% endfor %}"),
+            in: Rendering.environment(limits: Self.tenthOfTheScore))
+    }
+
+    /// An array filter visits every element: `compact` over 1,000 objects scored 5 points.
+    @Test(arguments: ["compact", "compact: 'a'", "map: 'a'", "uniq", "reverse", "sort: 'a'", "sum: 'a'"])
+    func arrayFiltersScoreEachElement(filter: String) throws {
+        let one = try #require(Scoring.score(of: "{% assign r = list | \(filter) %}", ["list": [["a": 1]]]))
+        let objects = LiquidValue.array(Array(repeating: ["a": 1], count: 1_001))
+        let many = try #require(Scoring.score(of: "{% assign r = list | \(filter) %}", ["list": objects]))
+        #expect(many - one >= 1_000)
+    }
+
+    /// A string read as a number is read no further than its first 128 bytes: a million coercions of a 4 MiB
+    /// string took 2 to 13 ms each in a release build.
+    @Test(arguments: [
+        "{% assign r = s | plus: 1 %}", "{% assign r = 1 | times: s %}", "{% assign r = 'abc' | truncate: s %}",
+        "{% assign r = 'a b' | truncatewords: s %}", "{% assign r = 1.5 | round: s %}",
+        "{% for x in (s..1) %}{% endfor %}", "{% tablerow x in (1..1) cols: s %}{% endtablerow %}",
+    ])
+    func numbersAreReadFromTheStartOfAString(template: String) throws {
+        let huge = LiquidValue.string("1" + String(repeating: " ", count: 4 << 20))
+        let elapsed = try ContinuousClock().measure {
+            _ = try Rendering.render("{% for i in (1..100000) %}\(template){% endfor %}", ["s": huge])
+        }
+        #expect(elapsed < .seconds(LimitTiming.budget), "took \(elapsed)")
+    }
+
+    /// A partial's parsed template holds 20 to 30 times its source in memory, so each byte parsed scores a point.
+    @Test func eachByteOfPartialSourceScoresAPoint() throws {
+        let small = try #require(Scoring.score(of: "{% render 'p' %}", partials: ["p": "{% if false %}x{% endif %}"]))
+        let body = "{% if false %}" + String(repeating: "x", count: 4_000) + "{% endif %}"
+        let large = try #require(Scoring.score(of: "{% render 'p' %}", partials: ["p": body]))
+        #expect(large - small == 3_999)
     }
 }

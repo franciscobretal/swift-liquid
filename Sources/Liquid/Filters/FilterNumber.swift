@@ -41,7 +41,7 @@ enum FilterNumber: Equatable {
     }
 
     private static func parse(_ text: String) throws -> FilterNumber {
-        let bytes = Array(text.utf8)
+        let bytes = Array(RubyInteger.numericText(text).utf8)
         let trimmed = TextScanning.trimmed(bytes[...], ASCII.isWhitespace)
         if isDecimal(trimmed), let number = Double(String(decoding: trimmed, as: UTF8.self)) {
             return .float(number)

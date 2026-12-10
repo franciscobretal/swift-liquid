@@ -186,7 +186,13 @@ extension Analyzer {
         case .template(let template):
             return .template(walker.add(template))
         case .source(let text):
-            budget.charge(1 + text.utf8.count / Renderer.sourceBytesPerPoint)
+            // Parsing builds a template many times the size of its source, so a partial is parsed only within the
+            // score, as rendering parses it.
+            let cost = 1 + text.utf8.count / Renderer.sourceBytesPerPoint
+            guard budget.allows(cost) else {
+                return .failed(.limitExceeded(.renderScore), nil)
+            }
+            budget.charge(cost)
             return parse(text, name: name, at: location)
         case nil:
             return .failed(.partialNotFound, nil)

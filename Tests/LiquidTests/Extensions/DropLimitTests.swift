@@ -63,10 +63,10 @@ struct DropLimitTests {
         let source = "{{ d.a }}{{ d.b }}{{ d.c }}"
         let object: LiquidValue = ["a": 1, "b": 2, "c": 3]
         let drop = LiquidValue.drop(AnyLiquidDrop(EchoDrop(1)))
-        let limits = LiquidLimits(maxRenderScore: 5)
-        #expect(try render(source, ["d": object], limits: limits) == "123")
-        #expect(error(source, ["d": drop], limits: limits)?.kind == .limitExceeded(.renderScore))
-        #expect(try render(source, ["d": drop], limits: LiquidLimits(maxRenderScore: 6)) == "111")
+        #expect(try render(source, ["d": drop], limits: .untimed) == "111")
+        let objectScore = try #require(Scoring.score(of: source, ["d": object]))
+        let dropScore = try #require(Scoring.score(of: source, ["d": drop]))
+        #expect(dropScore == objectScore + 3)
     }
 
     @Test(arguments: ["map: 'a'", "where: 'a'", "sort: 'a'", "sum: 'a'", "uniq: 'a'"])
@@ -93,10 +93,10 @@ struct DropLimitTests {
         let items = LiquidValue.array(Array(repeating: .drop(AnyLiquidDrop(CountingDrop())), count: 50))
         let source = "{{ items | map: 'a' | size }}"
         let objects = LiquidValue.array(Array(repeating: ["a": 1], count: 50))
-        let limits = LiquidLimits(maxRenderScore: 60)
-        #expect(try render(source, ["items": objects], limits: limits) == "50")
-        #expect(error(source, ["items": items], limits: limits)?.kind == .limitExceeded(.renderScore))
-        #expect(try render(source, ["items": items], limits: LiquidLimits(maxRenderScore: 120)) == "50")
+        #expect(try render(source, ["items": items], limits: .untimed) == "50")
+        let objectScore = try #require(Scoring.score(of: source, ["items": objects]))
+        let dropScore = try #require(Scoring.score(of: source, ["items": items]))
+        #expect(dropScore == objectScore + 50)
     }
 
     @Test func aHugeStringFromADropStopsAtTheOutputLimit() {

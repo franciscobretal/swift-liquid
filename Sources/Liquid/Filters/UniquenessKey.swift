@@ -25,7 +25,7 @@ enum UniquenessKey: Hashable {
             self = .drop(key)
         case let other:
             var builder = run.textBuilder()
-            try FilterValues.traversing { try RubyInspection.write(other) { try builder.append($0) } }
+            try FilterValues.appendText(other, to: &builder)
             self = .text(builder.string)
         }
     }

@@ -5,7 +5,7 @@ public enum Scoring {
     /// The smallest render score limit under which `source` renders with `globals` in an environment with `limits`
     /// and `partials`, or `nil` when it fails at `upperBound` too.
     public static func score(
-        of source: String, _ globals: [String: LiquidValue] = [:], limits: LiquidLimits = .default,
+        of source: String, _ globals: [String: LiquidValue] = [:], limits: LiquidLimits = .untimed,
         partials: [String: String] = [:], upperBound: Int = 1 << 24
     ) -> Int? {
         func renders(within score: Int) -> Bool {

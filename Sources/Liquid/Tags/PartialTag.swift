@@ -102,13 +102,20 @@ extension Renderer {
         let partial = try loadPartial(name)
         let value = try node.binding.map { try evaluate($0.expression) } ?? .null
         let iterates = node.binding?.isFor == true && value.isCollection
+        let alias = node.alias ?? Self.lastComponent(of: name)
+        let arguments = try evaluate(node.arguments)
+        let scopeCost = arguments.reduce(
+            node.binding == nil ? 0 : Self.bindingUses * LiquidValue.textCost(alias.utf8.count)
+        ) {
+            $0 + 1 + LiquidValue.textCost($1.0.utf8.count)
+        }
         return PartialCall(
-            partial: partial, name: name, alias: node.alias ?? Self.lastComponent(of: name), value: value,
-            binding: node.binding, arguments: try evaluate(node.arguments),
-            elements: iterates ? LoopSegment(value, from: 0, to: nil) : nil)
+            partial: partial, name: name, alias: alias, value: value, binding: node.binding, arguments: arguments,
+            elements: iterates ? LoopSegment(value, from: 0, to: nil) : nil, scopeCost: scopeCost)
     }
 
     private func renderIsolated(_ call: PartialCall, value: LiquidValue, loop: Int?) throws {
+        try charge(call.scopeCost)
         let saved = isolate(call, value: value, loop: loop)
         _ = try renderPartialBody(call.partial, name: call.name)
         (state.frames, state.counters, state.registers) = (saved.frames, saved.counters, saved.registers)
@@ -175,13 +182,16 @@ extension Renderer {
         let partial = try loadPartial(name)
         let value = try node.binding.map { try evaluate($0.expression) } ?? (try variable(named: name))
         state.frames.append(Frame())
+        // Each argument is evaluated and bound, so each scores a point, as a filter's arguments do.
+        try charge(node.arguments.count)
         for argument in node.arguments {
             try chargeName(argument.name)
             state.frames[state.frames.count - 1].variables[argument.name] = try evaluate(argument.value)
         }
+        let alias = node.alias ?? Self.lastComponent(of: name)
         return PartialCall(
-            partial: partial, name: name, alias: node.alias ?? Self.lastComponent(of: name), value: value,
-            binding: node.binding, arguments: [], elements: nil)
+            partial: partial, name: name, alias: alias, value: value, binding: node.binding, arguments: [],
+            elements: nil, scopeCost: LiquidValue.textCost(alias.utf8.count))
     }
 
     @inline(never)
@@ -190,6 +200,7 @@ extension Renderer {
             state.offset = offset
             try countIteration()
         }
+        try charge(call.scopeCost)
         state.frames[state.frames.count - 1].variables[call.alias] = element
     }
 
@@ -284,15 +295,21 @@ extension Renderer {
     /// not, and finding it among the loaded partials take about as long as this many nodes.
     static let partialEntryCost = 16
 
-    /// How many bytes of partial source one point of render score pays for: parsing takes about as long per four
-    /// bytes as rendering one node.
-    static let sourceBytesPerPoint = 4
+    /// How many bytes of partial source one point of render score pays for. Parsing takes about as long per four
+    /// bytes as rendering one node, but the parsed partial is kept for the rest of the render and holds 20 to 30
+    /// times its source in memory, so a byte costs a point: the default score lets a render parse about 10 MiB of
+    /// partials, which can hold about 300 MiB.
+    static let sourceBytesPerPoint = 1
 
-    /// The name a partial's value is passed under by default: the last part of its path.
     /// How many times a call reads its partial's name whole: to find the loaded partial, to find and bind the
     /// alias it is bound to, and to record it on the stack of partials.
     static let nameUses = 4
 
+    /// How many times `render` hashes the alias its value is bound to: once to see whether an argument holds it,
+    /// once to bind it.
+    static let bindingUses = 2
+
+    /// The name a partial's value is passed under by default: the last part of its path.
     static func lastComponent(of name: String) -> String {
         guard let slash = name.utf8.lastIndex(of: UInt8(ascii: "/")) else {
             return name

@@ -1,6 +1,10 @@
 extension Renderer {
     /// The value at the end of `path`, or `nil` (or an error in ``UndefinedMode/strict``) when a step finds nothing.
+    ///
+    /// Each step after the root scores a point, as a node does, and a key scores its text as a name does: a key is
+    /// hashed whole, or compared, to find it.
     func evaluate(_ path: VariablePath) throws -> LiquidValue {
+        try charge(path.lookups.count)
         var reached = try root(path)
         var index = 0
         while index < path.lookups.count, let current = reached {
@@ -10,7 +14,7 @@ extension Renderer {
         guard let reached else {
             return try undefined(path)
         }
-        return value(of: reached)
+        return try value(of: reached)
     }
 
     @inline(never)
@@ -46,7 +50,7 @@ extension Renderer {
     /// Each scope searched is a hash lookup, so a read deep inside nested loops and partials costs in proportion to
     /// their depth, and scores so past ``freeScopes``.
     private func find(_ name: String) throws -> Reached? {
-        try chargeName(name, times: state.frames.count + 2)
+        try chargeName(name, times: state.frames.count + Self.tablesPastScopes)
         var searched = 0
         for frame in state.frames.reversed() {
             if let value = frame.variables[name] {
@@ -77,6 +81,9 @@ extension Renderer {
         try charge(cost.multipliedReportingOverflow(by: times).overflow ? Int.max : cost * times)
     }
 
+    /// The tables a variable read may search past the scopes, each hashing its name: the counters and the globals.
+    static let tablesPastScopes = 2
+
     /// How many scopes a variable lookup searches before the rest score: a read inside a loop, or a loop and an
     /// `include`, searches no further than a template's own scope for free.
     static let freeScopes = 2
@@ -93,6 +100,9 @@ extension Renderer {
     @inline(never)
     private func step(_ reached: Reached, _ segment: PathSegment) throws -> Reached? {
         let key = try key(of: segment)
+        if let text = key.stringValue {
+            try chargeName(text)
+        }
         switch reached {
         case .loop(let index): return lookup(key, inLoop: index)
         case .value(let value): return try lookup(key, in: value, commands: segment.isCommand)
@@ -133,11 +143,26 @@ extension Renderer {
     }
 
     @inline(never)
-    private func value(of reached: Reached) -> LiquidValue {
+    private func value(of reached: Reached) throws -> LiquidValue {
         switch reached {
-        case .value(let value): value
-        case .loop(let index): loopObject(index)
+        case .value(let value): return value
+        case .loop(let index):
+            try chargeLoopObject(index)
+            return loopObject(index)
         }
+    }
+
+    /// Scores building a loop object whole: a point for each field of it and of each `parentloop` it holds, so that
+    /// reading `forloop` deep inside nested loops costs what building the chain does.
+    private func chargeLoopObject(_ index: Int) throws {
+        var fields = 0
+        var current: Int? = index
+        while let position = current {
+            let loop = state.loops[position]
+            fields += loop.fieldNames.count + 1
+            current = loop.isTablerow ? nil : loop.parent
+        }
+        try charge(fields)
     }
 
     /// A loop object as a whole, for a template that outputs it or passes it on. Its recursion follows

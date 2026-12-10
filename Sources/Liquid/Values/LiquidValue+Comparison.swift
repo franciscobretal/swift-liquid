@@ -140,7 +140,11 @@ extension LiquidValue {
             }
             return false
         case .object(let object):
-            return element.stringValue.map { object[$0] != nil } ?? false
+            guard let key = element.stringValue else {
+                return false
+            }
+            budget -= Self.textCost(key.utf8.count)
+            return budget >= 0 && object[key] != nil
         case .range(let range):
             return range.containsNumber(element.resolvedForOutput)
         default:
@@ -244,6 +248,15 @@ extension LiquidValue {
     /// The render score charged for working through `bytes` bytes of text.
     package static func textCost(_ bytes: Int) -> Int {
         bytes / textBytesPerPoint
+    }
+
+    /// How many bytes of an array's or object's inspection one point pays for: inspection writes its text a
+    /// character at a time, several times slower than copying text.
+    package static let inspectionBytesPerPoint = 4
+
+    /// The render score charged for writing `bytes` bytes of inspection, wherever a collection is read as text.
+    package static func inspectionCost(_ bytes: Int) -> Int {
+        bytes / inspectionBytesPerPoint
     }
 
     private var textValue: String.UTF8View? {

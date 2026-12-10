@@ -138,4 +138,21 @@ struct LimitRenderingTests {
         let generous = Rendering.environment(limits: LiquidLimits(maxLoopIterations: 1))
         #expect(try Rendering.render(source, in: generous, options: RenderOptions(limits: .default)) == "")
     }
+
+    /// The deadline is checked on every loop iteration and while a filter reads many elements, so a render out of
+    /// time stops within milliseconds, however much score it has left. A single filter call over 2,000 objects once
+    /// ran 7 s past a 100 ms deadline.
+    @Test(arguments: ["{{ i }}", "{{ list | map: 'a' | size }}", "{{ list | where: 'a' | size }}"])
+    func aDeadlineHoldsWithinMilliseconds(body: String) throws {
+        let list = LiquidValue.array(Array(repeating: ["a": 1], count: 10_000))
+        let unlimited = LiquidLimits(
+            maxLoopIterations: .max, maxRenderScore: .max, maxRenderDuration: .milliseconds(100))
+        let template = try Rendering.environment(limits: unlimited).parse(
+            "{% for i in (1..1000000000) %}\(body){% endfor %}")
+        let clock = ContinuousClock()
+        var error: LiquidError?
+        let elapsed = clock.measure { error = thrownLiquidError { try template.render(["list": list]) } }
+        #expect(error?.kind == .limitExceeded(.deadline))
+        #expect(elapsed < .milliseconds(100) + .seconds(LimitTiming.budget / 20), "took \(elapsed)")
+    }
 }
