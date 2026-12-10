@@ -5,6 +5,6 @@ enum ConformanceExpectation: Sendable {
     case output([String])
     /// Renders output that this regular expression finds a match in, for output such as the current year.
     case outputMatching(String)
-    /// Raises an error, when parsing or when rendering; at this line when one is given.
-    case error(line: Int?)
+    /// Raises an error.
+    case error(ExpectedError)
 }

@@ -47,34 +47,52 @@ struct ConformanceRunnerTests {
     }
 
     @Test func anErrorCasePassesWhenItFailsToParseOrToRender() {
-        let parse = Self.test(.error(line: nil), template: "{% if %}", syntax: .strict)
-        let render = Self.test(.error(line: nil), template: "{{ 1 | divided_by: 0 }}")
+        let parse = Self.test(.error(ExpectedError()), template: "{% if %}", syntax: .strict)
+        let render = Self.test(.error(ExpectedError()), template: "{{ 1 | divided_by: 0 }}")
         #expect(ConformanceRunner.run(parse).failedStage == .parse)
         #expect(Self.mismatch(parse) == nil)
         #expect(Self.mismatch(render) == nil)
     }
 
-    @Test func anErrorCaseWithALinePassesOnlyAtThatLine() {
-        #expect(Self.mismatch(Self.test(.error(line: 2), template: "\n{{ 1 | divided_by: 0 }}")) == nil)
+    @Test func anErrorCaseWithAStagePassesOnlyAtThatStage() {
+        let parse = ExpectedError(stage: .parse)
+        let render = ExpectedError(stage: .render)
+        #expect(Self.mismatch(Self.test(.error(parse), template: "{% if %}", syntax: .strict)) == nil)
+        #expect(Self.mismatch(Self.test(.error(render), template: "{{ 1 | divided_by: 0 }}")) == nil)
         #expect(
-            Self.mismatch(Self.test(.error(line: 1), template: "\n{{ 1 | divided_by: 0 }}"))?.contains("line 2") == true
+            Self.mismatch(Self.test(.error(render), template: "{% if %}", syntax: .strict))?
+                .contains("where Shopify fails to render") == true)
+        #expect(Self.mismatch(Self.test(.error(parse), template: "{{ 1 | divided_by: 0 }}")) != nil)
+    }
+
+    @Test func anErrorCaseWithALinePassesOnlyAtThatLine() {
+        #expect(Self.mismatch(Self.test(.error(ExpectedError(line: 2)), template: "\n{{ 1 | divided_by: 0 }}")) == nil)
+        #expect(
+            Self.mismatch(Self.test(.error(ExpectedError(line: 1)), template: "\n{{ 1 | divided_by: 0 }}"))?.contains(
+                "line 2") == true
         )
         let unlocated = LiquidError(kind: .render, message: "bad", location: nil)
-        #expect(ConformanceRunner.mismatch(Self.test(.error(line: 1)), .failed(.render, unlocated)) != nil)
+        #expect(
+            ConformanceRunner.mismatch(Self.test(.error(ExpectedError(line: 1))), .failed(.render, unlocated)) != nil)
     }
 
     @Test func anErrorCaseThatRendersIsReported() {
-        #expect(Self.mismatch(Self.test(.error(line: nil))) != nil)
+        #expect(Self.mismatch(Self.test(.error(ExpectedError()))) != nil)
     }
 
-    /// A nesting limit stands for Shopify's own `Nesting too deep`; any other limit is not an error Shopify raises.
+    /// A nesting limit stands for Shopify's own `Nesting too deep`, and only where Shopify raises that; any other
+    /// limit is not an error Shopify raises.
     @Test func aBreachedLimitOrAnUnrelatedErrorDoesNotPassAnErrorCase() {
-        let test = Self.test(.error(line: nil))
+        let test = Self.test(.error(ExpectedError()))
+        let tooDeep = Self.test(.error(ExpectedError(messages: ["Nesting Too Deep"])))
         let limit = LiquidError(kind: .limitExceeded(.renderScore), message: "too much", location: nil)
         let nesting = LiquidError(kind: .limitExceeded(.partialDepth), message: "too deep", location: nil)
         let parsing = LiquidError(kind: .limitExceeded(.parseDepth), message: "too deep", location: nil)
-        #expect(ConformanceRunner.mismatch(test, .failed(.render, nesting)) == nil)
-        #expect(ConformanceRunner.mismatch(test, .failed(.parse, parsing)) == nil)
+        #expect(ConformanceRunner.mismatch(tooDeep, .failed(.render, nesting)) == nil)
+        #expect(ConformanceRunner.mismatch(tooDeep, .failed(.parse, parsing)) == nil)
+        #expect(ConformanceRunner.mismatch(test, .failed(.render, nesting)) != nil)
+        #expect(ConformanceRunner.mismatch(test, .failed(.parse, parsing)) != nil)
+        #expect(ConformanceRunner.mismatch(tooDeep, .failed(.render, limit)) != nil)
         let syntax = LiquidError(kind: .syntax, message: "bad", location: nil)
         #expect(ConformanceRunner.mismatch(test, .failed(.render, limit)) != nil)
         #expect(ConformanceRunner.mismatch(test, .failed(.parse, UnrelatedError())) != nil)

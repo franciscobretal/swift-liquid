@@ -31,7 +31,7 @@ struct GoldenCase: Sendable {
     /// when the test is `invalid`.
     private static func expectation(_ test: LiquidObject) -> ConformanceExpectation {
         guard test["invalid"] != .bool(true) else {
-            return .error(line: nil)
+            return .error(ExpectedError())
         }
         return .output(SuiteValues.strings(test["results"]) ?? SuiteValues.string(test["result"]).map { [$0] } ?? [])
     }

@@ -48,16 +48,31 @@ struct LiquidSpecCase: Sendable {
     /// compared; otherwise its exact output, or the pattern its output matches.
     private static func expectation(_ test: LiquidObject) -> ConformanceExpectation {
         let errors = SuiteValues.dictionary(test["errors"])
-        if errors["parse_error"] != nil || errors["render_error"] != nil {
-            guard case .int(let line) = errors["line"] else {
-                return .error(line: nil)
-            }
-            return .error(line: line)
+        if let error = expectedError(errors) {
+            return .error(error)
         }
         if let pattern = SuiteValues.string(test["expected_pattern"]) {
             return .outputMatching(pattern)
         }
         return .output(SuiteValues.string(test["expected"]).map { [$0] } ?? [])
+    }
+
+    /// The error the case expects when it gives `parse_error` or `render_error` patterns: at that stage, at the line
+    /// given, with the patterns as its message fragments.
+    private static func expectedError(_ errors: [String: LiquidValue]) -> ExpectedError? {
+        let stage: FailureStage
+        let patterns: LiquidValue
+        if let parse = errors["parse_error"] {
+            (stage, patterns) = (.parse, parse)
+        } else if let render = errors["render_error"] {
+            (stage, patterns) = (.render, render)
+        } else {
+            return nil
+        }
+        guard case .int(let line) = errors["line"] else {
+            return ExpectedError(stage: stage, messages: SuiteValues.strings(patterns) ?? [])
+        }
+        return ExpectedError(stage: stage, line: line, messages: SuiteValues.strings(patterns) ?? [])
     }
 
     /// The modes the case runs in, as liquid-spec picks them for an engine that parses strict and lax: a case that

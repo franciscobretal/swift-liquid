@@ -85,11 +85,18 @@ class Converter
     return head unless head.start_with?("ref: ")
 
     ref = head.sub("ref: ", "")
+    abort("unexpected ref #{ref.inspect} in #{@root}/.git/HEAD") unless safe_ref?(ref)
     loose = File.join(@root, ".git", ref)
     return File.read(loose).strip if File.exist?(loose)
 
     packed = File.read(File.join(@root, ".git", "packed-refs"))
     packed.lines.map(&:split).find { |sha, name| name == ref }&.first || abort("cannot read the commit of #{@root}")
+  end
+
+  # A ref under `refs/`, without `..` or an empty part, so reading it stays inside the checkout's `.git`.
+  def safe_ref?(ref)
+    ref.start_with?("refs/") && ref.split("/").none? { |part| part.empty? || part.start_with?(".") } &&
+      ref.match?(%r{\A[A-Za-z0-9._/-]+\z})
   end
 
   def load_yaml(path)
@@ -213,18 +220,36 @@ class Converter
 
   # The value written as JSON, recording in `problems` anything JSON cannot hold. A hash or array that contains
   # itself, which YAML aliases can build, is written as null where it recurs.
-  def portable(value, problems, open = {}.compare_by_identity)
+  # A YAML alias makes one Ruby object appear many times, so each array and hash is converted once, through `memo`;
+  # a value inside one that contains itself depends on where it is met, and is converted again each time.
+  def portable(value, problems, open = {}.compare_by_identity, memo = {}.compare_by_identity)
     return recursive(problems) if open.key?(value)
 
     case value
-    when Hash then nested(value, open) { portable_hash(value, problems, open) }
-    when Array then nested(value, open) { value.map { |element| portable(element, problems, open) } }
+    when Hash, Array then container(value, problems, open, memo)
     when String then text(value, problems)
     when Integer then portable_integer(value, problems)
     when Float then portable_float(value, problems)
     when true, false, nil then value
     else unportable(value, problems)
     end
+  end
+
+  def container(value, problems, open, memo)
+    converted, found = memo.fetch(value) do
+      found = []
+      converted = nested(value, open) do
+        if value.is_a?(Hash)
+          portable_hash(value, found, open, memo)
+        else
+          value.map { |element| portable(element, found, open, memo) }
+        end
+      end
+      memo[value] = [converted, found] unless found.include?(RECURSIVE)
+      [converted, found]
+    end
+    problems.concat(found)
+    converted
   end
 
   def nested(value, open)
@@ -234,15 +259,17 @@ class Converter
     open.delete(value)
   end
 
+  RECURSIVE = "a value that contains itself"
+
   def recursive(problems)
-    problems << "a value that contains itself"
+    problems << RECURSIVE
     nil
   end
 
-  def portable_hash(hash, problems, open)
+  def portable_hash(hash, problems, open, memo)
     hash.each_with_object({}) do |(key, value), converted|
       problems << "a non-string key" unless key.is_a?(String)
-      converted[key.to_s] = portable(value, problems, open)
+      converted[key.to_s] = portable(value, problems, open, memo)
     end
   end
 

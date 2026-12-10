@@ -45,10 +45,16 @@ struct LiquidSpecCaseTests {
     }
 
     @Test func theExpectationIsAnErrorAnOutputOrAPattern() throws {
-        let error = try Self.test(["errors": ["render_error": ["divided by 0"], "line": 2]])
-        #expect(error.runs.first.map { "\($0.expectation)" } == "error(line: Optional(2))")
-        let parse = try Self.test(["errors": ["parse_error": ["Unknown tag"]]])
-        #expect(parse.runs.first.map { "\($0.expectation)" } == "error(line: nil)")
+        let error = try Self.test(["errors": ["render_error": ["Divided by 0"], "line": 2]])
+        let render = ExpectedError(stage: .render, line: 2, messages: ["divided by 0"])
+        #expect(error.runs.first.map { "\($0.expectation)" } == "\(ConformanceExpectation.error(render))")
+        let parse = try Self.test(["errors": ["parse_error": ["Nesting too deep"]]])
+        guard case .error(let parsed) = try #require(parse.runs.first).expectation else {
+            Issue.record("a parse error case expects no error")
+            return
+        }
+        #expect(parsed == ExpectedError(stage: .parse, messages: ["nesting too deep"]))
+        #expect(parsed.isNestingTooDeep)
         let output = try Self.test(["expected": "x"])
         #expect(output.runs.first.map { "\($0.expectation)" } == #"output(["x"])"#)
         let pattern = try Self.test(["expected_pattern": "^x$"])

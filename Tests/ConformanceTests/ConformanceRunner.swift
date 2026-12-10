@@ -23,15 +23,15 @@ enum ConformanceRunner {
         }
     }
 
-    /// Why `outcome` is not what `test` expects, or `nil` when it is: a case where Shopify raises must fail, at
-    /// either stage, with a ``LiquidError`` that is not a limit, and at the expected line when one is given; any
-    /// other case must render Shopify's output.
+    /// Why `outcome` is not what `test` expects, or `nil` when it is: a case where Shopify raises must fail with a
+    /// ``LiquidError`` that is not a limit, at the expected stage and line when the suite gives them; any other case
+    /// must render Shopify's output.
     static func mismatch(_ test: ConformanceCase, _ outcome: ConformanceOutcome) -> String? {
         switch (test.expectation, outcome) {
         case (.error, .rendered(let output)):
             return "expected an error, rendered \(output.debugDescription)"
-        case (.error(let line), .failed(let stage, let error)):
-            return errorMismatch(error, line: line).map { "failed to \(stage.rawValue) \($0): \(error)" }
+        case (.error(let expected), .failed(let stage, let error)):
+            return errorMismatch(error, at: stage, expected).map { "failed to \(stage.rawValue) \($0): \(error)" }
         case (_, .failed(let stage, let error)):
             return "failed to \(stage.rawValue): \(error)"
         case (.output(let results), .rendered(let output)):
@@ -53,22 +53,26 @@ enum ConformanceRunner {
         return nil
     }
 
-    /// Why `error` is not one Shopify would raise for the template, or `nil` when it is: a ``LiquidError`` other
-    /// than a breached limit, at `line` when one is given. A nesting limit counts, because Shopify has one too: it
-    /// raises `Nesting too deep` where blocks or partials nest past 100 levels.
-    private static func errorMismatch(_ error: any Error, line: Int?) -> String? {
-        guard let error = error as? LiquidError, !isResourceLimit(error.kind) else {
+    /// Why `error`, raised at `stage`, is not the one Shopify raises, or `nil` when it is: a ``LiquidError`` other
+    /// than a breached limit, at the expected stage and line when they are given. A nesting limit counts where
+    /// Shopify raises `Nesting too deep`, because Shopify has one too, at 100 levels of blocks or partials.
+    private static func errorMismatch(_ error: any Error, at stage: FailureStage, _ expected: ExpectedError) -> String?
+    {
+        guard let error = error as? LiquidError, !isBreachedLimit(error.kind, expected) else {
             return "for another reason"
         }
-        guard let line, error.location?.line != line else {
+        if let expectedStage = expected.stage, expectedStage != stage {
+            return "where Shopify fails to \(expectedStage.rawValue)"
+        }
+        guard let line = expected.line, error.location?.line != line else {
             return nil
         }
         return "at line \(error.location.map { String($0.line) } ?? "unknown"), not \(line)"
     }
 
-    private static func isResourceLimit(_ kind: LiquidError.Kind) -> Bool {
+    private static func isBreachedLimit(_ kind: LiquidError.Kind, _ expected: ExpectedError) -> Bool {
         switch kind {
-        case .limitExceeded(.parseDepth), .limitExceeded(.partialDepth): false
+        case .limitExceeded(.parseDepth), .limitExceeded(.partialDepth): !expected.isNestingTooDeep
         case .limitExceeded: true
         default: false
         }
