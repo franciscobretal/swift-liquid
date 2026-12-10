@@ -3,7 +3,7 @@ extension Renderer {
     private static let noArguments = FilterArguments()
 
     /// The value of `expression`. Its recursion is bounded by the expression's nesting, which the parser limits.
-    func evaluate(_ expression: Expression) throws -> LiquidValue {
+    mutating func evaluate(_ expression: Expression) throws -> LiquidValue {
         guard case .path(let path) = expression else {
             return try evaluateOther(expression)
         }
@@ -11,7 +11,7 @@ extension Renderer {
     }
 
     @inline(never)
-    private func evaluateOther(_ expression: Expression) throws -> LiquidValue {
+    private mutating func evaluateOther(_ expression: Expression) throws -> LiquidValue {
         switch expression {
         case .literal(let value): return value
         case .range(let lower, let upper): return .range(try range(lower, upper))
@@ -21,7 +21,7 @@ extension Renderer {
     }
 
     /// The value of `expression` after its filters.
-    func evaluate(_ expression: FilteredExpression) throws -> LiquidValue {
+    mutating func evaluate(_ expression: FilteredExpression) throws -> LiquidValue {
         var value = try evaluate(expression.expression)
         for call in expression.filters {
             value = try apply(call, to: value)
@@ -31,7 +31,7 @@ extension Renderer {
 
     /// A range. Two literal bounds are read as Shopify reads them when it parses the range, with Ruby's `to_i`, which
     /// truncates a double; a range with a variable bound is read as it renders, where a double is an error.
-    private func range(_ lower: Expression, _ upper: Expression) throws -> LiquidRange {
+    private mutating func range(_ lower: Expression, _ upper: Expression) throws -> LiquidRange {
         guard case .literal(let first) = lower, case .literal(let last) = upper else {
             return LiquidRange(try rangeBound(lower), try rangeBound(upper))
         }
@@ -41,7 +41,7 @@ extension Renderer {
         return LiquidRange(firstBound, lastBound)
     }
 
-    private func rangeBound(_ expression: Expression) throws -> Int {
+    private mutating func rangeBound(_ expression: Expression) throws -> Int {
         guard let bound = try evaluate(expression).rangeBound else {
             throw failure(.argument, "invalid integer")
         }
@@ -49,7 +49,7 @@ extension Renderer {
     }
 
     /// An integer argument of `for`, read as Shopify's `Utils.to_integer` reads it.
-    func strictInteger(_ value: LiquidValue) throws -> Int {
+    mutating func strictInteger(_ value: LiquidValue) throws -> Int {
         guard let integer = value.strictInteger else {
             throw failure(.argument, "invalid integer")
         }
@@ -57,7 +57,7 @@ extension Renderer {
     }
 
     /// An integer argument of `tablerow`, read with Ruby's `to_i`.
-    func truncatedInteger(_ value: LiquidValue) throws -> Int {
+    mutating func truncatedInteger(_ value: LiquidValue) throws -> Int {
         guard let integer = value.truncatedInteger else {
             throw failure(.argument, "invalid integer")
         }
@@ -69,7 +69,7 @@ extension Renderer {
     /// Calls a filter, counting a point for the call, the cost of what it returns, which is checked against
     /// ``LiquidLimits/maxAssignBytes``, and, for a standard filter, the cost of what it read, at the rate for text.
     @inline(never)
-    private func apply(_ call: FilterCall, to input: LiquidValue) throws -> LiquidValue {
+    private mutating func apply(_ call: FilterCall, to input: LiquidValue) throws -> LiquidValue {
         try countNode()
         let arguments = call.positional.isEmpty && call.keyword.isEmpty ? Self.noArguments : try arguments(of: call)
         let result: LiquidValue
@@ -87,7 +87,7 @@ extension Renderer {
         return result
     }
 
-    private func run(
+    private mutating func run(
         _ filter: Filter, _ input: LiquidValue, _ arguments: FilterArguments, work: inout Int
     ) throws -> LiquidValue {
         guard let metered = filter.metered else {
@@ -98,10 +98,10 @@ extension Renderer {
         return try metered(input, arguments, context, &work)
     }
 
-    private func arguments(of call: FilterCall) throws -> FilterArguments {
+    private mutating func arguments(of call: FilterCall) throws -> FilterArguments {
         // Each argument is evaluated, so each scores a point, however many a filter accepts.
         try charge(call.positional.count + call.keyword.count)
-        let positional = try call.positional.map(evaluate)
+        let positional = try call.positional.map { try evaluate($0) }
         var keyword = LiquidObject()
         for argument in call.keyword {
             keyword[argument.name] = try evaluate(argument.value)
@@ -110,7 +110,7 @@ extension Renderer {
     }
 
     /// Throws when `value` alone is larger than ``LiquidLimits/maxAssignBytes`` allows.
-    func checkAssignCost(of value: LiquidValue, at offset: Int? = nil) throws {
+    mutating func checkAssignCost(of value: LiquidValue, at offset: Int? = nil) throws {
         guard value.assignCost <= state.limits.maxAssignBytes else {
             throw failure(
                 .limitExceeded(.assignBytes),
@@ -122,13 +122,13 @@ extension Renderer {
 
     /// The value as Ruby's `to_s` writes it, as a key: scalars as they are output, arrays and objects as Ruby
     /// inspects them, counting each element and bounded by ``LiquidLimits/maxAssignBytes``.
-    func rubyString(_ value: LiquidValue) throws -> String {
+    mutating func rubyString(_ value: LiquidValue) throws -> String {
         if let piece = value.outputPiece {
             return piece.text
         }
         var text = OutputBuffer.assignment(limit: state.limits.maxAssignBytes)
         do {
-            try RubyInspection.write(value, visit: countNode) { piece in
+            try RubyInspection.write(value, visit: { try countNode() }) { piece in
                 guard text.append(piece) else {
                     throw failure(
                         .limitExceeded(.assignBytes),

@@ -33,7 +33,7 @@ extension Renderer {
     ///
     /// Under ``OutputEscaping/html`` the body's values were already escaped as they were written, so the captured
     /// text is safe: writing it again must not escape it twice.
-    func renderCapture(_ node: CaptureNode) throws -> RenderSignal {
+    mutating func renderCapture(_ node: CaptureNode) throws -> RenderSignal {
         try enter(node.sourceOffset)
         beginAside(.assignment(limit: state.remainingAssignBytes))
         let signal = try renderBlock(node.body)
@@ -42,7 +42,7 @@ extension Renderer {
     }
 
     @inline(never)
-    private func finishCapture(_ node: CaptureNode) throws {
+    private mutating func finishCapture(_ node: CaptureNode) throws {
         let text = endAside()
         state.offset = node.sourceOffset
         try chargeAssignment(text.utf8.count)

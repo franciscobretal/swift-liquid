@@ -59,7 +59,7 @@ extension ExpressionParser {
 extension Renderer {
     /// `cycle`: writes the next of its values, keeping its position under its group, or, without one, under its
     /// literal values or the tag itself, as Shopify does.
-    func renderCycle(_ node: CycleNode) throws {
+    mutating func renderCycle(_ node: CycleNode) throws {
         try enter(node.sourceOffset)
         let key = try cycleKey(node)
         try chargeHashing(of: key)
@@ -80,13 +80,13 @@ extension Renderer {
 
     /// Finding and storing a position hashes its key, which is text as long as the group, the literal values or the
     /// name of the template the tag is in: 50,000 literal values made each run of the tag take almost a millisecond.
-    private func chargeHashing(of key: CycleKey) throws {
+    private mutating func chargeHashing(of key: CycleKey) throws {
         switch key {
         case .group(_, let key), .literals(let key), .tag(let key, _): try chargeName(key.text)
         }
     }
 
-    private func cycleKey(_ node: CycleNode) throws -> CycleKey {
+    private mutating func cycleKey(_ node: CycleNode) throws -> CycleKey {
         if let group = node.group {
             let value = try evaluate(group).resolvedForOutput
             return .group(kind: value.kindNumber, text: ByteKey(text: try rubyString(value)))

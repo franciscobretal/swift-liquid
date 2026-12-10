@@ -1,7 +1,7 @@
 extension Renderer {
     /// Whether `condition` holds. `and` and `or` group to the right with no precedence, as in Shopify, so reading
     /// from the left, `and` stops at a false comparison and `or` at a true one.
-    func holds(_ condition: Condition) throws -> Bool {
+    mutating func holds(_ condition: Condition) throws -> Bool {
         var result = try holds(condition.first)
         for link in condition.rest {
             switch link.logicalOperator {
@@ -13,14 +13,16 @@ extension Renderer {
         return result
     }
 
-    private func holds(_ comparison: Comparison) throws -> Bool {
+    private mutating func holds(_ comparison: Comparison) throws -> Bool {
         switch comparison {
         case .value(let expression): return try evaluate(expression).resolvedForOutput.isTruthy
         case .binary(let left, let comparison, let right): return try compare(left, comparison, right)
         }
     }
 
-    private func compare(_ left: Expression, _ comparison: ComparisonOperator, _ right: Expression) throws -> Bool {
+    private mutating func compare(_ left: Expression, _ comparison: ComparisonOperator, _ right: Expression) throws
+        -> Bool
+    {
         switch comparison {
         case .equal: return try equal(left, right)
         case .notEqual: return try !equal(left, right)
@@ -32,7 +34,7 @@ extension Renderer {
 
     /// An operator lax mode parsed but cannot apply: both sides are evaluated first, as Ruby evaluates them before it
     /// looks the operator up, so an error on either side is the one raised.
-    private func unknownOperator(_ spelling: String, _ left: Expression, _ right: Expression) throws -> Bool {
+    private mutating func unknownOperator(_ spelling: String, _ left: Expression, _ right: Expression) throws -> Bool {
         _ = try evaluate(left)
         _ = try evaluate(right)
         throw failure(.argument, "Unknown operator \(spelling)")
@@ -40,7 +42,7 @@ extension Renderer {
 
     /// Liquid's `==`, under which `empty` and `blank` on either side test the other side. Every comparison counts
     /// a point, and comparing arrays, objects or long strings counts one per element and the cost of the text.
-    func equal(_ left: Expression, _ right: Expression) throws -> Bool {
+    mutating func equal(_ left: Expression, _ right: Expression) throws -> Bool {
         switch (left, right) {
         case (.empty, .empty), (.empty, .blank), (.blank, .empty), (.blank, .blank):
             try countNode()
@@ -56,7 +58,7 @@ extension Renderer {
     }
 
     /// Whether two values are equal, charged for the work.
-    func equal(_ left: LiquidValue, _ right: LiquidValue) throws -> Bool {
+    mutating func equal(_ left: LiquidValue, _ right: LiquidValue) throws -> Bool {
         let start = state.remainingScore
         var budget = start
         let result = try traversing { try left.liquidEquals(right, budget: &budget) }
@@ -64,14 +66,14 @@ extension Renderer {
         return result
     }
 
-    private func isBlank(_ value: LiquidValue) throws -> Bool {
+    private mutating func isBlank(_ value: LiquidValue) throws -> Bool {
         try charge(1 + LiquidValue.textCost(value.stringValue?.utf8.count ?? 0))
         return value.isLiquidBlank
     }
 
     /// `contains`. Shopify reads `empty` and `blank` as their text, which is empty, on the right of a string, so a
     /// string contains them; anything else contains neither, and neither contains anything.
-    private func contains(_ left: Expression, _ right: Expression) throws -> Bool {
+    private mutating func contains(_ left: Expression, _ right: Expression) throws -> Bool {
         switch (left, right) {
         case (.empty, _), (.blank, _):
             try countNode()
@@ -84,7 +86,7 @@ extension Renderer {
         }
     }
 
-    private func contains(_ container: LiquidValue, _ element: LiquidValue) throws -> Bool {
+    private mutating func contains(_ container: LiquidValue, _ element: LiquidValue) throws -> Bool {
         let start = state.remainingScore
         var budget = start
         let result = try traversing { try container.liquidContains(element, budget: &budget) }
@@ -93,7 +95,7 @@ extension Renderer {
     }
 
     /// Runs a walk over values, turning a value nested too deeply into a render error located here.
-    private func traversing(_ walk: () throws -> Bool) throws -> Bool {
+    private mutating func traversing(_ walk: () throws -> Bool) throws -> Bool {
         do {
             return try walk()
         } catch let failure as ValueTraversalFailure {
@@ -101,7 +103,7 @@ extension Renderer {
         }
     }
 
-    private func order(_ left: Expression, _ right: Expression) throws -> LiquidValue.Order? {
+    private mutating func order(_ left: Expression, _ right: Expression) throws -> LiquidValue.Order? {
         try countNode()
         guard !left.isMethodLiteral, !right.isMethodLiteral else {
             return nil

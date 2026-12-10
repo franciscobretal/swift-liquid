@@ -29,21 +29,22 @@ public struct RenderContext: ~Copyable {
     /// the enclosing loop.
     public var interrupt: LiquidInterrupt?
 
-    private let renderer: Renderer
+    /// Where the renderer is while the node renders.
+    private let host: RenderHost
     /// The offset of the node's tag, where errors are located.
     private let offset: Int
     /// The first error an operation threw, which fails the render whatever the node does with it.
     private(set) var failure: (any Error)?
 
-    init(renderer: Renderer, offset: Int) {
-        self.renderer = renderer
+    init(host: RenderHost, offset: Int) {
+        self.host = host
         self.offset = offset
     }
 
     /// What filters see of this render: its limits with any per-render overrides, the moment and UTC offset dates
     /// use, the output escaping, and the host's registers.
     public var filterContext: FilterContext {
-        renderer.state.filterContext
+        host.renderer.state.filterContext
     }
 
     // MARK: Values
@@ -58,8 +59,8 @@ public struct RenderContext: ~Copyable {
     /// - Throws: ``LiquidError`` when a limit is reached, a filter fails or, in ``UndefinedMode/strict``, a variable
     ///   is undefined.
     public mutating func evaluate(_ expression: LiquidExpression) throws -> LiquidValue {
-        let renderer = self.renderer
-        return try perform { try renderer.evaluateCustom(expression) }
+        let host = self.host
+        return try perform { try host.renderer.evaluateCustom(expression) }
     }
 
     /// Sets the variable `name` in the template's outermost scope, as `{% assign %}` does, so that the rest of the
@@ -70,8 +71,8 @@ public struct RenderContext: ~Copyable {
     ///   - name: The variable's name.
     /// - Throws: ``LiquidError`` of kind ``LimitKind/assignBytes`` when the render has assigned too much.
     public mutating func assign(_ value: LiquidValue, to name: String) throws {
-        let renderer = self.renderer
-        try perform { try renderer.assignCustom(value, to: name) }
+        let host = self.host
+        try perform { try host.renderer.assignCustom(value, to: name) }
     }
 
     /// The host's value for `key`, from ``RenderOptions/registers`` or set by a tag earlier in the render.
@@ -79,12 +80,12 @@ public struct RenderContext: ~Copyable {
     /// Registers hold what tags share during one render, such as a counter or a service the host passes in. A
     /// partial rendered with `render` reads its caller's registers, and what it sets stays inside it.
     public subscript(register key: String) -> (any Sendable)? {
-        get { renderer.state.registers.custom[key] }
+        get { host.renderer.state.registers.custom[key] }
         set {
             // Through a local: Swift 6.0 to 6.4 emit invalid code under the thread sanitizer for a write through a
             // stored reference of a noncopyable value.
-            let renderer = self.renderer
-            renderer.state.registers.custom[key] = newValue
+            let host = self.host
+            host.renderer.state.registers.custom[key] = newValue
         }
     }
 
@@ -96,8 +97,8 @@ public struct RenderContext: ~Copyable {
     /// - Parameter value: The value; pass ``LiquidValue/safe(_:)`` for HTML that must be written as it is.
     /// - Throws: ``LiquidError`` when the output, or the text a `capture` collects, grows past its limit.
     public mutating func write(_ value: LiquidValue) throws {
-        let renderer = self.renderer
-        try perform { try renderer.writeCustom(value) }
+        let host = self.host
+        try perform { try host.renderer.writeCustom(value) }
     }
 
     // MARK: Bodies
@@ -120,7 +121,7 @@ public struct RenderContext: ~Copyable {
         }
         // Not through `perform`: this call stays on the stack while the body renders, so it keeps its frame small.
         do {
-            interrupt = LiquidInterrupt(try renderer.renderCustomBody(body, with: variables, at: offset))
+            interrupt = LiquidInterrupt(try host.renderer.renderCustomBody(body, with: variables, at: offset))
         } catch {
             failure = error
             throw error
@@ -147,7 +148,7 @@ public struct RenderContext: ~Copyable {
             return .string("")
         }
         do {
-            let (text, signal) = try renderer.captureCustomBody(body, with: variables, at: offset)
+            let (text, signal) = try host.renderer.captureCustomBody(body, with: variables, at: offset)
             interrupt = LiquidInterrupt(signal)
             return text
         } catch {
@@ -195,8 +196,8 @@ public struct RenderContext: ~Copyable {
     ///
     /// - Throws: ``LiquidError`` of kind ``LimitKind/loopIterations`` past the limit.
     public mutating func countIteration() throws {
-        let renderer = self.renderer
-        try perform { try renderer.countIteration() }
+        let host = self.host
+        try perform { try host.renderer.countIteration() }
     }
 
     /// Throws the first error, and otherwise scores the point every body rendered or captured costs, which checks the
@@ -204,7 +205,7 @@ public struct RenderContext: ~Copyable {
     private mutating func chargeCall() throws {
         try throwIfFailed()
         do {
-            try renderer.countNode()
+            try host.renderer.countNode()
         } catch {
             failure = error
             throw error

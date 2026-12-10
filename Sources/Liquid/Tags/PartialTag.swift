@@ -77,7 +77,7 @@ extension Renderer {
     /// `render`: renders the partial in an isolated scope that holds only its arguments, its `with` value (or one
     /// element per render with `for`) and the globals. Its assignments, counters, registers and any `break` stay
     /// inside it, and `include` is not allowed within it, as in Shopify.
-    func renderPartial(_ node: PartialNode) throws {
+    mutating func renderPartial(_ node: PartialNode) throws {
         let call = try startRender(node)
         guard let elements = call.elements else {
             return try renderIsolated(call, value: call.value, loop: nil)
@@ -95,7 +95,7 @@ extension Renderer {
     }
 
     @inline(never)
-    private func startRender(_ node: PartialNode) throws -> PartialCall {
+    private mutating func startRender(_ node: PartialNode) throws -> PartialCall {
         try enter(node.sourceOffset)
         let name = try partialName(node.name, tag: "render")
         try chargeName(name, times: Self.nameUses)
@@ -114,7 +114,7 @@ extension Renderer {
             elements: iterates ? LoopSegment(value, from: 0, to: nil) : nil, scopeCost: scopeCost)
     }
 
-    private func renderIsolated(_ call: PartialCall, value: LiquidValue, loop: Int?) throws {
+    private mutating func renderIsolated(_ call: PartialCall, value: LiquidValue, loop: Int?) throws {
         try charge(call.scopeCost)
         let saved = isolate(call, value: value, loop: loop)
         _ = try renderPartialBody(call.partial, name: call.name)
@@ -123,7 +123,7 @@ extension Renderer {
     }
 
     @inline(never)
-    private func isolate(_ call: PartialCall, value: LiquidValue, loop: Int?) -> IsolatedScope {
+    private mutating func isolate(_ call: PartialCall, value: LiquidValue, loop: Int?) -> IsolatedScope {
         var frame = Frame(loop: loop.map { Frame.LoopObject(isTablerow: false, index: $0) })
         if loop == nil, call.binding?.isFor == true {
             // `for` over a value that is not a collection renders once, with no loop: `forloop` is nil, as in Shopify.
@@ -153,7 +153,7 @@ extension Renderer {
     /// `include`: renders the partial in a new scope of the caller's, so it reads and assigns the caller's
     /// variables. With `with` or `for` an array renders once per element; without a value, the variable named like
     /// the partial is passed. A `break` or `continue` in the partial reaches the caller's loop.
-    func renderInclude(_ node: PartialNode) throws -> RenderSignal {
+    mutating func renderInclude(_ node: PartialNode) throws -> RenderSignal {
         let call = try startInclude(node)
         var signal = RenderSignal.normal
         let elements: [LiquidValue]
@@ -172,7 +172,7 @@ extension Renderer {
 
     /// Loads the partial, evaluates what it receives, and pushes the scope it renders in.
     @inline(never)
-    private func startInclude(_ node: PartialNode) throws -> PartialCall {
+    private mutating func startInclude(_ node: PartialNode) throws -> PartialCall {
         try enter(node.sourceOffset)
         guard environment.allowsInclude, state.includeAllowed else {
             throw failure(.render, "include usage is not allowed in this context")
@@ -195,7 +195,7 @@ extension Renderer {
     }
 
     @inline(never)
-    private func beginInclusion(of element: LiquidValue, _ call: PartialCall, at offset: Int) throws {
+    private mutating func beginInclusion(of element: LiquidValue, _ call: PartialCall, at offset: Int) throws {
         if case .array = call.value {
             state.offset = offset
             try countIteration()
@@ -204,7 +204,7 @@ extension Renderer {
         state.frames[state.frames.count - 1].variables[ByteKey(text: call.alias)] = element
     }
 
-    private func evaluate(_ arguments: [KeywordArgument]) throws -> [(String, LiquidValue)] {
+    private mutating func evaluate(_ arguments: [KeywordArgument]) throws -> [(String, LiquidValue)] {
         try arguments.map { argument in
             try chargeName(argument.name)
             return (argument.name, try evaluate(argument.value))
@@ -213,7 +213,7 @@ extension Renderer {
 
     /// The partial's name: a literal, or for `include`, a variable holding a string, safe or not, since a name
     /// captured under HTML escaping is safe.
-    private func partialName(_ name: PartialName, tag: String) throws -> String {
+    private mutating func partialName(_ name: PartialName, tag: String) throws -> String {
         switch name {
         case .literal(let literal): return literal
         case .dynamic(let expression):
@@ -225,7 +225,7 @@ extension Renderer {
     }
 
     /// Renders a partial's nodes as part of this render, counting it against the nesting bound.
-    private func renderPartialBody(_ partial: Template, name: String) throws -> RenderSignal {
+    private mutating func renderPartialBody(_ partial: Template, name: String) throws -> RenderSignal {
         let caller = try enterPartial(partial, name: name)
         let signal = try renderBlock(partial.nodes)
         state.nesting -= Renderer.partialNesting
@@ -237,7 +237,7 @@ extension Renderer {
     /// Enters the partial, scoring ``partialEntryCost`` points each time for setting up its scope, so a template
     /// that renders a partial many times over is bounded by the score however little each entry renders.
     @inline(never)
-    private func enterPartial(_ partial: Template, name: String) throws -> (Template, Int) {
+    private mutating func enterPartial(_ partial: Template, name: String) throws -> (Template, Int) {
         try checkPartialDepth()
         try charge(Self.partialEntryCost)
         try openNesting(Renderer.partialNesting)
@@ -249,7 +249,7 @@ extension Renderer {
 
     /// Throws when entering one more partial would nest past ``LiquidLimits/maxPartialDepth``. A partial may render
     /// itself, as recursive menus and comment threads do; this limit and the nesting bound end the recursion.
-    private func checkPartialDepth() throws {
+    private mutating func checkPartialDepth() throws {
         guard state.partials.count < state.limits.maxPartialDepth else {
             throw failure(
                 .limitExceeded(.partialDepth),
@@ -259,7 +259,7 @@ extension Renderer {
 
     /// The partial called `name`: loaded once per render from the environment's ``PartialSource``, after the depth
     /// is checked, and parsed within the render's limits, its bytes counted towards the render score.
-    private func loadPartial(_ name: String) throws -> Template {
+    private mutating func loadPartial(_ name: String) throws -> Template {
         try checkPartialDepth()
         if let loaded = state.loadedPartials[ByteKey(text: name)] {
             return loaded
@@ -279,7 +279,7 @@ extension Renderer {
         return partial
     }
 
-    private func template(from content: PartialContent?, name: String) throws -> Template {
+    private mutating func template(from content: PartialContent?, name: String) throws -> Template {
         switch content {
         case .template(let template):
             return template
