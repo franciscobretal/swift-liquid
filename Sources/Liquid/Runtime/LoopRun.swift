@@ -5,7 +5,7 @@ struct LoopRun {
     /// The loop's position on ``RenderState/loops``.
     let loopIndex: Int
     /// The variable each element is set to.
-    let variable: String
+    let variable: Name
     /// The body rendered per element.
     let body: [Node]
     /// Whether each element renders as a `tablerow` cell.

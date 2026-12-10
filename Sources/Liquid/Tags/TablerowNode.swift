@@ -1,7 +1,7 @@
 /// `{% tablerow variable in collection %}…{% endtablerow %}`.
 package struct TablerowNode: Sendable {
     /// The loop variable.
-    package let variable: String
+    package let variable: Name
     /// What is iterated.
     package let collection: Expression
     /// `cols:`, if given.

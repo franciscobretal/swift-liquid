@@ -29,8 +29,8 @@ final class Renderer {
     /// The global named `name`, matched by its bytes. An ASCII name is looked up as it is, since `String` hashes and
     /// compares ASCII byte for byte; any other name in a table keyed by bytes, so a name the data spells with a long
     /// run of combining marks is hashed in one pass rather than normalised first.
-    func global(_ name: String) -> LiquidValue? {
-        name.isASCII ? globals[name] : globalsByBytes[ByteKey(text: name)]
+    func global(_ name: Name) -> LiquidValue? {
+        name.isASCII ? globals[name.text] : globalsByBytes[ByteKey(text: name.text)]
     }
 
     private init(environment: Environment, globals: [String: LiquidValue], state: RenderState) {

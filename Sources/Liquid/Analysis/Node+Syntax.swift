@@ -49,8 +49,8 @@ extension Node {
         case .increment(let node), .decrement(let node): node.name
         case .assign(let node): node.name
         case .capture(let node): node.name
-        case .for(let node): node.variable
-        case .tablerow(let node): node.variable
+        case .for(let node): node.variable.text
+        case .tablerow(let node): node.variable.text
         case .render(let node), .include(let node): node.alias
         default: nil
         }
@@ -114,7 +114,7 @@ extension Node {
         case .case(let node): node.children
         case .for(let node): node.children
         case .tablerow(let node):
-            [.action(.pushScope([node.variable, "tablerowloop"]))] + WalkItem.possibly(node.body.walkItems)
+            [.action(.pushScope([node.variable.text, "tablerowloop"]))] + WalkItem.possibly(node.body.walkItems)
                 + [.action(.popScope)]
         case .custom(let custom): custom.children
         default: []
@@ -188,7 +188,7 @@ extension ForNode {
     /// The loop body in a scope of its own, which may run or not, then the `else` clause, which may run or not.
     fileprivate var children: [WalkItem] {
         let loop =
-            [.action(.pushScope([variable, "forloop"]))] + WalkItem.possibly(body.walkItems) + [.action(.popScope)]
+            [.action(.pushScope([variable.text, "forloop"]))] + WalkItem.possibly(body.walkItems) + [.action(.popScope)]
         guard let elseBody else {
             return loop
         }

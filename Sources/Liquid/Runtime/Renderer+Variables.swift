@@ -19,25 +19,21 @@ extension Renderer {
 
     @inline(never)
     private func root(_ path: VariablePath) throws -> Reached? {
-        try rootName(path.root).flatMap(find)
+        switch path.root {
+        case .key(let name), .command(let name): return try find(name)
+        case .index: return nil
+        case .expression(let expression): return try evaluate(expression).stringValue.flatMap { try find(Name($0)) }
+        }
     }
 
     /// The value of the variable `name` as `include` reads it when given no value: `nil` when it does not exist.
     func variable(named name: String) throws -> LiquidValue {
-        try find(name).map(value) ?? .null
-    }
-
-    private func rootName(_ root: PathSegment) throws -> String? {
-        switch root {
-        case .key(let name), .command(let name): return name
-        case .index: return nil
-        case .expression(let expression): return try evaluate(expression).stringValue
-        }
+        try find(Name(name)).map(value) ?? .null
     }
 
     private func key(of segment: PathSegment) throws -> LiquidValue {
         switch segment {
-        case .key(let key), .command(let key): .string(key)
+        case .key(let key), .command(let key): .string(key.text)
         case .index(let index): .int(index)
         case .expression(let expression): try evaluate(expression)
         }
@@ -49,26 +45,52 @@ extension Renderer {
     ///
     /// Each scope searched is a hash lookup, so a read deep inside nested loops and partials costs in proportion to
     /// their depth, and scores so past ``freeScopes``.
-    private func find(_ name: String) throws -> Reached? {
+    private func find(_ name: Name) throws -> Reached? {
         try chargeName(name, times: state.frames.count + Self.tablesPastScopes)
-        var searched = 0
-        let key = ByteKey(text: name)
-        for frame in state.frames.reversed() {
-            if let value = frame.variables[key] {
-                try chargeSearch(of: searched)
-                return .value(value)
-            }
-            if let loop = frame.loop, loop.name.hasSameBytes(as: name) {
-                try chargeSearch(of: searched)
-                return .loop(loop.index)
-            }
-            searched += 1
-        }
+        let (found, searched) = findInScopes(name)
         try chargeSearch(of: searched)
-        if let counter = state.counters[key] {
+        if let found {
+            return found
+        }
+        if !state.counters.isEmpty, let counter = state.counters[ByteKey(text: name.text)] {
             return .value(.int(counter))
         }
         return global(name).map(Reached.value)
+    }
+
+    /// What `name` reads in the scopes, searched from the innermost out, and how many scopes were searched before
+    /// the one that holds it: all of them when none does.
+    ///
+    /// A scope answers with its loop variable, then a variable set in it, then its loop object. A table that holds
+    /// nothing is not searched, so a read inside loops hashes its name only for the scopes that hold variables. Each
+    /// field is read where the scope is stored: a scope is never copied to be searched.
+    private func findInScopes(_ name: Name) -> (found: Reached?, searched: Int) {
+        var searched = 0
+        while searched < state.frames.count {
+            let index = state.frames.count - 1 - searched
+            if let elementName = state.frames[index].elementName, elementName.hasSameBytes(as: name) {
+                return (.value(state.frames[index].element), searched)
+            }
+            if !state.frames[index].variables.isEmpty,
+                let value = state.frames[index].variables[ByteKey(text: name.text)]
+            {
+                return (.value(value), searched)
+            }
+            if let loop = state.frames[index].loop, loop.isNamed(name.text) {
+                return (.loop(loop.index), searched)
+            }
+            searched += 1
+        }
+        return (nil, searched)
+    }
+
+    /// Scores the hashing of a name the template spells `times` over, as ``chargeName(_:times:)-(String,_)`` does,
+    /// from the cost worked out when it was parsed.
+    func chargeName(_ name: Name, times: Int = 1) throws {
+        guard name.cost > 0 else {
+            return
+        }
+        try charge(name.cost.multipliedReportingOverflow(by: times).overflow ? Int.max : name.cost * times)
     }
 
     /// Scores the hashing of a name from the template `times` over, as text read: a name is hashed whole each time
@@ -100,6 +122,11 @@ extension Renderer {
 
     @inline(never)
     private func step(_ reached: Reached, _ segment: PathSegment) throws -> Reached? {
+        // The common step, a key read from an object, without the key made a value first.
+        if case .key(let name) = segment, case .value(.object(let object)) = reached {
+            try chargeName(name)
+            return object.value(for: name).map(Reached.value)
+        }
         let key = try key(of: segment)
         if let text = key.stringValue {
             try chargeName(text)
@@ -190,7 +217,7 @@ extension Renderer {
     private static func describe(_ path: VariablePath) -> String {
         ([path.root] + path.lookups).enumerated().map { position, segment in
             switch segment {
-            case .key(let key), .command(let key): position == 0 ? key : ".\(key)"
+            case .key(let key), .command(let key): position == 0 ? key.text : ".\(key.text)"
             case .index(let index): "[\(index)]"
             case .expression: "[…]"
             }

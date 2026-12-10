@@ -24,7 +24,7 @@ struct TablerowBuilder: BlockBuilder {
 
     func build(parser: Parser) -> ParsedNode {
         let node = TablerowNode(
-            variable: header.variable,
+            variable: Name(header.variable),
             collection: header.collection,
             columns: header.columns,
             limit: header.limit,

@@ -33,7 +33,7 @@ struct ForBuilder: BlockBuilder {
 
     func build(parser: Parser) -> ParsedNode {
         let node = ForNode(
-            variable: header.variable,
+            variable: Name(header.variable),
             collection: header.collection,
             limit: header.limit,
             offset: header.offset,
@@ -178,13 +178,13 @@ extension Renderer {
 
     /// Pushes the loop and a scope holding its object, ready for ``renderLoop(_:)``.
     @inline(never)
-    func startLoop(_ segment: LoopSegment, _ loop: LoopState, variable: String, body: [Node], sourceOffset: Int)
+    func startLoop(_ segment: LoopSegment, _ loop: LoopState, variable: Name, body: [Node], sourceOffset: Int)
         -> LoopRun
     {
         let index = state.loops.count
         state.loops.append(loop)
         let isTablerow = loop.isTablerow
-        state.frames.append(Frame(loop: (isTablerow ? "tablerowloop" : "forloop", index)))
+        state.frames.append(Frame(loopAt: index, isTablerow: isTablerow, variable: variable))
         return LoopRun(
             segment: segment, loopIndex: index, variable: variable, body: body, isTablerow: isTablerow,
             sourceOffset: sourceOffset)
@@ -214,6 +214,6 @@ extension Renderer {
         try countIteration()
         state.loops[run.loopIndex].index0 = position
         try chargeName(run.variable)
-        state.frames[state.frames.count - 1].variables[ByteKey(text: run.variable)] = run.segment.element(at: position)
+        state.frames[state.frames.count - 1].element = run.segment.element(at: position)
     }
 }

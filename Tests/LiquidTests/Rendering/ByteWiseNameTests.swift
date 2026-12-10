@@ -24,6 +24,52 @@ struct ByteWiseNameTests {
         #expect(try Rendering.render("{% for i in (1..1) %}{{ forloop[d] }}{% endfor %}", globals) == "")
     }
 
+    /// The Kelvin sign is canonically equivalent to the letter K, so `String` holds them equal, and one is ASCII:
+    /// the comparisons that skip the byte check for ASCII text must still tell them apart.
+    private static let kelvin = "\u{212A}"
+
+    @Test func aNameEquivalentToAnASCIINameIsAnotherName() throws {
+        #expect(Self.kelvin == "K")
+        let kelvinKey = LiquidValue.object(LiquidObject([(Self.kelvin, .string("kelvin"))]))
+        let both = LiquidValue.object(LiquidObject([(Self.kelvin, .string("kelvin")), ("K", .string("letter"))]))
+        let letterKey = LiquidValue.object(LiquidObject([("K", .string("letter"))]))
+        let globals: [String: LiquidValue] = [
+            "kelvin": kelvinKey, "both": both, "letter": letterKey, Self.kelvin: "global", "name": .string(Self.kelvin),
+        ]
+        #expect(try Rendering.render("{{ kelvin.K }}|{{ both.K }}|{{ letter.K }}", globals) == "|letter|letter")
+        let bracketed = "{{ kelvin['\(Self.kelvin)'] }}|{{ both['\(Self.kelvin)'] }}|{{ letter['\(Self.kelvin)'] }}"
+        #expect(try Rendering.render(bracketed, globals) == "kelvin|kelvin|")
+        #expect(
+            try Rendering.render("{{ kelvin[name] }}|{{ both[name] }}|{{ letter[name] }}", globals) == "kelvin|kelvin|")
+        // The loop variable `K` is not what the Kelvin sign reads, here the global.
+        #expect(
+            try Rendering.render("{% for K in (1..2) %}{{ K }}{{ ['\(Self.kelvin)'] }} {% endfor %}", globals)
+                == "1global 2global ")
+    }
+
+    @Test func objectKeysMatchByBytesHoweverManyTheObjectHolds() throws {
+        for count in [1, 8, 9, 40] {
+            var pairs: [(String, LiquidValue)] = (0..<count - 1).map { ("key\($0)", .int($0)) }
+            pairs.append((Self.precomposed, .string("precomposed")))
+            let object = LiquidValue.object(LiquidObject(pairs))
+            let ascii = LiquidValue.object(LiquidObject(pairs.dropLast() + [("e", .string("plain"))]))
+            let globals: [String: LiquidValue] = ["o": object, "a": ascii, "d": .string(Self.decomposed)]
+            let source = "{{ o['\(Self.precomposed)'] }}|{{ o['\(Self.decomposed)'] }}|{{ o[d] }}|{{ o.e }}|{{ a.e }}"
+            #expect(try Rendering.render(source, globals) == "precomposed||||plain", "with \(count) keys")
+            #expect(
+                try Rendering.render("{{ a['\(Self.precomposed)'] }}|{{ a.key0 }}", globals) == (count > 1 ? "|0" : "|")
+            )
+        }
+    }
+
+    @Test func aLoopObjectIsReadOnlyByItsExactName() throws {
+        let globals: [String: LiquidValue] = ["forloo": "x", "forloops": "y", "tablerowloo": "z"]
+        let source = "{% for i in (1..1) %}{{ forloop.index }}{{ forloo }}{{ forloops }}{{ tablerowloop }}{% endfor %}"
+        #expect(try Rendering.render(source, globals) == "1xy")
+        let row = "{% tablerow i in (1..1) %}{{ tablerowloop.index }}{{ tablerowloo }}{{ forloop }}{% endtablerow %}"
+        #expect(try Rendering.render(row, globals).contains("1z<"))
+    }
+
     @Test func cycleGroupsAndUniqTellPrecomposedAndDecomposedApart() throws {
         let globals: [String: LiquidValue] = ["p": .string(Self.precomposed), "d": .string(Self.decomposed)]
         #expect(try Rendering.render("{% cycle p: 1, 2 %}{% cycle d: 1, 2 %}", globals) == "11")

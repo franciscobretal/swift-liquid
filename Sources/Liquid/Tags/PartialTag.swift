@@ -124,7 +124,7 @@ extension Renderer {
 
     @inline(never)
     private func isolate(_ call: PartialCall, value: LiquidValue, loop: Int?) -> IsolatedScope {
-        var frame = Frame(loop: loop.map { ("forloop", $0) })
+        var frame = Frame(loop: loop.map { Frame.LoopObject(isTablerow: false, index: $0) })
         if loop == nil, call.binding?.isFor == true {
             // `for` over a value that is not a collection renders once, with no loop: `forloop` is nil, as in Shopify.
             frame.variables[ByteKey(text: "forloop")] = .null

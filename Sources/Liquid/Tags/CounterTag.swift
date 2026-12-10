@@ -20,7 +20,7 @@ extension Renderer {
     static let counterNameUses = 3
 
     private func initialCounter(_ name: String) -> Int {
-        guard case .int(let value)? = global(name) else {
+        guard case .int(let value)? = global(Name(name)) else {
             return 0
         }
         return value

@@ -1,7 +1,7 @@
 /// `{% for variable in collection %}…{% else %}…{% endfor %}`.
 package struct ForNode: Sendable {
     /// The loop variable.
-    package let variable: String
+    package let variable: Name
     /// What is iterated: a path or a range.
     package let collection: Expression
     /// `limit:`, if given.
