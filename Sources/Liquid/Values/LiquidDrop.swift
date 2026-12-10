@@ -6,6 +6,12 @@
 ///
 /// Wrap a drop in ``AnyLiquidDrop`` to pass it as a ``LiquidValue/drop(_:)``. <doc:WorkingWithValues> has an
 /// example.
+///
+/// A drop runs host code each time a template reads it, so each key read scores a point of
+/// ``LiquidLimits/maxRenderScore``. What it returns is bounded as any value is: text against the output and assign
+/// limits, ``liquidElements`` against ``LiquidLimits/maxLoopIterations`` when a loop reads them, and a value nested
+/// too deeply, such as one that contains the drop itself, fails the render rather than recursing. Return elements
+/// and values you already hold: the engine bounds what a template does with them, not what they cost to build.
 public protocol LiquidDrop: AnyObject, Sendable {
     /// The value for `key`, or `nil` when the drop has none.
     func value(for key: String) -> LiquidValue?
