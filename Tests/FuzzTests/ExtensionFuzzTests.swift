@@ -106,6 +106,7 @@ struct ExtensionFuzzTests {
     private func outcome(_ source: String, _ mode: SyntaxMode) -> String {
         do {
             let template = try environment(mode).parse(source)
+            #expect(template.analyze() == template.analyze(), "analysis is deterministic: \(source)")
             let output = try template.render(["a": [1, 2], "b": ["c": "<x>"], "i": 1])
             #expect(output.utf8.count <= Self.limits.maxOutputBytes)
             return "ok " + output

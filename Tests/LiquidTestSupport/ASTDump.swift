@@ -133,8 +133,8 @@ package enum ASTDump {
 
     private static func caseBlock(_ block: CaseBlock) -> String {
         switch block {
-        case .when(let values, let body): "when(\(list(values))){\(nodes(body))}"
-        case .otherwise(let body): "else{\(nodes(body))}"
+        case .when(let values, let body, _): "when(\(list(values))){\(nodes(body))}"
+        case .otherwise(let body, _): "else{\(nodes(body))}"
         }
     }
 

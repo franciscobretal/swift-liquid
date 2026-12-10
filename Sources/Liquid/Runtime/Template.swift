@@ -27,7 +27,7 @@ public struct Template: Sendable {
     /// The environment the template was parsed with, and renders with.
     let environment: Environment
     /// The source, kept to work out the line and column of a render error.
-    private let source: String
+    let source: String
 
     init(
         name: String, source: String, environment: Environment, nodes: [Node], warnings: [LiquidError],

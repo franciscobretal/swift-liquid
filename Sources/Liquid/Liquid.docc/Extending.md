@@ -226,6 +226,10 @@ let title = try site.render(options: RenderOptions(registers: ["site_name": "Exa
 
 A partial rendered with `render` reads its caller's registers, and what it sets in them stays inside it. Templates cannot read registers.
 
+### Analysis
+
+``Template/analyze(followingPartials:)`` sees inside custom tags without work from you: it reads every expression your tag's parsers returned and analyses every body. A node that assigns a variable, or renders a body with variables of its own, says so in ``LiquidNode/analyze(into:)``, so that analysis knows those reads are local. <doc:Analysis> shows how.
+
 ### Names
 
 A custom tag's name is a word of letters, digits and underscores. It may not be the name of a standard tag or one of their delimiters, such as `if`, `else` or `endif`, nor the name of another custom tag; a block's end tag follows the same rules. A block's clauses may reuse the standard clauses `else`, `elsif` and `when`, but no other tag's name. ``Environment/init(limits:syntax:undefined:outputEscaping:filters:tags:partials:allowsInclude:)`` throws ``LiquidError/Kind/argument`` for a name that breaks these rules, because a tag with it could never be reached or would silently change what a template means.
@@ -260,6 +264,7 @@ A ``PartialSource`` turns the names `render` and `include` use into templates. I
 - ``BlockClause``
 - ``LiquidExpression``
 - ``LiquidBody``
+- ``NodeAnalysis``
 
 ### Rendering
 

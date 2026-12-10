@@ -99,6 +99,8 @@ extension Renderer {
     }
 
     private func arguments(of call: FilterCall) throws -> FilterArguments {
+        // Each argument is evaluated, so each scores a point, however many a filter accepts.
+        try charge(call.positional.count + call.keyword.count)
         let positional = try call.positional.map(evaluate)
         var keyword = LiquidObject()
         for argument in call.keyword {

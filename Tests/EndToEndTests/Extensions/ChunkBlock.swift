@@ -33,6 +33,13 @@ struct ChunkBlock: LiquidBlock {
             }
             context.interrupt = nil
         }
+
+        /// The body sees each group as `chunk`, so analysis must not report it as a global.
+        func analyze(into analysis: inout NodeAnalysis) {
+            analysis.read(items)
+            analysis.read(size)
+            analysis.analyze(body, with: ["chunk"])
+        }
     }
 
     static func parse(_ parser: inout TagParser) throws -> any LiquidNode {

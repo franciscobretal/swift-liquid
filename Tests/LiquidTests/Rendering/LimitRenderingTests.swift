@@ -24,6 +24,16 @@ struct LimitRenderingTests {
         #expect(tablerow?.kind == .limitExceeded(.loopIterations))
     }
 
+    @Test func everyFilterArgumentScoresAPoint() throws {
+        let any = Filter(name: "any_arguments") { input, _ in input }
+        let arguments = (0..<100).map { "a\($0)" }.joined(separator: ", ")
+        let source = "{{ x | any_arguments: \(arguments) }}"
+        let generous = Rendering.environment(limits: LiquidLimits(maxRenderScore: 110), filters: [any])
+        #expect(try Rendering.render(source, ["x": 1], in: generous) == "1")
+        let tight = Rendering.environment(limits: LiquidLimits(maxRenderScore: 100), filters: [any])
+        #expect(Rendering.error(source, ["x": 1], in: tight)?.kind == .limitExceeded(.renderScore))
+    }
+
     @Test func renderScore() throws {
         let limits = LiquidLimits(maxRenderScore: 5)
         #expect(try Rendering.render("a{{ 1 }}b{{ 2 }}c", in: environment(limits)) == "a1b2c")

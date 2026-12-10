@@ -36,7 +36,7 @@ extension Parser {
         guard let tag = customTag(head) else {
             return nil
         }
-        var tagParser = TagParser(context: context, head: head, parts: CustomParts())
+        var tagParser = TagParser(context: context, head: head, parts: CustomParts(owner: head.offset))
         return try parseCustom(tag, &tagParser, at: head.offset, isBlank: false)
     }
 
@@ -66,6 +66,9 @@ extension Parser {
     func parseCustom(
         _ tag: any LiquidTag.Type, _ tagParser: inout TagParser, at offset: Int, isBlank: Bool
     ) throws -> ParsedNode {
+        let isBlock = tag is any LiquidBlock.Type
+        let bodies = isBlock ? [tagParser.body] + tagParser.clauses.map(\.body) : []
+        let clauses = tagParser.clauses.map { CustomClause(name: $0.name, sourceOffset: $0.parser.tagOffset) }
         let node: any LiquidNode
         do {
             node = try tag.parse(&tagParser)
@@ -77,9 +80,9 @@ extension Parser {
         } catch {
             throw ParseFailure.syntax(String(describing: error), at: offset)
         }
-        let bodies = tag is any LiquidBlock.Type ? [tagParser.body] + tagParser.clauses.map(\.body) : []
         let custom = CustomNode(
-            node: node, sourceOffset: offset, expressions: tagParser.parts.expressions, bodies: bodies)
+            name: tagParser.name, node: node, sourceOffset: offset, expressions: tagParser.parts.expressions,
+            bodies: bodies, clauses: clauses)
         return ParsedNode(node: .custom(custom), isBlank: isBlank)
     }
 

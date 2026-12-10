@@ -86,6 +86,23 @@ struct PartialRenderingTests {
         #expect(try Rendering.render(source, globals, in: environment) == expected)
     }
 
+    @Test func aRenderBindingIsSetEvenWhenNil() throws {
+        let environment = Rendering.environment(partials: ["card": "[{{ card }}][{{ item }}][{{ forloop }}]"])
+        let globals: [String: LiquidValue] = ["card": "global", "item": "global", "forloop": "global"]
+        #expect(
+            try Rendering.render("{% render 'card' with missing %}", globals, in: environment) == "[][global][global]")
+        #expect(
+            try Rendering.render("{% render 'card' with missing as item %}", globals, in: environment)
+                == "[global][][global]")
+        #expect(try Rendering.render("{% render 'card' for missing %}", globals, in: environment) == "[][global][]")
+        #expect(try Rendering.render("{% render 'card' for 5 %}", globals, in: environment) == "[5][global][]")
+        #expect(try Rendering.render("{% render 'card' %}", globals, in: environment) == "[global][global][global]")
+        // A nil value leaves an argument of the alias's name in place, as Shopify sets arguments first.
+        #expect(
+            try Rendering.render("{% render 'card' for missing as item, item: 0 %}", globals, in: environment)
+                == "[global][0][]")
+    }
+
     @Test func includeIsNotAllowedInsideRenderOrWhenDisabled() throws {
         let inRender = try #require(Rendering.error("{% render 'includer' %}", in: environment))
         #expect(inRender.kind == .render)
