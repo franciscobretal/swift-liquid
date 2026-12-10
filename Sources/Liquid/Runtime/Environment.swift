@@ -17,7 +17,9 @@
 /// behaves as Shopify does.
 ///
 /// Every environment defines the standard filters, which <doc:Filters> describes; a filter passed to it with a
-/// standard filter's name replaces that filter.
+/// standard filter's name replaces that filter, and of two filters passed with one name the last one wins. Custom
+/// tags and blocks are added with ``init(limits:syntax:undefined:outputEscaping:filters:tags:partials:allowsInclude:)``;
+/// <doc:Extending> describes every extension point.
 public struct Environment: Sendable {
     /// The bounds every parse and render runs within.
     public private(set) var limits: LiquidLimits
@@ -29,8 +31,10 @@ public struct Environment: Sendable {
     public let outputEscaping: OutputEscaping
     /// Every filter available, the standard set and the host's, by name.
     public let filters: [String: Filter]
-    /// The host's custom tags, by name.
+    /// The host's custom tags and blocks, by name.
     public private(set) var tags: [String: any LiquidTag.Type]
+    /// The clauses of each custom block, by the block's name, read once when the environment is created.
+    private(set) var clauseNames: [String: Set<String>] = [:]
     /// Where `render` and `include` find partials, if anywhere. Without a source, rendering a partial is an error.
     public let partials: (any PartialSource)?
     /// Whether templates may use `include`. Shopify deprecates `include` in favour of `render`, whose partials cannot
@@ -69,7 +73,8 @@ public struct Environment: Sendable {
         self.allowsInclude = allowsInclude
     }
 
-    /// Creates an environment with the standard tags and the host's custom `tags`.
+    /// Creates an environment with the standard tags and the host's custom `tags`, which may include blocks
+    /// (``LiquidBlock``).
     ///
     /// - Parameters:
     ///   - limits: The bounds; every limit is on by default.
@@ -79,11 +84,13 @@ public struct Environment: Sendable {
     ///   - outputEscaping: Whether output is HTML-escaped; see
     ///     ``init(limits:syntax:undefined:outputEscaping:filters:partials:allowsInclude:)``.
     ///   - filters: Filters added to the standard set; one with a standard name replaces it.
-    ///   - tags: Custom tags. Each name must be a word (letters, digits and `_`), used by one tag only, and not the
-    ///     name of a standard tag or of one of their delimiters such as `else` or `endif`.
+    ///   - tags: Custom tags and blocks. Each name must be a word (letters, digits and `_`), used by one tag only, and
+    ///     not the name of a standard tag or of one of their delimiters such as `else` or `endif`. A block's end tag
+    ///     follows the same rules, and its clauses may reuse only the standard clauses `else`, `elsif` and `when`.
     ///   - partials: Where partials come from.
     ///   - allowsInclude: Whether templates may use `include`; `render` is always allowed.
-    /// - Throws: ``LiquidError`` of kind ``LiquidError/Kind/argument`` when a tag's name breaks those rules.
+    /// - Throws: ``LiquidError`` of kind ``LiquidError/Kind/argument`` when a tag's, end tag's or clause's name breaks
+    ///   those rules.
     public init(
         limits: LiquidLimits = .default,
         syntax: SyntaxMode = .strict,
@@ -98,6 +105,7 @@ public struct Environment: Sendable {
             limits: limits, syntax: syntax, undefined: undefined, outputEscaping: outputEscaping, filters: filters,
             partials: partials, allowsInclude: allowsInclude)
         self.tags = try CustomTagNames.register(tags)
+        self.clauseNames = CustomTagNames.clauseNames(of: tags)
     }
 
     /// Parses `source` into a ``Template``.

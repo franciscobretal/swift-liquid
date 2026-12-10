@@ -13,6 +13,8 @@ final class Renderer {
     static let maxNesting = LiquidLimits.maxSafeParseDepth + 32
     /// The levels of ``maxNesting`` a partial takes: entering one takes about as much stack as three blocks.
     static let partialNesting = 3
+    /// The levels of ``maxNesting`` a custom block's body takes: its own, and one for the host's frames below it.
+    static let customBodyNesting = 2
 
     let environment: Environment
     let globals: [String: LiquidValue]
@@ -42,7 +44,7 @@ final class Renderer {
         }
         let context = FilterContext(
             limits: limits, now: options.now ?? WallClock.now(), utcOffset: options.utcOffset,
-            outputEscaping: template.environment.outputEscaping)
+            outputEscaping: template.environment.outputEscaping, registers: options.registers)
         let deadline = effectiveDeadline(options.deadline, maxDuration: limits.maxRenderDuration)
         let renderer = Renderer(
             environment: template.environment, globals: globals,
@@ -122,7 +124,7 @@ final class Renderer {
         case .decrement(let counter): try renderCounter(counter, increments: false)
         case .assign(let assign): try renderAssign(assign)
         case .cycle(let cycle): try renderCycle(cycle)
-        case .custom: try countNode()
+        case .custom(let custom): return try renderCustom(custom)
         }
         return .normal
     }

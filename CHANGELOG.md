@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** `LiquidTag.parse(markup:location:environment:)` is replaced by `LiquidTag.parse(_ parser: inout TagParser)`, which reads the markup through the parser and returns the node, and `LiquidNode` now requires `render(into: inout RenderContext)`. A custom tag written for the earlier placeholder must adopt both.
+
 ### Added
 
 - The architecture, contribution rules, security policy and continuous integration.
@@ -13,6 +17,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Conformance: Shopify's liquid-spec, converted to JSON at a pinned commit by `scripts/convert-liquid-spec` and run alongside Golden Liquid with Swift versions of its portable test objects; cases that need Ruby's own test objects or data JSON cannot hold, inline errors, strict2 or Shopify's platform are left out by category, and each case that runs and fails is in the skip list with its reason.
 - Reading JSON in document order: `LiquidValue(json:maxDepth:)` reads RFC 8259 JSON from UTF-8 bytes or a `String` and keeps every object's keys in the order the document writes them, as Ruby's hashes do, so `for` loops over objects, `first` and printed objects match Shopify's output. Numbers and repeated keys follow Ruby's `JSON.parse`; the grammar is strict RFC 8259. It never recurses, takes linear time, caps nesting at `maxDepth`, and throws only `LiquidJSONError`, with the byte offset, line and column of a problem.
 - `LiquidValue.maxSafeDecodingDepth` (128): a ceiling on the nesting of JSON read or decoded. A host may lower the cap; a higher one, including `userInfo.liquidMaxDecodingDepth`, is lowered to it.
+- The extension API: custom tags (`LiquidTag`) and blocks with clauses (`LiquidBlock`), parsed on the parser's explicit stack with a public `TagParser` that follows the syntax modes, the parse depth and the environment's filters, and rendered through a `RenderContext` that counts everything a node does against the render's limits, including `break` and `continue` in loops a block runs (`renderIteration`). Per-render registers come from `RenderOptions.registers` and reach filters through `FilterContext.registers`. Every key read from a drop, by a template or inside a standard filter, scores a point. Custom tag names are checked when the environment is created. A DocC article, *Extending*, documents it.
 - Documentation: a README covering what works today and what is planned, a DocC catalog with articles on getting started, values, limits, syntax modes, errors and Shopify compatibility, and a `DocumentationTests` target that compiles every sample and fails when one has no test. CI uploads the built documentation as an artifact.
 
 ### Fixed

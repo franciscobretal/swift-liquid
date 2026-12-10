@@ -37,7 +37,7 @@ package enum ASTDump {
         case .render(let partial): "render(\(partialNode(partial)))"
         case .include(let partial): "include(\(partialNode(partial)))"
         case .ifchanged(let body, _): "ifchanged{\(nodes(body))}"
-        case .custom(let custom): "custom(\(type(of: custom)))"
+        case .custom(let custom): "custom(\(type(of: custom.node)))"
         }
     }
 

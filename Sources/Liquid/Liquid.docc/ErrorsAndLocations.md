@@ -64,7 +64,7 @@ An error that concerns the template as a whole has no location: a source larger 
 
 ### Errors from custom tags
 
-A ``LiquidTag`` receives the location of the tag it parses. Throw a ``LiquidError`` with that location, and the person reading it is pointed at the right line:
+A ``LiquidTag`` parses its markup with a ``TagParser``, whose ``TagParser/location`` is where the tag starts. Throw a ``LiquidError`` with that location, and the person reading it is pointed at the right line:
 
 ```swift
 struct TableOfContentsTag: LiquidTag {
@@ -72,18 +72,24 @@ struct TableOfContentsTag: LiquidTag {
 
     struct Node: LiquidNode {
         let depth: Int
+
+        func render(into context: inout RenderContext) throws {
+            try context.write(.safe("<ol data-depth=\"\(depth)\"></ol>"))
+        }
     }
 
-    static func parse(markup: String, location: TemplateLocation, environment: Environment) throws -> any LiquidNode {
-        let words = markup.split(separator: " ")
+    static func parse(_ parser: inout TagParser) throws -> any LiquidNode {
+        let words = parser.markup.split(separator: " ")
         guard words.isEmpty || (words.count == 1 && Int(words[0]) != nil) else {
             throw LiquidError(
-                kind: .syntax, message: "toc takes a heading depth, such as {% toc 2 %}", location: location)
+                kind: .syntax, message: "toc takes a heading depth, such as {% toc 2 %}", location: parser.location)
         }
         return Node(depth: words.first.flatMap { Int($0) } ?? 3)
     }
 }
 ```
+
+The errors the parser's own methods throw, and those of ``TagParser/syntaxError(_:)``, are located where the parser had read to. A ``LiquidError`` thrown without a location gets the tag's, and any other error becomes a ``LiquidError/Kind/syntax`` error there. The same holds while rendering: an error a ``LiquidNode`` throws from ``LiquidNode/render(into:)`` is located at its tag, and any other error becomes a ``LiquidError/Kind/render`` error there.
 
 ```swift
 let withTags = try Environment(tags: [TableOfContentsTag.self])
@@ -95,7 +101,7 @@ do {
 }
 ```
 
-A custom tag's name must be a word of letters, digits and underscores, used by no other tag, and not the name of a standard tag or of one of its delimiters such as `else` or `endif`. ``Environment/init(limits:syntax:undefined:outputEscaping:filters:tags:partials:allowsInclude:)`` throws ``LiquidError/Kind/argument`` otherwise.
+A custom tag's name must be a word of letters, digits and underscores, used by no other tag, and not the name of a standard tag or of one of its delimiters such as `else` or `endif`. The same goes for a ``LiquidBlock``'s end tag, and its clauses may be named `else`, `elsif` or `when` but not after any other tag. ``Environment/init(limits:syntax:undefined:outputEscaping:filters:tags:partials:allowsInclude:)`` throws ``LiquidError/Kind/argument`` otherwise.
 
 ### Messages that follow Shopify
 

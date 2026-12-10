@@ -13,6 +13,6 @@ protocol BlockBuilder {
     /// the block does not accept `next`.
     mutating func endSection(_ body: ParsedBody, at next: TagHead, parser: Parser) throws -> Bool
 
-    /// The finished block.
-    func build(parser: Parser) -> ParsedNode
+    /// The finished block. Throws when a custom block rejects what it was given.
+    func build(parser: Parser) throws -> ParsedNode
 }

@@ -151,12 +151,17 @@ private struct BuildInfoTag: LiquidTag {
 
     struct Node: LiquidNode {
         let compact: Bool
+
+        func render(into context: inout RenderContext) throws {
+            try context.write(.string(compact ? "v1" : "version 1"))
+        }
     }
 
-    static func parse(markup: String, location: TemplateLocation, environment: Environment) throws -> any LiquidNode {
-        let option = markup.trimmingCharacters(in: .whitespaces)
-        guard option.isEmpty || option == "compact" else {
-            throw LiquidError(kind: .syntax, message: "build_info takes 'compact' or nothing", location: location)
+    static func parse(_ parser: inout TagParser) throws -> any LiquidNode {
+        let option = parser.parseWord()
+        guard option == nil || option == "compact", parser.isAtEnd else {
+            throw LiquidError(
+                kind: .syntax, message: "build_info takes 'compact' or nothing", location: parser.location)
         }
         return Node(compact: option == "compact")
     }

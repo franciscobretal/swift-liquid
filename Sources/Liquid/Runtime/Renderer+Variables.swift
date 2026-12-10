@@ -68,6 +68,10 @@ extension Renderer {
 
     private func lookup(_ key: LiquidValue, in value: LiquidValue, commands: Bool) throws -> Reached? {
         try chargeLookup(of: key, in: value, commands: commands)
+        if case .drop = value {
+            // The host's code runs for the key, so the call counts as a node does.
+            try countNode()
+        }
         if let found = value.lookup(key, commands: commands) {
             return .value(found)
         }

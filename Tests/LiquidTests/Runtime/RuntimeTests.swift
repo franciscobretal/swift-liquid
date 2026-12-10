@@ -6,12 +6,14 @@ private struct ShoutTag: LiquidTag {
 
     struct Node: LiquidNode {
         let text: String
+
+        func render(into context: inout RenderContext) throws {
+            try context.write(.string(text.uppercased()))
+        }
     }
 
-    static func parse(markup: String, location: TemplateLocation, environment: Environment) throws
-        -> any LiquidNode
-    {
-        Node(text: markup)
+    static func parse(_ parser: inout TagParser) throws -> any LiquidNode {
+        Node(text: parser.markup)
     }
 }
 
@@ -28,10 +30,8 @@ private enum Spaced: TagName { static let name = "two words" }
 private struct NamedTag<Name: TagName>: LiquidTag {
     static var name: String { Name.name }
 
-    static func parse(markup: String, location: TemplateLocation, environment: Environment) throws
-        -> any LiquidNode
-    {
-        ShoutTag.Node(text: markup)
+    static func parse(_ parser: inout TagParser) throws -> any LiquidNode {
+        ShoutTag.Node(text: parser.markup)
     }
 }
 

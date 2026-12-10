@@ -22,6 +22,11 @@ public struct FilterContext: Sendable {
     public let utcOffset: Int
     /// How the render escapes output: the environment's ``Environment/outputEscaping``.
     public let outputEscaping: OutputEscaping
+    /// The host's values for this render, from ``RenderOptions/registers``, for filters that need more than their
+    /// input and arguments, such as the request's locale.
+    public let registers: [String: any Sendable]
+    /// The render's score and time left, which the renderer sets before it calls a standard filter.
+    var allowance = ScoreAllowance()
 
     /// Creates a context.
     ///
@@ -32,12 +37,15 @@ public struct FilterContext: Sendable {
     ///   - utcOffset: The offset from UTC that dates are shown in, in seconds east of UTC. UTC by default.
     ///   - outputEscaping: How the render escapes output. ``OutputEscaping/none`` by default, with which every
     ///     standard filter returns exactly what Shopify's returns.
+    ///   - registers: The host's values for the render. None by default.
     public init(
-        limits: LiquidLimits = .default, now: Double = 0, utcOffset: Int = 0, outputEscaping: OutputEscaping = .none
+        limits: LiquidLimits = .default, now: Double = 0, utcOffset: Int = 0, outputEscaping: OutputEscaping = .none,
+        registers: [String: any Sendable] = [:]
     ) {
         self.limits = limits
         self.now = now
         self.utcOffset = utcOffset
         self.outputEscaping = outputEscaping
+        self.registers = registers
     }
 }

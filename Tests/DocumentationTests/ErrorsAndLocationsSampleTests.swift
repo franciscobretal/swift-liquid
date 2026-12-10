@@ -98,7 +98,7 @@ struct ErrorsAndLocationsSampleTests {
 private struct ElseTag: LiquidTag {
     static let name = "else"
 
-    static func parse(markup: String, location: TemplateLocation, environment: Environment) throws -> any LiquidNode {
+    static func parse(_ parser: inout TagParser) throws -> any LiquidNode {
         TableOfContentsTag.Node(depth: 1)
     }
 }

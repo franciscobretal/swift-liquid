@@ -2,6 +2,52 @@ import Liquid
 import LiquidTestSupport
 import Testing
 
+/// `{% list a, b c … %}`: reads expressions to the end of the markup, with optional commas between them.
+private struct ListTag: LiquidTag {
+    static let name = "list"
+
+    struct Node: LiquidNode {
+        func render(into context: inout RenderContext) throws {}
+    }
+
+    static func parse(_ parser: inout TagParser) throws -> any LiquidNode {
+        while !parser.isAtEnd {
+            _ = try parser.parseExpression()
+            _ = parser.consume(",")
+        }
+        return Node()
+    }
+}
+
+/// `{% located %}…{% endlocated %}`: reads where its tag is, once its end tag is reached, as a host reporting a
+/// location does.
+private struct LocatedBlock: LiquidBlock {
+    static let name = "located"
+
+    struct Node: LiquidNode {
+        func render(into context: inout RenderContext) throws {}
+    }
+
+    static func parse(_ parser: inout TagParser) throws -> any LiquidNode {
+        _ = parser.location
+        return Node()
+    }
+}
+
+/// `{% placed %}`: reads where it is, as a host reporting a location does.
+private struct PlacedTag: LiquidTag {
+    static let name = "placed"
+
+    struct Node: LiquidNode {
+        func render(into context: inout RenderContext) throws {}
+    }
+
+    static func parse(_ parser: inout TagParser) throws -> any LiquidNode {
+        _ = parser.location
+        return Node()
+    }
+}
+
 /// Hostile templates that once took time quadratic in their size. Each must grow about linearly: eight times the
 /// input may take at most `maxGrowth` times as long, half the sixty-four times quadratic work would take. The base
 /// is large enough that each parse takes milliseconds, so timer noise and parallel tests cannot decide the result.
@@ -87,5 +133,21 @@ struct LinearTimeTests {
     func laxTagMarkup(prefix: String, unit: String, suffix: String) {
         let environment = TestEnvironments.environment(.lax, limits: LiquidLimits(maxSourceBytes: 16 << 20))
         expectLinear(prefix, unit, suffix, in: environment)
+    }
+
+    @Test(arguments: [SyntaxMode.strict, .warn, .lax])
+    func customTagsReadingManyExpressions(mode: SyntaxMode) throws {
+        let environment = try Environment(
+            limits: LiquidLimits(maxSourceBytes: 16 << 20), syntax: mode,
+            tags: [ListTag.self, LocatedBlock.self, PlacedTag.self])
+        expectLinear("{% list ", "a . ", "a [ %}", in: environment)
+        expectLinear("{% list ", "a, ", "a %}", in: environment)
+        expectLinear("{% list ", "a b ", "a %}", in: environment)
+    }
+
+    @Test func locationsResolvedBackwardsOnOneLongLine() throws {
+        let environment = try Environment(
+            limits: LiquidLimits(maxSourceBytes: 16 << 20), tags: [LocatedBlock.self, PlacedTag.self])
+        expectLinear("", "{% located %}{% placed %}{% endlocated %}", in: environment)
     }
 }

@@ -12,7 +12,7 @@
 </div>
 
 > [!IMPORTANT]
-> **Status: before 0.1.** Parsing and rendering work: every standard tag and expression, partials, HTML escaping, the three syntax modes, errors and warnings with line and column, every limit, `LiquidValue` and JSON read in document order. The standard filters are complete. The rest of the extension API and template analysis are being built ([roadmap](#roadmap)). The API may change until 0.1.
+> **Status: before 0.1.** Parsing and rendering work: every standard tag and expression, partials, HTML escaping, the three syntax modes, errors and warnings with line and column, every limit, `LiquidValue` and JSON read in document order. The standard filters and the extension API (custom filters, tags, blocks, drops and partial sources) are complete. Template analysis is being built ([roadmap](#roadmap)). The API may change until 0.1.
 
 ## Contents
 
@@ -52,6 +52,7 @@ Parsing checks the whole template and reports every problem with its location, s
 | **Errors you can act on** | Every error and warning carries a kind, a message and a location (template, line, column, byte offset). Where Shopify reports the same problem, the message uses Shopify's wording. |
 | **Shopify-compatible** | The target is Shopify Liquid 5, measured by the [Golden Liquid](https://github.com/jg-rp/golden-liquid) suite and Shopify's [liquid-spec](https://github.com/Shopify/liquid-spec). Every case that does not pass is listed with its reason. |
 | **Safe output** | HTML escaping of every `{{ }}` is the default, with a `.safe` value for HTML you have already sanitized. |
+| **Extensible** | Custom filters, tags, blocks, drops and partial sources, with names checked when the environment is built, and every custom tag held to the same limits as the standard ones. |
 | **Built for concurrency** | `Environment` and `Template` are immutable and `Sendable`. Parse once, share the template, use it from any task. |
 | **No dependencies** | One module, Swift 6 language mode, strict concurrency, Linux and Apple platforms. |
 
@@ -259,7 +260,41 @@ let html = try template.render(["post": ["body": "A short body"]])
 // <p>A short body</p>
 ```
 
-A filter that needs the render's limits, or the moment and UTC offset to work with dates, takes a third parameter, a `FilterContext`. Custom tags (`LiquidTag`), drops (`LiquidDrop`) and partial sources (`PartialSource`) are public protocols too. Custom tags without a body parse today and render nothing; blocks, rendering them and the rest of the extension API are milestone 6.
+A filter that needs the render's limits, the moment and UTC offset to work with dates, or values you pass per render in `RenderOptions(registers:)`, takes a third parameter, a `FilterContext`. A filter with a standard filter's name replaces it, as Shopify allows.
+
+A custom tag reads its markup with a `TagParser`, the same reader the standard tags use, and returns a node that renders through a `RenderContext`:
+
+```swift
+struct ShoutTag: LiquidTag {
+    static let name = "shout"
+
+    static func parse(_ parser: inout TagParser) throws -> any LiquidNode {
+        ShoutNode(value: try parser.parseFilteredExpressionToEnd())
+    }
+}
+```
+
+```swift
+struct ShoutNode: LiquidNode {
+    let value: LiquidExpression
+
+    func render(into context: inout RenderContext) throws {
+        guard case .string(let text) = try context.evaluate(value) else {
+            return
+        }
+        try context.write(.string(text.uppercased()))
+    }
+}
+```
+
+```swift
+let environment = try Environment(tags: [ShoutTag.self])
+let template = try environment.parse("{% shout product.title | append: '!' %}")
+let output = try template.render(["product": ["title": "Hat"]])
+// output == "HAT!"
+```
+
+A `LiquidBlock` is a tag with a body, `{% repeat 3 %}…{% else %}…{% endrepeat %}`, whose node renders its bodies as often as it needs. Everything a node does through its context counts against the render's limits: the output size, the render score, the deadline, loop iterations, assignments and nesting, so a template cannot use your tags to escape them. A tag whose name is taken, by a standard tag or another of yours, is an error when the environment is built. Drops (`LiquidDrop`) and partial sources (`PartialSource`) complete the extension points; the *Extending* article of the documentation covers all five.
 
 <details>
 <summary>Planned for 0.1: checking a template before accepting it</summary>
@@ -317,7 +352,7 @@ let environment = Environment(syntax: .lax, outputEscaping: .none)
 | [3. Renderer](https://github.com/franciscobretal/swift-liquid/issues/2) | done |
 | [4. Standard filters](https://github.com/franciscobretal/swift-liquid/issues/3) | done |
 | [5. Conformance](https://github.com/franciscobretal/swift-liquid/issues/4) | done: Golden Liquid and liquid-spec |
-| [6. Extension API](https://github.com/franciscobretal/swift-liquid/issues/5) | planned |
+| [6. Extension API](https://github.com/franciscobretal/swift-liquid/issues/5) | done |
 | [7. Static analysis](https://github.com/franciscobretal/swift-liquid/issues/6) | planned |
 | [8. Hardening](https://github.com/franciscobretal/swift-liquid/issues/7) | planned |
 | [9. Performance](https://github.com/franciscobretal/swift-liquid/issues/8) | planned |

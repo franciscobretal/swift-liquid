@@ -1,0 +1,225 @@
+/// The render a custom node is part of: what a ``LiquidNode`` reads, writes and renders through.
+///
+/// The renderer hands one to ``LiquidNode/render(into:)``. Every operation is counted against the render's
+/// ``LiquidLimits`` as the standard tags' work is: each one scores at least a point of
+/// ``LiquidLimits/maxRenderScore``, written text counts against ``LiquidLimits/maxOutputBytes``, assignments against
+/// ``LiquidLimits/maxAssignBytes``, bodies against the nesting limit, and the deadline is checked as the score grows.
+/// A node therefore cannot do more work through its context than the template it is in could do on its own.
+///
+/// ```swift
+/// func render(into context: inout RenderContext) throws {
+///     let heading = try context.evaluate(title)
+///     try context.write(.safe("<h2>"))
+///     try context.write(heading)
+///     try context.write(.safe("</h2>"))
+///     try context.render(body, with: ["heading": heading])
+/// }
+/// ```
+///
+/// A context cannot be copied or kept: it exists only while the node renders. The first error one of its operations
+/// throws fails the render, even if the node catches it, because the render cannot safely go on after it. Let the
+/// errors propagate: after the first, every operation throws it again without counting anything, so a loop that
+/// catches them and goes on, such as `while true { try? context.render(body) }`, is bounded by nothing.
+public struct RenderContext: ~Copyable {
+    /// A `{% break %}` or `{% continue %}` that a body reached, or `nil`.
+    ///
+    /// While it is set, ``render(_:with:)`` and ``capture(_:with:)`` render nothing. When the node returns, an
+    /// interrupt still set travels on to the enclosing loop, as it would from a standard block. A node that loops
+    /// over its body renders it with ``renderIteration(_:with:)``, which handles it; a node may also set it, to stop
+    /// the enclosing loop.
+    public var interrupt: LiquidInterrupt?
+
+    private let renderer: Renderer
+    /// The offset of the node's tag, where errors are located.
+    private let offset: Int
+    /// The first error an operation threw, which fails the render whatever the node does with it.
+    private(set) var failure: (any Error)?
+
+    init(renderer: Renderer, offset: Int) {
+        self.renderer = renderer
+        self.offset = offset
+    }
+
+    /// What filters see of this render: its limits with any per-render overrides, the moment and UTC offset dates
+    /// use, the output escaping, and the host's registers.
+    public var filterContext: FilterContext {
+        renderer.state.filterContext
+    }
+
+    // MARK: Values
+
+    /// The value of `expression`, with its filters applied.
+    ///
+    /// It is evaluated as an output's expression is: undefined variables follow the environment's
+    /// ``UndefinedMode``, and each filter call is counted and bounded as in the rest of the template.
+    ///
+    /// - Parameter expression: An expression the tag parsed with its ``TagParser``.
+    /// - Returns: The value; for a condition, `true` or `false`.
+    /// - Throws: ``LiquidError`` when a limit is reached, a filter fails or, in ``UndefinedMode/strict``, a variable
+    ///   is undefined.
+    public mutating func evaluate(_ expression: LiquidExpression) throws -> LiquidValue {
+        let renderer = self.renderer
+        return try perform { try renderer.evaluateCustom(expression) }
+    }
+
+    /// Sets the variable `name` in the template's outermost scope, as `{% assign %}` does, so that the rest of the
+    /// template reads it.
+    ///
+    /// - Parameters:
+    ///   - value: The value.
+    ///   - name: The variable's name.
+    /// - Throws: ``LiquidError`` of kind ``LimitKind/assignBytes`` when the render has assigned too much.
+    public mutating func assign(_ value: LiquidValue, to name: String) throws {
+        let renderer = self.renderer
+        try perform { try renderer.assignCustom(value, to: name) }
+    }
+
+    /// The host's value for `key`, from ``RenderOptions/registers`` or set by a tag earlier in the render.
+    ///
+    /// Registers hold what tags share during one render, such as a counter or a service the host passes in. A
+    /// partial rendered with `render` reads its caller's registers, and what it sets stays inside it.
+    public subscript(register key: String) -> (any Sendable)? {
+        get { renderer.state.registers.custom[key] }
+        set { renderer.state.registers.custom[key] = newValue }
+    }
+
+    // MARK: Output
+
+    /// Writes `value` as `{{ value }}` writes it, escaped as the environment's ``OutputEscaping`` asks unless it is
+    /// ``LiquidValue/safe(_:)``.
+    ///
+    /// - Parameter value: The value; pass ``LiquidValue/safe(_:)`` for HTML that must be written as it is.
+    /// - Throws: ``LiquidError`` when the output, or the text a `capture` collects, grows past its limit.
+    public mutating func write(_ value: LiquidValue) throws {
+        let renderer = self.renderer
+        try perform { try renderer.writeCustom(value) }
+    }
+
+    // MARK: Bodies
+
+    /// Renders `body` where the node is, with `variables` set in a scope of their own for the body only.
+    ///
+    /// Each call scores a point, even while ``interrupt`` is set, and nests one level deeper, so a node that renders
+    /// bodies in a loop, or nests in itself, stays within the render's limits. Nothing is rendered while
+    /// ``interrupt`` is set; a `{% break %}` or `{% continue %}` the body reaches sets it. A node that loops over a
+    /// body should call ``renderIteration(_:with:)`` instead, which handles both.
+    ///
+    /// - Parameters:
+    ///   - body: A body from the tag's ``TagParser``.
+    ///   - variables: Variables the body reads, such as a loop's element, which hide any of the same name.
+    /// - Throws: ``LiquidError`` from the body, or when a limit is reached.
+    public mutating func render(_ body: LiquidBody, with variables: [String: LiquidValue] = [:]) throws {
+        try chargeCall()
+        guard interrupt == nil else {
+            return
+        }
+        // Not through `perform`: this call stays on the stack while the body renders, so it keeps its frame small.
+        do {
+            interrupt = LiquidInterrupt(try renderer.renderCustomBody(body, with: variables, at: offset))
+        } catch {
+            failure = error
+            throw error
+        }
+    }
+
+    /// Renders `body` as ``render(_:with:)`` does, but returns the text instead of writing it, as
+    /// `{% capture %}` does.
+    ///
+    /// The text counts against ``LiquidLimits/maxAssignBytes``. Under ``OutputEscaping/html`` the values in it were
+    /// escaped as they were written, so it comes back as ``LiquidValue/safe(_:)``, which is not escaped again. Text
+    /// of your own that you add to it must be escaped, or it is written unescaped too.
+    ///
+    /// - Parameters:
+    ///   - body: A body from the tag's ``TagParser``.
+    ///   - variables: Variables the body reads.
+    /// - Returns: The rendered text, empty while ``interrupt`` is set.
+    /// - Throws: ``LiquidError`` from the body, or when a limit is reached.
+    public mutating func capture(_ body: LiquidBody, with variables: [String: LiquidValue] = [:]) throws
+        -> LiquidValue
+    {
+        try chargeCall()
+        guard interrupt == nil else {
+            return .string("")
+        }
+        do {
+            let (text, signal) = try renderer.captureCustomBody(body, with: variables, at: offset)
+            interrupt = LiquidInterrupt(signal)
+            return text
+        } catch {
+            failure = error
+            throw error
+        }
+    }
+
+    /// Renders `body` as one iteration of a loop the node runs, as `for` renders its body, and says whether the loop
+    /// goes on.
+    ///
+    /// It counts the iteration against ``LiquidLimits/maxLoopIterations``, then renders the body. A `{% continue %}`
+    /// in the body ends this iteration only; a `{% break %}` ends the loop. Both are consumed here, so they do not
+    /// reach a loop around the node:
+    ///
+    /// ```swift
+    /// for index in 1...count {
+    ///     guard try context.renderIteration(body, with: ["index": .int(index)]) else { break }
+    /// }
+    /// ```
+    ///
+    /// - Parameters:
+    ///   - body: A body from the tag's ``TagParser``.
+    ///   - variables: Variables the body reads, such as the loop's element.
+    /// - Returns: `false` when the loop must stop: the body reached `{% break %}`, or ``interrupt`` was already set
+    ///   when it was called, by a body rendered outside the loop, which is then left for the enclosing loop.
+    /// - Throws: ``LiquidError`` from the body, or when a limit is reached.
+    public mutating func renderIteration(_ body: LiquidBody, with variables: [String: LiquidValue] = [:]) throws
+        -> Bool
+    {
+        try countIteration()
+        guard interrupt == nil else {
+            return false
+        }
+        try render(body, with: variables)
+        let interrupted = interrupt
+        interrupt = nil
+        return interrupted != .break
+    }
+
+    // MARK: Limits
+
+    /// Counts one iteration of a loop the node runs against ``LiquidLimits/maxLoopIterations``, which bounds the
+    /// iterations of every loop in the render together. Call it once per iteration in a node that loops.
+    ///
+    /// - Throws: ``LiquidError`` of kind ``LimitKind/loopIterations`` past the limit.
+    public mutating func countIteration() throws {
+        let renderer = self.renderer
+        try perform { try renderer.countIteration() }
+    }
+
+    /// Throws the first error, and otherwise scores the point every body rendered or captured costs, which checks the
+    /// deadline, so a node that loops over bodies is stopped even when it renders none.
+    private mutating func chargeCall() throws {
+        try throwIfFailed()
+        do {
+            try renderer.countNode()
+        } catch {
+            failure = error
+            throw error
+        }
+    }
+
+    /// Runs `operation`, keeping the first error so that the render fails even if the node catches it.
+    private mutating func perform<Result>(_ operation: () throws -> Result) throws -> Result {
+        try throwIfFailed()
+        do {
+            return try operation()
+        } catch {
+            failure = error
+            throw error
+        }
+    }
+
+    private func throwIfFailed() throws {
+        if let failure {
+            throw failure
+        }
+    }
+}
