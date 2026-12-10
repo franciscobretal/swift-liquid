@@ -133,25 +133,4 @@ struct ConformanceRunnerTests {
             try JSONDecoder().decode([SkippedCase].self, from: Data(#"[{"name": "e", "reason": "r"}]"#.utf8))
         }
     }
-
-    @Test func theSuiteReaderKeepsNestedKeysInOrderAndRejectsMalformedText() throws {
-        let nested = try OrderedJSON.parse(#"{"b": {"z": 1, "a": "😀"}}"#)
-        guard case .object(let root) = nested, case .object(let inner) = root["b"] else {
-            Issue.record("not an object: \(nested)")
-            return
-        }
-        #expect(inner.map(\.key) == ["z", "a"])
-        #expect(inner["a"] == "😀")
-        #expect(throws: (any Error).self) { try OrderedJSON.parse(#""\ud83d""#) }
-        #expect(throws: (any Error).self) { try OrderedJSON.parse(#""\ud83dA""#) }
-        #expect(throws: (any Error).self) { try OrderedJSON.parse(#""\ud83dxx""#) }
-    }
-
-    @Test func theSuiteReaderStopsAtTheDecodingDepth() throws {
-        let depth = LiquidValue.defaultMaxDecodingDepth
-        let deepest = String(repeating: "[", count: depth) + String(repeating: "]", count: depth)
-        let tooDeep = "[" + deepest + "]"
-        _ = try OrderedJSON.parse(deepest)
-        #expect(throws: (any Error).self) { try OrderedJSON.parse(tooDeep) }
-    }
 }

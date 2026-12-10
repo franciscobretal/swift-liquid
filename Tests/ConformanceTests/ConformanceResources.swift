@@ -11,9 +11,10 @@ enum ConformanceResources {
         return try Data(contentsOf: url)
     }
 
-    /// `Resources/<resource>.json` read as JSON, with its objects' keys in order.
+    /// `Resources/<resource>.json` read as JSON, with its objects' keys in order, as Ruby's hashes keep them: tests
+    /// such as `first of a hash` depend on it.
     static func orderedJSON(_ resource: String) throws -> LiquidValue {
-        try OrderedJSON.parse(String(decoding: try data(resource), as: UTF8.self))
+        try LiquidValue(json: try data(resource))
     }
 
     /// The skip list's entries for `suite`.
