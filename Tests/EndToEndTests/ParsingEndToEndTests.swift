@@ -126,13 +126,13 @@ struct ParsingEndToEndTests {
             String(repeating: "{% for item in menu.items %}<li>{{ item.title }}", count: 200)
             + String(repeating: "</li>{% endfor %}", count: 200)
         #expect(parseError(menu)?.kind == .limitExceeded(.parseDepth))
-        let raised = TestEnvironments.environment(limits: LiquidLimits(maxParseDepth: 120))
+        let raised = TestEnvironments.environment(limits: LiquidLimits(maxParseDepth: 120, maxRenderDuration: nil))
         let shallower =
             String(repeating: "{% for item in menu.items %}<li>{{ item.title }}", count: 110)
             + String(repeating: "</li>{% endfor %}", count: 110)
         #expect(parseError(shallower) != nil)
         #expect(parseError(shallower, in: raised) == nil)
-        let clamped = TestEnvironments.environment(limits: LiquidLimits(maxParseDepth: 250))
+        let clamped = TestEnvironments.environment(limits: LiquidLimits(maxParseDepth: 250, maxRenderDuration: nil))
         #expect(parseError(menu, in: clamped)?.kind == .limitExceeded(.parseDepth))
     }
 

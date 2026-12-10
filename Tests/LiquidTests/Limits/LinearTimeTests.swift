@@ -57,7 +57,7 @@ struct LinearTimeTests {
     private static let base = 64 * 1024
     private static let attempts = 3
     private let environment = TestEnvironments.environment(
-        .strict, limits: LiquidLimits(maxSourceBytes: 16 << 20))
+        .strict, limits: LiquidLimits(maxSourceBytes: 16 << 20, maxRenderDuration: nil))
 
     /// `prefix`, then `unit` repeated to about `bytes` bytes, then `suffix`.
     private static func repeated(_ prefix: String, _ unit: String, _ suffix: String, bytes: Int) -> String {
@@ -97,7 +97,8 @@ struct LinearTimeTests {
 
     @Test(arguments: [SyntaxMode.strict, .warn, .lax])
     func longFilterChains(mode: SyntaxMode) {
-        let environment = TestEnvironments.environment(mode, limits: LiquidLimits(maxSourceBytes: 16 << 20))
+        let environment = TestEnvironments.environment(
+            mode, limits: LiquidLimits(maxSourceBytes: 16 << 20, maxRenderDuration: nil))
         expectLinear("{{ x", " | upcase", " }}", in: environment)
         guard mode != .strict else {
             return
@@ -108,12 +109,14 @@ struct LinearTimeTests {
 
     @Test(arguments: [SyntaxMode.strict, .lax])
     func manyTablerowAttributes(mode: SyntaxMode) {
-        let environment = TestEnvironments.environment(mode, limits: LiquidLimits(maxSourceBytes: 16 << 20))
+        let environment = TestEnvironments.environment(
+            mode, limits: LiquidLimits(maxSourceBytes: 16 << 20, maxRenderDuration: nil))
         expectLinear("{% tablerow i in a", " cols: 1", " %}{% endtablerow %}", in: environment)
     }
 
     @Test func manyWarningsOnOneLine() {
-        let environment = TestEnvironments.environment(.warn, limits: LiquidLimits(maxSourceBytes: 16 << 20))
+        let environment = TestEnvironments.environment(
+            .warn, limits: LiquidLimits(maxSourceBytes: 16 << 20, maxRenderDuration: nil))
         expectLinear("", "{{ a b }}", in: environment)
     }
 
@@ -131,14 +134,15 @@ struct LinearTimeTests {
         ("{% case x %}{% when ", "b, c 1 ", "%}{% endcase %}"),
     ])
     func laxTagMarkup(prefix: String, unit: String, suffix: String) {
-        let environment = TestEnvironments.environment(.lax, limits: LiquidLimits(maxSourceBytes: 16 << 20))
+        let environment = TestEnvironments.environment(
+            .lax, limits: LiquidLimits(maxSourceBytes: 16 << 20, maxRenderDuration: nil))
         expectLinear(prefix, unit, suffix, in: environment)
     }
 
     @Test(arguments: [SyntaxMode.strict, .warn, .lax])
     func customTagsReadingManyExpressions(mode: SyntaxMode) throws {
         let environment = try Environment(
-            limits: LiquidLimits(maxSourceBytes: 16 << 20), syntax: mode,
+            limits: LiquidLimits(maxSourceBytes: 16 << 20, maxRenderDuration: nil), syntax: mode,
             tags: [ListTag.self, LocatedBlock.self, PlacedTag.self])
         expectLinear("{% list ", "a . ", "a [ %}", in: environment)
         expectLinear("{% list ", "a, ", "a %}", in: environment)
@@ -147,7 +151,8 @@ struct LinearTimeTests {
 
     @Test func locationsResolvedBackwardsOnOneLongLine() throws {
         let environment = try Environment(
-            limits: LiquidLimits(maxSourceBytes: 16 << 20), tags: [LocatedBlock.self, PlacedTag.self])
+            limits: LiquidLimits(maxSourceBytes: 16 << 20, maxRenderDuration: nil),
+            tags: [LocatedBlock.self, PlacedTag.self])
         expectLinear("", "{% located %}{% placed %}{% endlocated %}", in: environment)
     }
 }

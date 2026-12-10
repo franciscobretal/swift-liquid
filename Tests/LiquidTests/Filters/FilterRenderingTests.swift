@@ -53,7 +53,7 @@ struct FilterRenderingTests {
     }
 
     @Test func aFilterOverTheAssignLimitStopsTheRender() throws {
-        let limits = LiquidLimits(maxAssignBytes: 64)
+        let limits = LiquidLimits(maxAssignBytes: 64, maxRenderDuration: nil)
         let environment = Rendering.environment(limits: limits)
         let error = try #require(
             Rendering.error(
@@ -63,7 +63,7 @@ struct FilterRenderingTests {
         #expect(error.location?.line == 2)
         #expect(Rendering.error("{{ (1..1000000000) | join }}", in: environment)?.kind == .limitExceeded(.assignBytes))
         #expect(try Rendering.render("{% assign a = 'a' | append: 'b' %}{{ a }}", in: environment) == "ab")
-        let perRender = RenderOptions(limits: LiquidLimits(maxAssignBytes: 4), now: 0)
+        let perRender = RenderOptions(limits: LiquidLimits(maxAssignBytes: 4, maxRenderDuration: nil), now: 0)
         #expect(Rendering.error("{{ 'abcde' | upcase }}", options: perRender)?.kind == .limitExceeded(.assignBytes))
     }
 

@@ -27,10 +27,18 @@ public struct TemplateAnalysis: Sendable, Hashable {
     public let filters: [FilterReference]
     /// Every tag the template uses, standard and custom.
     public let tags: [TagReference]
-    /// Every `render` and `include` tag.
+    /// Every `render` and `include` tag, up to the first 10,000; ``omittedPartialCount`` counts the rest.
     public let partials: [PartialReference]
-    /// The partials analysis could not follow. Always empty when partials are not followed.
+    /// The partials analysis could not follow, up to the first 100; ``omittedProblemCount`` counts the rest. Always
+    /// empty when partials are not followed.
     public let problems: [AnalysisProblem]
+    /// The `render` and `include` tags found past the first 10,000, which ``partials`` does not list, so that
+    /// following partials that name many others cannot make the result grow without bound. A tag reached again is
+    /// counted again.
+    public let omittedPartialCount: Int
+    /// The problems found past the first 100, which ``problems`` does not list. A problem found again is counted
+    /// again.
+    public let omittedProblemCount: Int
 
     /// The variables read from the globals the host passes to ``Template/render(_:)``.
     public var globals: [VariableReference] {

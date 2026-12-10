@@ -111,16 +111,21 @@ struct ExtensionsEndToEndTests {
         let many = globals(products: 400)
         let cases: [(LiquidLimits, String, LimitKind)] = [
             (
-                LiquidLimits(maxOutputBytes: 1_000), "{% chunk collection.products by 1 %}{{ chunk }}{% endchunk %}",
+                LiquidLimits(maxOutputBytes: 1_000, maxRenderDuration: nil),
+                "{% chunk collection.products by 1 %}{{ chunk }}{% endchunk %}",
                 .outputBytes
             ),
             (
-                LiquidLimits(maxLoopIterations: 100), "{% chunk collection.products by 1 %}{% endchunk %}",
+                LiquidLimits(maxLoopIterations: 100, maxRenderDuration: nil),
+                "{% chunk collection.products by 1 %}{% endchunk %}",
                 .loopIterations
             ),
-            (LiquidLimits(maxRenderScore: 500), "{% chunk collection.products by 1 %}{% endchunk %}", .renderScore),
             (
-                LiquidLimits(maxAssignBytes: 100),
+                LiquidLimits(maxRenderScore: 500, maxRenderDuration: nil),
+                "{% chunk collection.products by 1 %}{% endchunk %}", .renderScore
+            ),
+            (
+                LiquidLimits(maxAssignBytes: 100, maxRenderDuration: nil),
                 "{% chunk collection.products by 1 %}{% capture all %}{{ all }}{{ chunk }}{% endcapture %}{% endchunk %}",
                 .assignBytes
             ),
@@ -137,7 +142,8 @@ struct ExtensionsEndToEndTests {
 
     @Test func recursionThroughABlockStopsAtTheNestingLimit() throws {
         let partials = ["tree": "{% chunk items by 1 %}{% render 'tree', items: items %}{% endchunk %}"]
-        let environment = try environment(limits: LiquidLimits(maxPartialDepth: 1_000), partials: partials)
+        let environment = try environment(
+            limits: LiquidLimits(maxPartialDepth: 1_000, maxRenderDuration: nil), partials: partials)
         let error = thrownLiquidError {
             try environment.parse("{% render 'tree', items: list %}").render(["list": [1]])
         }

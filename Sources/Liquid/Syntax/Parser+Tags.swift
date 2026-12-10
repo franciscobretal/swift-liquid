@@ -36,7 +36,7 @@ extension Parser {
         guard let tag = customTag(head) else {
             return nil
         }
-        var tagParser = TagParser(context: context, head: head, parts: CustomParts(owner: head.offset))
+        var tagParser = TagParser(context: context, head: head, parts: CustomParts())
         return try parseCustom(tag, &tagParser, at: head.offset, isBlank: false)
     }
 
@@ -81,7 +81,8 @@ extension Parser {
             throw ParseFailure.syntax(String(describing: error), at: offset)
         }
         let custom = CustomNode(
-            name: tagParser.name, node: node, sourceOffset: offset, expressions: tagParser.parts.expressions,
+            name: tagParser.name, node: node, sourceOffset: offset, owner: tagParser.parts.owner,
+            expressions: tagParser.parts.expressions,
             bodies: bodies, clauses: clauses)
         return ParsedNode(node: .custom(custom), isBlank: isBlank)
     }

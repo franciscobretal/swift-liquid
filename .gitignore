@@ -8,3 +8,6 @@ DerivedData/
 Benchmarks/.build/
 Benchmarks/Comparison/ThorFuchs/.engines/
 .benchmarkBaselines/
+Fuzz/.build/
+Fuzz/.corpus/
+Fuzz/Findings/

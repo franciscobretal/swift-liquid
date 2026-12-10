@@ -22,6 +22,16 @@ final class Renderer {
     var output: OutputBuffer
     /// The buffers set aside while a body renders into another, innermost last.
     private var setAside: [OutputBuffer] = []
+    /// The globals by their bytes, built the first time a name that is not ASCII is looked up.
+    private lazy var globalsByBytes: [ByteKey: LiquidValue] = Dictionary(
+        globals.map { (ByteKey(text: $0.key), $0.value) }, uniquingKeysWith: { first, _ in first })
+
+    /// The global named `name`, matched by its bytes. An ASCII name is looked up as it is, since `String` hashes and
+    /// compares ASCII byte for byte; any other name in a table keyed by bytes, so a name the data spells with a long
+    /// run of combining marks is hashed in one pass rather than normalised first.
+    func global(_ name: String) -> LiquidValue? {
+        name.isASCII ? globals[name] : globalsByBytes[ByteKey(text: name)]
+    }
 
     private init(environment: Environment, globals: [String: LiquidValue], state: RenderState) {
         self.environment = environment
@@ -104,27 +114,113 @@ final class Renderer {
             "Nesting too deep: partials and their blocks nest more than \(Self.maxNesting) levels")
     }
 
+    /// Renders one node. It binds no payload itself: in a debug build every binding of a switch takes its own stack
+    /// slot, and this frame stays on the stack while a block's body renders, so it dispatches to a helper per kind
+    /// of node and binds the payload there, where only that kind's frames are on the stack. Each helper's `default`
+    /// is never reached, and throws ``misdispatched(_:)`` rather than skip the node.
     private func render(_ node: Node) throws -> RenderSignal {
+        switch node {
+        case .if, .unless: return try renderConditionalNode(node)
+        case .for: return try renderForNode(node)
+        case .case: return try renderCaseNode(node)
+        case .tablerow: return try renderTablerowNode(node)
+        case .capture: return try renderCaptureNode(node)
+        case .liquid, .ifchanged: return try renderInlineBody(node)
+        case .include, .render: return try renderPartialNode(node)
+        case .custom: return try renderCustomNode(node)
+        default: return try renderLeaf(node)
+        }
+    }
+
+    @inline(never)
+    private func renderConditionalNode(_ node: Node) throws -> RenderSignal {
+        switch node {
+        case .if(let conditional): return try renderConditional(conditional, negatingFirst: false)
+        case .unless(let conditional): return try renderConditional(conditional, negatingFirst: true)
+        default: throw misdispatched(node)
+        }
+    }
+
+    @inline(never)
+    private func renderForNode(_ node: Node) throws -> RenderSignal {
+        guard case .for(let loop) = node else {
+            throw misdispatched(node)
+        }
+        return try renderFor(loop)
+    }
+
+    @inline(never)
+    private func renderCaseNode(_ node: Node) throws -> RenderSignal {
+        guard case .case(let caseNode) = node else {
+            throw misdispatched(node)
+        }
+        return try renderCase(caseNode)
+    }
+
+    @inline(never)
+    private func renderTablerowNode(_ node: Node) throws -> RenderSignal {
+        guard case .tablerow(let tablerow) = node else {
+            throw misdispatched(node)
+        }
+        try renderTablerow(tablerow)
+        return .normal
+    }
+
+    @inline(never)
+    private func renderCaptureNode(_ node: Node) throws -> RenderSignal {
+        guard case .capture(let capture) = node else {
+            throw misdispatched(node)
+        }
+        return try renderCapture(capture)
+    }
+
+    @inline(never)
+    private func renderInlineBody(_ node: Node) throws -> RenderSignal {
+        switch node {
+        case .liquid(let body, let offset): return try renderLiquid(body, at: offset)
+        case .ifchanged(let body, let offset): return try renderIfchanged(body, at: offset)
+        default: throw misdispatched(node)
+        }
+    }
+
+    @inline(never)
+    private func renderPartialNode(_ node: Node) throws -> RenderSignal {
+        switch node {
+        case .include(let include): return try renderInclude(include)
+        case .render(let partial): try renderPartial(partial)
+        default: throw misdispatched(node)
+        }
+        return .normal
+    }
+
+    @inline(never)
+    private func renderCustomNode(_ node: Node) throws -> RenderSignal {
+        guard case .custom(let custom) = node else {
+            throw misdispatched(node)
+        }
+        return try renderCustom(custom)
+    }
+
+    /// The error of a node handed to a helper for another kind, which ``render(_:)`` never does: a render error
+    /// rather than a node silently skipped.
+    @inline(never)
+    private func misdispatched(_ node: Node) -> LiquidError {
+        failure(.render, "Internal error: a node was rendered as one of another kind")
+    }
+
+    /// The nodes that render no body.
+    @inline(never)
+    private func renderLeaf(_ node: Node) throws -> RenderSignal {
         switch node {
         case .text(let text, let offset), .raw(let text, let offset): try renderText(text, at: offset)
         case .output(let output), .echo(let output): try renderOutput(output)
         case .break(let offset): return try renderInterrupt(.break, at: offset)
         case .continue(let offset): return try renderInterrupt(.continue, at: offset)
-        case .if(let conditional): return try renderConditional(conditional, negatingFirst: false)
-        case .unless(let conditional): return try renderConditional(conditional, negatingFirst: true)
-        case .for(let loop): return try renderFor(loop)
-        case .case(let node): return try renderCase(node)
-        case .capture(let node): return try renderCapture(node)
-        case .include(let node): return try renderInclude(node)
-        case .liquid(let body, let offset): return try renderLiquid(body, at: offset)
-        case .ifchanged(let body, let offset): return try renderIfchanged(body, at: offset)
-        case .tablerow(let node): try renderTablerow(node)
-        case .render(let node): try renderPartial(node)
         case .increment(let counter): try renderCounter(counter, increments: true)
         case .decrement(let counter): try renderCounter(counter, increments: false)
         case .assign(let assign): try renderAssign(assign)
         case .cycle(let cycle): try renderCycle(cycle)
-        case .custom(let custom): return try renderCustom(custom)
+        default: break
         }
         return .normal
     }
@@ -183,7 +279,9 @@ final class Renderer {
         try charge(budget < 0 ? start + 1 : start - budget)
     }
 
-    /// Counts one loop iteration, which also scores one point.
+    /// Counts one loop iteration, which also scores one point, and checks the deadline every
+    /// ``iterationsPerDeadlineCheck`` iterations, so that a render of cheap iterations stops soon after its time runs
+    /// out.
     @inline(never)
     func countIteration() throws {
         guard state.loopIterations < state.limits.maxLoopIterations else {
@@ -193,7 +291,15 @@ final class Renderer {
         }
         state.loopIterations += 1
         try countNode()
+        if state.loopIterations % Self.iterationsPerDeadlineCheck == 0 {
+            try checkDeadline()
+        }
     }
+
+    /// How many loop iterations pass between readings of the clock: an iteration whose body is slow scores, and the
+    /// score reads the clock every ``RenderState/deadlineCheckInterval`` points, so this only bounds how long cheap
+    /// iterations run past the deadline, to well under a millisecond, while sparing them a clock reading each.
+    static let iterationsPerDeadlineCheck = 64
 
     /// Throws when the render is past its deadline. Called as the score grows, and before work whose cost is not
     /// scored as it happens: a loop starting, a partial loaded.
@@ -216,13 +322,19 @@ final class Renderer {
     /// output limit, the render score or the deadline instead of being built in full.
     func writeValue(_ value: LiquidValue) throws {
         if let piece = value.outputPiece {
+            if case .double = value.resolvedForOutput {
+                try charge(RubyFloat.writingPoints)
+            }
             try write(piece.text, escaping: state.escapesHTML && !piece.isSafe)
             return
         }
         do {
+            var inspected = 0
             try value.forEachOutputPiece(visit: countNode) { text, isSafe in
+                inspected += text.utf8.count
                 try write(text, escaping: state.escapesHTML && !isSafe)
             }
+            try charge(LiquidValue.inspectionCost(inspected))
         } catch let failure as ValueTraversalFailure {
             throw self.failure(.render, failure.message)
         }

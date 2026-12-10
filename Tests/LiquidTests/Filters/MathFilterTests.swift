@@ -64,6 +64,15 @@ struct MathFilterTests {
         #expect(failure("plus", "99999999999999999999", [1])?.message == "integer overflow")
     }
 
+    /// A string is read no further than its first 128 bytes, so whether a longer one is a decimal is not known: it is
+    /// read as its leading integer.
+    @Test func aStringLongerThanTheNumericPrefixIsNeverADecimal() throws {
+        let fraction = String(repeating: "5", count: 126)  // 128 bytes in all
+        #expect(try apply("plus", .string("1." + fraction), [0]) == 1.5555555555555556)
+        #expect(try apply("plus", .string("1." + fraction + "55"), [0]) == 1)
+        #expect(try apply("plus", .string("1.5" + String(repeating: " ", count: 200)), [0]) == 1)
+    }
+
     /// Shopify divides floats as `BigDecimal`s, whose division by zero gives an infinity or NaN rather than an error.
     @Test func dividingByZeroWithAFloatGivesAnInfinityOrNaN() throws {
         #expect(try apply("divided_by", 10.0, [0.0]) == .double(.infinity))

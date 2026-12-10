@@ -17,9 +17,15 @@ enum PropertyLookup {
             return nil
         }
         switch item {
-        case .object(let object): return property.stringValue.flatMap { object[$0] } ?? .null
+        case .object(let object):
+            guard let key = property.stringValue else {
+                return .null
+            }
+            try run.budget.step(reading: key.utf8.count)
+            return object[key] ?? .null
         case .drop(let drop):
             let key = try dropKey(property, run)
+            try run.budget.step(reading: key.utf8.count)
             try run.readDrop()
             return drop.base.value(for: key) ?? .null
         case .string(let text), .safe(let text): return try substring(of: text, at: property, run)

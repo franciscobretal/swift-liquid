@@ -123,7 +123,7 @@ struct DateFilterTests {
     @Test func argumentsAndLimits() {
         #expect(failure("date", "now", [])?.message == "wrong number of arguments (given 1, expected 2)")
         #expect(failure("date", "now", ["%Y", "x"])?.kind == .argument)
-        let small = FilterContext(limits: LiquidLimits(maxAssignBytes: 10))
+        let small = FilterContext(limits: LiquidLimits(maxAssignBytes: 10, maxRenderDuration: nil))
         #expect(failure("date", 0, ["%100Y"], context: small)?.kind == .limitExceeded(.assignBytes))
         #expect(failure("date", 0, ["%100A"], context: small)?.kind == .limitExceeded(.assignBytes))
         #expect(failure("date", 0, ["%100N"], context: small)?.kind == .limitExceeded(.assignBytes))

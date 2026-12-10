@@ -133,7 +133,8 @@ struct AnalysisEndToEndTests {
                 )
             })
         let environment = Environment(
-            limits: LiquidLimits(maxRenderScore: 100_000), partials: Rendering.Partials(partials))
+            limits: LiquidLimits(maxRenderScore: 100_000, maxRenderDuration: nil),
+            partials: Rendering.Partials(partials))
         let clock = ContinuousClock()
         let start = clock.now
         let analysis = try environment.parse("{% include 'p0' %}").analyze(followingPartials: true)

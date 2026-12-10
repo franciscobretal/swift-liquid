@@ -67,6 +67,15 @@ struct SharedSemanticsTests {
         #expect(Rendering.error("{% for i in (1..3) limit: '1__0' %}{% endfor %}")?.message == "invalid integer")
     }
 
+    /// An integer argument is read from its first 128 bytes: invalid text there is Ruby's error, and what follows is
+    /// not read, where Ruby's `Integer()` would reject `x`.
+    @Test func integerArgumentsAreReadFromTheirFirst128Bytes() throws {
+        let padding = String(repeating: " ", count: 200)
+        let template = "{% for i in (1..9) limit: n %}{{ i }}{% endfor %}"
+        #expect(try Rendering.render(template, ["n": .string("2" + padding + "x")]) == "12")
+        #expect(Rendering.error(template, ["n": .string("2x" + padding)])?.message == "invalid integer")
+    }
+
     @Test func containsSearchesBytes() throws {
         #expect(
             try Rendering.render("{% if 'aaab' contains 'aab' %}T{% endif %}{% if 'é' contains '' %}E{% endif %}")

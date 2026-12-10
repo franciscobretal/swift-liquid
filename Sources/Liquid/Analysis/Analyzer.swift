@@ -22,13 +22,18 @@ struct Analyzer {
     var activePartials: [(name: String, isRender: Bool)] = []
     /// For each `render` and `include` entered and not yet left, the partial followed there, if any.
     var openPartials: [FollowedPartial?] = []
-    var loadedPartials: [String: LoadedPartial] = [:]
+    var loadedPartials: [ByteKey: LoadedPartial] = [:]
     var renderedScopes: Set<RenderedScope> = []
     var variables = UniqueList<VariableReference>()
     var filters = UniqueList<FilterReference>()
     var tags = UniqueList<TagReference>()
-    var partials = UniqueList<PartialReference>()
-    var problems = UniqueList<AnalysisProblem>()
+    var partials = UniqueList<PartialReference>(capacity: Self.maxPartials)
+    var problems = UniqueList<AnalysisProblem>(capacity: Self.maxProblems)
+
+    /// The most partial references an analysis lists.
+    static let maxPartials = 10_000
+    /// The most problems an analysis lists.
+    static let maxProblems = 100
 
     init(_ template: Template, followingPartials: Bool) {
         environment = template.environment
@@ -48,7 +53,8 @@ struct Analyzer {
         }
         return TemplateAnalysis(
             variables: variables.elements, filters: filters.elements, tags: tags.elements,
-            partials: partials.elements, problems: problems.elements)
+            partials: partials.elements, problems: problems.elements, omittedPartialCount: partials.omitted,
+            omittedProblemCount: problems.omitted)
     }
 
     private mutating func enter(_ node: SyntaxNode) {

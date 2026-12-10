@@ -11,6 +11,8 @@ public struct LiquidObject: Sendable {
     private var storedKeys: [String]
     private var storedValues: [LiquidValue]
     private var index: [ByteKey: Int]
+    /// At least the UTF-8 length of the longest key, so a longer key is known to be missing without hashing it.
+    private var longestKey = 0
 
     /// Creates an empty object.
     public init() {
@@ -71,6 +73,7 @@ public struct LiquidObject: Sendable {
         }
         storedKeys.append(key)
         storedValues.append(value)
+        longestKey = Swift.max(longestKey, key.utf8.count)
         indexNewKey(key)
         return nil
     }
@@ -88,9 +91,11 @@ public struct LiquidObject: Sendable {
     }
 
     private func position(of key: String) -> Int? {
+        guard key.utf8.count <= longestKey else {
+            return nil
+        }
         guard storedKeys.count > Self.linearSearchLimit else {
-            let wanted = ByteKey(text: key)
-            return storedKeys.firstIndex { ByteKey(text: $0) == wanted }
+            return storedKeys.firstIndex { $0.hasSameBytes(as: key) }
         }
         return index[ByteKey(text: key)]
     }

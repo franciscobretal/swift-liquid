@@ -14,7 +14,6 @@ final class WorkBudget {
     private let limit: Int
     private var remaining: Int
     private let allowance: ScoreAllowance
-    private var dropReads = 0
     /// The bytes read so far, of both kinds, and the drop reads, each counted as ``LiquidValue/textBytesPerPoint``.
     private(set) var spent = 0
 
@@ -26,19 +25,37 @@ final class WorkBudget {
     }
 
     /// Records that the call asks a drop for a value, at a point of render score, as the renderer charges a drop read
-    /// in a template. It throws as soon as the call has spent more than the render's score has left, and checks the
-    /// render's deadline every ``RenderState/deadlineCheckInterval`` reads, so a filter over many drops is stopped
-    /// while it reads them. The renderer charges the points when the call returns or throws, and fails the render
-    /// with its own error.
+    /// in a template: see ``step(reading:)``.
     func readDrop() throws {
-        record(LiquidValue.textBytesPerPoint)
-        dropReads += 1
-        guard LiquidValue.textCost(spent) <= allowance.remainingScore else {
+        try step(reading: LiquidValue.textBytesPerPoint)
+    }
+
+    /// Records `bytes` of work done on one element, a key looked up, a value compared or a drop read, and throws as
+    /// soon as the call has spent more than the render's score has left, or when the render's deadline has passed,
+    /// which it checks each time the work crosses ``RenderState/deadlineCheckInterval`` points. A filter over many
+    /// elements is so stopped while it reads them, not only once it returns. The renderer charges the points when
+    /// the call returns or throws, and fails the render with its own error.
+    func step(reading bytes: Int) throws {
+        let before = LiquidValue.textCost(spent)
+        record(bytes)
+        let after = LiquidValue.textCost(spent)
+        guard after <= allowance.remainingScore else {
             throw LiquidError(
                 kind: .limitExceeded(.renderScore), message: "'\(name)' read past the render score", location: nil)
         }
-        guard dropReads % RenderState.deadlineCheckInterval == 0, let deadline = allowance.deadline,
-            ContinuousClock.now >= deadline
+        try checkDeadline(before: before, after: after)
+    }
+
+    /// Throws when the render is past its deadline, for a loop whose steps are not scored as they happen.
+    func checkDeadline() throws {
+        try checkDeadline(before: 0, after: RenderState.deadlineCheckInterval)
+    }
+
+    /// Throws when the render is past its deadline, reading the clock only when the points spent, from `before` to
+    /// `after`, cross a multiple of ``RenderState/deadlineCheckInterval``.
+    private func checkDeadline(before: Int, after: Int) throws {
+        guard before / RenderState.deadlineCheckInterval != after / RenderState.deadlineCheckInterval,
+            let deadline = allowance.deadline, ContinuousClock.now >= deadline
         else {
             return
         }
@@ -58,7 +75,9 @@ final class WorkBudget {
             throw Self.exhausted(name, limit: limit)
         }
         remaining -= bytes
+        let before = LiquidValue.textCost(spent)
         record(bytes)
+        try checkDeadline(before: before, after: LiquidValue.textCost(spent))
     }
 
     /// The error of a call whose per-element work passed ``LiquidLimits/maxAssignBytes``.

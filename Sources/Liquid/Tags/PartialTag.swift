@@ -98,16 +98,24 @@ extension Renderer {
     private func startRender(_ node: PartialNode) throws -> PartialCall {
         try enter(node.sourceOffset)
         let name = try partialName(node.name, tag: "render")
+        try chargeName(name, times: Self.nameUses)
         let partial = try loadPartial(name)
         let value = try node.binding.map { try evaluate($0.expression) } ?? .null
         let iterates = node.binding?.isFor == true && value.isCollection
+        let alias = node.alias ?? Self.lastComponent(of: name)
+        let arguments = try evaluate(node.arguments)
+        let scopeCost = arguments.reduce(
+            node.binding == nil ? 0 : Self.bindingUses * LiquidValue.textCost(alias.utf8.count)
+        ) {
+            $0 + 1 + LiquidValue.textCost($1.0.utf8.count)
+        }
         return PartialCall(
-            partial: partial, name: name, alias: node.alias ?? Self.lastComponent(of: name), value: value,
-            binding: node.binding, arguments: try evaluate(node.arguments),
-            elements: iterates ? LoopSegment(value, from: 0, to: nil) : nil)
+            partial: partial, name: name, alias: alias, value: value, binding: node.binding, arguments: arguments,
+            elements: iterates ? LoopSegment(value, from: 0, to: nil) : nil, scopeCost: scopeCost)
     }
 
     private func renderIsolated(_ call: PartialCall, value: LiquidValue, loop: Int?) throws {
+        try charge(call.scopeCost)
         let saved = isolate(call, value: value, loop: loop)
         _ = try renderPartialBody(call.partial, name: call.name)
         (state.frames, state.counters, state.registers) = (saved.frames, saved.counters, saved.registers)
@@ -119,16 +127,16 @@ extension Renderer {
         var frame = Frame(loop: loop.map { ("forloop", $0) })
         if loop == nil, call.binding?.isFor == true {
             // `for` over a value that is not a collection renders once, with no loop: `forloop` is nil, as in Shopify.
-            frame.variables["forloop"] = .null
+            frame.variables[ByteKey(text: "forloop")] = .null
         }
         for (name, argument) in call.arguments {
-            frame.variables[name] = argument
+            frame.variables[ByteKey(text: name)] = argument
         }
         if call.binding != nil {
             // A nil value leaves an argument of the same name in place, as in Shopify; otherwise the alias is bound
             // to nil, so that the partial reads nil rather than a global of the same name.
-            if value != .null || frame.variables[call.alias] == nil {
-                frame.variables[call.alias] = value
+            if value != .null || frame.variables[ByteKey(text: call.alias)] == nil {
+                frame.variables[ByteKey(text: call.alias)] = value
             }
         }
         let saved = IsolatedScope(
@@ -170,15 +178,20 @@ extension Renderer {
             throw failure(.render, "include usage is not allowed in this context")
         }
         let name = try partialName(node.name, tag: "include")
+        try chargeName(name, times: Self.nameUses)
         let partial = try loadPartial(name)
-        let value = try node.binding.map { try evaluate($0.expression) } ?? variable(named: name)
+        let value = try node.binding.map { try evaluate($0.expression) } ?? (try variable(named: name))
         state.frames.append(Frame())
+        // Each argument is evaluated and bound, so each scores a point, as a filter's arguments do.
+        try charge(node.arguments.count)
         for argument in node.arguments {
-            state.frames[state.frames.count - 1].variables[argument.name] = try evaluate(argument.value)
+            try chargeName(argument.name)
+            state.frames[state.frames.count - 1].variables[ByteKey(text: argument.name)] = try evaluate(argument.value)
         }
+        let alias = node.alias ?? Self.lastComponent(of: name)
         return PartialCall(
-            partial: partial, name: name, alias: node.alias ?? Self.lastComponent(of: name), value: value,
-            binding: node.binding, arguments: [], elements: nil)
+            partial: partial, name: name, alias: alias, value: value, binding: node.binding, arguments: [],
+            elements: nil, scopeCost: LiquidValue.textCost(alias.utf8.count))
     }
 
     @inline(never)
@@ -187,11 +200,15 @@ extension Renderer {
             state.offset = offset
             try countIteration()
         }
-        state.frames[state.frames.count - 1].variables[call.alias] = element
+        try charge(call.scopeCost)
+        state.frames[state.frames.count - 1].variables[ByteKey(text: call.alias)] = element
     }
 
     private func evaluate(_ arguments: [KeywordArgument]) throws -> [(String, LiquidValue)] {
-        try arguments.map { ($0.name, try evaluate($0.value)) }
+        try arguments.map { argument in
+            try chargeName(argument.name)
+            return (argument.name, try evaluate(argument.value))
+        }
     }
 
     /// The partial's name: a literal, or for `include`, a variable holding a string, safe or not, since a name
@@ -217,9 +234,12 @@ extension Renderer {
         return signal
     }
 
+    /// Enters the partial, scoring ``partialEntryCost`` points each time for setting up its scope, so a template
+    /// that renders a partial many times over is bounded by the score however little each entry renders.
     @inline(never)
     private func enterPartial(_ partial: Template, name: String) throws -> (Template, Int) {
         try checkPartialDepth()
+        try charge(Self.partialEntryCost)
         try openNesting(Renderer.partialNesting)
         let caller = (state.template, state.offset)
         state.partials.append(name)
@@ -241,7 +261,7 @@ extension Renderer {
     /// is checked, and parsed within the render's limits, its bytes counted towards the render score.
     private func loadPartial(_ name: String) throws -> Template {
         try checkPartialDepth()
-        if let loaded = state.loadedPartials[name] {
+        if let loaded = state.loadedPartials[ByteKey(text: name)] {
             return loaded
         }
         guard let source = environment.partials else {
@@ -255,7 +275,7 @@ extension Renderer {
         }
         try checkDeadline()
         let partial = try template(from: content, name: name)
-        state.loadedPartials[name] = partial
+        state.loadedPartials[ByteKey(text: name)] = partial
         return partial
     }
 
@@ -271,13 +291,30 @@ extension Renderer {
         }
     }
 
-    /// How many bytes of partial source one point of render score pays for: parsing takes about as long per four
-    /// bytes as rendering one node.
-    static let sourceBytesPerPoint = 4
+    /// What entering a partial scores, beside its tag and the nodes it renders: setting up its scope, isolated or
+    /// not, and finding it among the loaded partials take about as long as this many nodes.
+    static let partialEntryCost = 16
+
+    /// How many bytes of partial source one point of render score pays for. Parsing takes about as long per four
+    /// bytes as rendering one node, but the parsed partial is kept for the rest of the render and holds 20 to 30
+    /// times its source in memory, so a byte costs a point: the default score lets a render parse about 10 MiB of
+    /// partials, which can hold about 300 MiB.
+    static let sourceBytesPerPoint = 1
+
+    /// How many times a call reads its partial's name whole: to find the loaded partial, to find and bind the
+    /// alias it is bound to, and to record it on the stack of partials.
+    static let nameUses = 4
+
+    /// How many times `render` hashes the alias its value is bound to: once to see whether an argument holds it,
+    /// once to bind it.
+    static let bindingUses = 2
 
     /// The name a partial's value is passed under by default: the last part of its path.
     static func lastComponent(of name: String) -> String {
-        name.split(separator: "/", omittingEmptySubsequences: false).last.map(String.init) ?? name
+        guard let slash = name.utf8.lastIndex(of: UInt8(ascii: "/")) else {
+            return name
+        }
+        return String(name[name.utf8.index(after: slash)...])
     }
 }
 

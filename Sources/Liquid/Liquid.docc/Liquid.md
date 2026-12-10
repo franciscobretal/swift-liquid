@@ -49,6 +49,7 @@ The library is built for templates that come from somewhere other than your own 
 ### Limits and errors
 
 - <doc:BoundingTemplates>
+- <doc:Security>
 - <doc:ErrorsAndLocations>
 - ``LiquidLimits``
 - ``LimitKind``

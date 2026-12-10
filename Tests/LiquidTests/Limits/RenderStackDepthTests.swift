@@ -49,7 +49,7 @@ struct RenderStackDepthTests {
     @Test(arguments: 0..<blocks.count)
     func blocksAndExpressionsAtTheLimit(block: Int) async throws {
         let source = Self.nested(Self.blocks[block], Self.depth, around: "{{ \(Self.deepPath) }}")
-        let environment = Environment(limits: LiquidLimits(maxParseDepth: Self.depth))
+        let environment = Environment(limits: LiquidLimits(maxParseDepth: Self.depth, maxRenderDuration: nil))
         let error = await renderOnSmallStack(try environment.parse(source))
         #expect(error == nil, "\(Self.blocks[block].0): \(String(describing: error))")
     }
@@ -64,7 +64,7 @@ struct RenderStackDepthTests {
     func partialChainsStopAtTheNestingLimit(block: Int, call: Int) async throws {
         let partial = Self.nested(Self.blocks[block], 40, around: Self.calls[call] + "{{ \(Self.deepPath) }}")
         let environment = Environment(
-            limits: LiquidLimits(maxParseDepth: Self.depth, maxPartialDepth: 1_000),
+            limits: LiquidLimits(maxParseDepth: Self.depth, maxPartialDepth: 1_000, maxRenderDuration: nil),
             partials: ChainedPartials(source: partial))
         let first = Self.calls[call].replacingOccurrences(of: "'p'", with: "'p0'")
         let error = await renderOnSmallStack(try environment.parse(first))
@@ -72,12 +72,13 @@ struct RenderStackDepthTests {
         #expect(error?.message.hasPrefix("Nesting too deep") == true, "\(String(describing: error))")
     }
 
+    /// `tablerow` keeps the largest frames on the stack of the standard blocks.
     @Test func recursionThroughOnePartialStopsAtTheNestingLimit() async throws {
         let partial =
-            String(repeating: "{% if true %}", count: 100) + "{% render 'self' %}"
-            + String(repeating: "{% endif %}", count: 100)
+            String(repeating: "{% tablerow i in (1..1) %}", count: 100) + "{% render 'self' %}"
+            + String(repeating: "{% endtablerow %}", count: 100)
         let environment = Environment(
-            limits: LiquidLimits(maxParseDepth: Self.depth, maxPartialDepth: 1_000),
+            limits: LiquidLimits(maxParseDepth: Self.depth, maxPartialDepth: 1_000, maxRenderDuration: nil),
             partials: SelfPartial(source: partial))
         let error = await renderOnSmallStack(try environment.parse("{% render 'self' %}"))
         #expect(error?.kind == .limitExceeded(.partialDepth))

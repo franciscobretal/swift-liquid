@@ -56,7 +56,7 @@ let options = RenderOptions(
 let output = try template.render(["collection": ["products": []]], options: options)
 ```
 
-``RenderOptions/limits`` replaces the environment's limits for this render. ``RenderOptions/deadline`` is the moment the render must finish by; when ``LiquidLimits/maxRenderDuration`` is also set, the earlier of the two applies. Without ``RenderOptions/now``, a render reads the wall clock once when it starts, so every filter in one render sees the same moment; pass it to render the same output every time. ``RenderOptions/utcOffset`` must be within ±18 hours, or the render throws ``LiquidError/Kind/argument``.
+``RenderOptions/limits`` replaces the environment's limits for this render. ``RenderOptions/deadline`` is the moment the render must finish by; the earlier of it and ``LiquidLimits/maxRenderDuration``, 5 seconds by default, applies. Without ``RenderOptions/now``, a render reads the wall clock once when it starts, so every filter in one render sees the same moment; pass it to render the same output every time. ``RenderOptions/utcOffset`` must be within ±18 hours, or the render throws ``LiquidError/Kind/argument``.
 
 ### Render into a buffer
 

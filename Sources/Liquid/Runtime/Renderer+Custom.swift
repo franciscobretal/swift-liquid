@@ -35,7 +35,8 @@ extension Renderer {
     func assignCustom(_ value: LiquidValue, to name: String) throws {
         try countNode()
         try chargeAssignment(value.assignCost)
-        state.frames[0].variables[name] = value
+        try chargeName(name)
+        state.frames[0].variables[ByteKey(text: name)] = value
     }
 
     /// A custom block's body, in a scope holding `variables` when there are any. It nests ``customBodyNesting``
@@ -47,7 +48,7 @@ extension Renderer {
     {
         try openNesting(Self.customBodyNesting - 1)
         if !variables.isEmpty {
-            state.frames.append(Frame(variables: variables))
+            state.frames.append(Frame(named: variables))
         }
         let signal = try renderBlock(body.nodes)
         if !variables.isEmpty {

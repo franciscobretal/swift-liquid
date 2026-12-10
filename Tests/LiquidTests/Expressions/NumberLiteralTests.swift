@@ -5,7 +5,8 @@ import Testing
 @Suite("Number literals")
 struct NumberLiteralTests {
     private func parseError(_ source: String, _ mode: SyntaxMode) -> LiquidError? {
-        let environment = Environment(limits: LiquidLimits(maxSourceBytes: 1 << 20), syntax: mode)
+        let environment = Environment(
+            limits: LiquidLimits(maxSourceBytes: 1 << 20, maxRenderDuration: nil), syntax: mode)
         do {
             _ = try environment.parse(source)
             return nil

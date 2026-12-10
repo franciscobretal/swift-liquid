@@ -5,15 +5,17 @@ on:
     tags: ["v*.*.*"]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   verify:
     name: Verify the tagged commit
     runs-on: ubuntu-latest
-    container: swift:6.4-noble
+    container: swift:6.4-noble@sha256:2bc2056cd84d930f86b8a292858f7696b0e469e95d06cd74f4a542666dd32222
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - run: swift build --build-tests -Xswiftc -warnings-as-errors
       - run: swift test --parallel
 
@@ -21,8 +23,13 @@ jobs:
     name: Publish the GitHub release
     needs: verify
     runs-on: ubuntu-latest
+    # Only this job writes: it creates the release.
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Extract this version's changelog
         run: |
           version="${GITHUB_REF_NAME#v}"

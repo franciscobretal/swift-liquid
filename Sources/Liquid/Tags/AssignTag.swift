@@ -28,6 +28,7 @@ extension Renderer {
         let value = try evaluate(node.value)
         state.offset = node.sourceOffset
         try chargeAssignment(value.assignCost)
-        state.frames[0].variables[node.name] = value
+        try chargeName(node.name)
+        state.frames[0].variables[ByteKey(text: node.name)] = value
     }
 }

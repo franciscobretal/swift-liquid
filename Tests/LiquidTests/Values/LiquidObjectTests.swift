@@ -91,4 +91,19 @@ struct LiquidObjectTests {
         }
         #expect((1..<20).filter { $0 != 5 }.allSatisfy { object["k\($0)"] == .int($0) })
     }
+
+    /// A key longer than every key the object holds is missing without being hashed, which took milliseconds for a
+    /// key of megabytes; keys as long as the longest are found, before and after removals.
+    @Test(arguments: [3, 20])
+    func keysLongerThanAnyHeldAreMissing(count: Int) {
+        var object = LiquidObject((0..<count).map { ("k\($0)", .int($0)) })
+        let long = String(repeating: "x", count: 100)
+        #expect(object[long] == nil)
+        #expect(object[String(repeating: "x", count: 4 << 20)] == nil)
+        object[long] = 1
+        #expect(object[long] == 1)
+        object[long] = nil
+        #expect(object[long] == nil)
+        #expect(object["k1"] == 1)
+    }
 }

@@ -10,7 +10,7 @@ struct LimitRenderingTests {
     }
 
     @Test func loopIterations() throws {
-        let limits = LiquidLimits(maxLoopIterations: 10)
+        let limits = LiquidLimits(maxLoopIterations: 10, maxRenderDuration: nil)
         #expect(try Rendering.render("{% for i in (1..10) %}{% endfor %}", in: environment(limits)) == "")
         let error = try #require(
             Rendering.error(
@@ -28,14 +28,16 @@ struct LimitRenderingTests {
         let any = Filter(name: "any_arguments") { input, _ in input }
         let arguments = (0..<100).map { "a\($0)" }.joined(separator: ", ")
         let source = "{{ x | any_arguments: \(arguments) }}"
-        let generous = Rendering.environment(limits: LiquidLimits(maxRenderScore: 110), filters: [any])
+        let generous = Rendering.environment(
+            limits: LiquidLimits(maxRenderScore: 110, maxRenderDuration: nil), filters: [any])
         #expect(try Rendering.render(source, ["x": 1], in: generous) == "1")
-        let tight = Rendering.environment(limits: LiquidLimits(maxRenderScore: 100), filters: [any])
+        let tight = Rendering.environment(
+            limits: LiquidLimits(maxRenderScore: 100, maxRenderDuration: nil), filters: [any])
         #expect(Rendering.error(source, ["x": 1], in: tight)?.kind == .limitExceeded(.renderScore))
     }
 
     @Test func renderScore() throws {
-        let limits = LiquidLimits(maxRenderScore: 5)
+        let limits = LiquidLimits(maxRenderScore: 5, maxRenderDuration: nil)
         #expect(try Rendering.render("a{{ 1 }}b{{ 2 }}c", in: environment(limits)) == "a1b2c")
         let error = try #require(Rendering.error("a{{ 1 }}b{{ 2 }}c{{ 3 }}", in: environment(limits)))
         #expect(error.kind == .limitExceeded(.renderScore))
@@ -46,7 +48,7 @@ struct LimitRenderingTests {
     }
 
     @Test func outputBytes() throws {
-        let limits = LiquidLimits(maxOutputBytes: 4)
+        let limits = LiquidLimits(maxOutputBytes: 4, maxRenderDuration: nil)
         #expect(try Rendering.render("ab{{ 'cd' }}", in: environment(limits)) == "abcd")
         let error = try #require(Rendering.error("ab{{ 'cde' }}", in: environment(limits)))
         #expect(error.kind == .limitExceeded(.outputBytes))
@@ -62,7 +64,7 @@ struct LimitRenderingTests {
     }
 
     @Test func assignBytes() throws {
-        let limits = LiquidLimits(maxAssignBytes: 4)
+        let limits = LiquidLimits(maxAssignBytes: 4, maxRenderDuration: nil)
         let long = Filter(name: "long") { input, _ in .string(input.outputText + input.outputText) }
         let many = Filter(name: "many") { input, _ in .array([input, input, input, input, input]) }
         let environment = Rendering.environment(limits: limits, filters: [long, many])
@@ -86,7 +88,7 @@ struct LimitRenderingTests {
     }
 
     @Test func assignBytesAddUpAcrossTheRender() throws {
-        let environment = environment(LiquidLimits(maxAssignBytes: 10))
+        let environment = environment(LiquidLimits(maxAssignBytes: 10, maxRenderDuration: nil))
         #expect(
             try Rendering.render("{% assign a = 'abcde' %}{% assign b = 'fghij' %}{{ a }}{{ b }}", in: environment)
                 == "abcdefghij")
@@ -98,7 +100,8 @@ struct LimitRenderingTests {
         #expect(Rendering.error(captures, in: environment)?.kind == .limitExceeded(.assignBytes))
         let mixed = "{% capture c %}abcdef{% endcapture %}{% assign a = 'ghijk' %}"
         #expect(Rendering.error(mixed, in: environment)?.kind == .limitExceeded(.assignBytes))
-        let large = Rendering.environment(limits: LiquidLimits(maxAssignBytes: 3 * 1_024 * 1_024))
+        let large = Rendering.environment(
+            limits: LiquidLimits(maxAssignBytes: 3 * 1_024 * 1_024, maxRenderDuration: nil))
         let many = "{% for i in (1..100) %}{% capture c %}{{ big }}{% endcapture %}{% endfor %}"
         let error = Rendering.error(many, ["big": .string(String(repeating: "x", count: 1_024 * 1_024))], in: large)
         #expect(error?.kind == .limitExceeded(.assignBytes))
@@ -108,9 +111,12 @@ struct LimitRenderingTests {
         let partials = ["a": "{% render 'b' %}", "b": "{% render 'c' %}", "c": "c"]
         #expect(
             try Rendering.render(
-                "{% render 'a' %}", in: environment(LiquidLimits(maxPartialDepth: 3), partials: partials)) == "c")
+                "{% render 'a' %}",
+                in: environment(LiquidLimits(maxPartialDepth: 3, maxRenderDuration: nil), partials: partials)) == "c")
         let error = try #require(
-            Rendering.error("{% render 'a' %}", in: environment(LiquidLimits(maxPartialDepth: 2), partials: partials)))
+            Rendering.error(
+                "{% render 'a' %}",
+                in: environment(LiquidLimits(maxPartialDepth: 2, maxRenderDuration: nil), partials: partials)))
         #expect(error.kind == .limitExceeded(.partialDepth))
         #expect(error.message == "Partials nest more than the limit of 2 levels")
         #expect(error.location?.templateName == "b")
@@ -133,9 +139,46 @@ struct LimitRenderingTests {
 
     @Test func perRenderLimitsOverrideTheEnvironment() throws {
         let source = "{% for i in (1..3) %}{% endfor %}"
-        let options = RenderOptions(limits: LiquidLimits(maxLoopIterations: 2))
+        let options = RenderOptions(limits: LiquidLimits(maxLoopIterations: 2, maxRenderDuration: nil))
         #expect(Rendering.error(source, options: options)?.kind == .limitExceeded(.loopIterations))
-        let generous = Rendering.environment(limits: LiquidLimits(maxLoopIterations: 1))
+        let generous = Rendering.environment(limits: LiquidLimits(maxLoopIterations: 1, maxRenderDuration: nil))
         #expect(try Rendering.render(source, in: generous, options: RenderOptions(limits: .default)) == "")
+    }
+
+    /// The deadline is checked every 64 loop iterations and while a filter reads many elements, so a render out of
+    /// time stops within milliseconds, however much score it has left. A single filter call over 2,000 objects once
+    /// ran 7 s past a 100 ms deadline.
+    @Test(arguments: ["{{ i }}", "{{ list | map: 'a' | size }}", "{{ list | where: 'a' | size }}"])
+    func aDeadlineHoldsWithinMilliseconds(body: String) throws {
+        let list = LiquidValue.array(Array(repeating: ["a": 1], count: 10_000))
+        let unlimited = LiquidLimits(
+            maxLoopIterations: .max, maxRenderScore: .max, maxRenderDuration: .milliseconds(100))
+        let template = try Rendering.environment(limits: unlimited).parse(
+            "{% for i in (1..1000000000) %}\(body){% endfor %}")
+        let clock = ContinuousClock()
+        var error: LiquidError?
+        let elapsed = clock.measure { error = thrownLiquidError { try template.render(["list": list]) } }
+        #expect(error?.kind == .limitExceeded(.deadline))
+        #expect(elapsed < .milliseconds(100) + .seconds(LimitTiming.budget / 20), "took \(elapsed)")
+    }
+
+    /// One call of an array filter on a host array of millions of elements ran up to 1.6 s past a 100 ms deadline,
+    /// until the elements it reads and writes read the clock as they are charged.
+    @Test(arguments: [
+        "{{ big | join | size }}", "{{ big | sum }}", "{{ big | sort | size }}", "{{ big | uniq | size }}",
+    ])
+    func aDeadlineHoldsWithinOneArrayFilterCall(template: String) throws {
+        let big = LiquidValue.array((0..<2_000_000).map { .int($0 % 1_000) })
+        let unlimited = LiquidLimits(
+            maxLoopIterations: .max, maxRenderScore: .max, maxOutputBytes: .max / 2, maxAssignBytes: .max / 2,
+            maxRenderDuration: .milliseconds(20))
+        let parsed = try Rendering.environment(limits: unlimited).parse(template)
+        var error: LiquidError?
+        let elapsed = ContinuousClock().measure { error = thrownLiquidError { try parsed.render(["big": big]) } }
+        #expect(error?.kind == .limitExceeded(.deadline))
+        // A debug build under load is too uneven to time one call this closely.
+        if LimitTiming.checksDefaultLimitTime {
+            #expect(elapsed < .milliseconds(20) + .seconds(LimitTiming.budget / 20), "took \(elapsed)")
+        }
     }
 }

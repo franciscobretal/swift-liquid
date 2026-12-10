@@ -131,20 +131,23 @@ extension Renderer {
                 segment, loop, variable: node.variable, body: node.body, sourceOffset: node.sourceOffset))
     }
 
+    /// Each loop records where it ended under its variable and collection's markup, hashing that text: a loop over a
+    /// 500 KB literal, started 400,000 times, took two minutes with no limit reached, so the text is scored.
     private func forSegment(_ node: ForNode) throws -> LoopSegment {
+        try charge(LiquidValue.textCost(node.continueKey.utf8.count))
         let from = try forOffset(node)
         let collection = try evaluate(node.collection)
         let to = try node.limit.flatMap { try forLimit($0, from: from) }
         let segment = LoopSegment(collection, from: from, to: to, reversed: node.reversed)
         let (end, overflow) = from.addingReportingOverflow(segment.count)
-        state.registers.forOffsets[node.continueKey] = overflow ? Int.max : end
+        state.registers.forOffsets[ByteKey(text: node.continueKey)] = overflow ? Int.max : end
         return segment
     }
 
     private func forOffset(_ node: ForNode) throws -> Int {
         switch node.offset {
         case nil: return 0
-        case .continue: return state.registers.forOffsets[node.continueKey] ?? 0
+        case .continue: return state.registers.forOffsets[ByteKey(text: node.continueKey)] ?? 0
         case .expression(let expression):
             let value = try evaluate(expression)
             if case .null = value {
@@ -210,6 +213,7 @@ extension Renderer {
         state.offset = run.sourceOffset
         try countIteration()
         state.loops[run.loopIndex].index0 = position
-        state.frames[state.frames.count - 1].variables[run.variable] = run.segment.element(at: position)
+        try chargeName(run.variable)
+        state.frames[state.frames.count - 1].variables[ByteKey(text: run.variable)] = run.segment.element(at: position)
     }
 }

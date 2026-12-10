@@ -1,15 +1,29 @@
 /// Text read as Ruby reads integers: `Integer()`, which Shopify's `Utils.to_integer` uses for `for` arguments and the
 /// integer arguments of filters, and `String#to_i`, which ranges and `tablerow` use.
 ///
-/// Both read the string's UTF-8 view in place, without copying it.
+/// Both read the string's UTF-8 view in place, without copying it, and read no more than its first
+/// ``maxNumericBytes``.
 enum RubyInteger {
+    /// The most bytes of a string read as a number, by these and by the math filters. Ruby reads a string of any
+    /// length; past 128 bytes, a number is all leading zeros, padding or digits that no longer change its value, and
+    /// a template could otherwise make every coercion of a long string read all of it at no cost.
+    static let maxNumericBytes = 128
+
+    /// `text`, cut to its first ``maxNumericBytes`` when it is longer: the part of it read as a number.
+    static func numericText(_ text: String) -> String {
+        guard text.utf8.count > maxNumericBytes else {
+            return text
+        }
+        return String(decoding: text.utf8.prefix(maxNumericBytes), as: UTF8.self)
+    }
+
     /// The integer `text` holds, as Ruby's `Integer()` reads it: surrounding whitespace, a sign, single underscores
     /// between digits and the `0x`, `0b`, `0o`, `0d` and `0` prefixes; `nil` when it is not an integer, as `"2.5"`,
     /// `""` and `"px"` are not.
     ///
     /// - Returns: The integer, clamped to the nearest end of `Int` when it is too large, and whether it was clamped.
     static func parse(_ text: String) -> (value: Int, isClamped: Bool)? {
-        let utf8 = text.utf8
+        let utf8 = numericText(text).utf8
         var start = utf8.startIndex
         var end = utf8.endIndex
         while start < end, ASCII.isWhitespace(utf8[start]) {
@@ -36,7 +50,7 @@ enum RubyInteger {
     ///
     /// - Returns: The integer, or `nil` when it does not fit an `Int`.
     static func leading(_ text: String) -> Int? {
-        let utf8 = text.utf8
+        let utf8 = numericText(text).utf8
         var index = utf8.startIndex
         while index < utf8.endIndex, ASCII.isWhitespace(utf8[index]) {
             index = utf8.index(after: index)

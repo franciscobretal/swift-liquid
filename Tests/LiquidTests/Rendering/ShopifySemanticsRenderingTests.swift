@@ -40,17 +40,17 @@ struct ShopifySemanticsRenderingTests {
     }
 
     @Test func errorsPointAtWhatRaisedThem() throws {
-        let loops = Rendering.environment(limits: LiquidLimits(maxLoopIterations: 3))
+        let loops = Rendering.environment(limits: LiquidLimits(maxLoopIterations: 3, maxRenderDuration: nil))
         let loop = try #require(Rendering.error("{% for i in (1..5) %}\n  {{ i }}{% endfor %}", in: loops))
         #expect(loop.location?.line == 1)
         #expect(loop.location?.column == 1)
-        let output = Rendering.environment(limits: LiquidLimits(maxOutputBytes: 3))
+        let output = Rendering.environment(limits: LiquidLimits(maxOutputBytes: 3, maxRenderDuration: nil))
         let text = try #require(Rendering.error("{% if true %}ab{% endif %}\ncd", in: output))
         #expect(text.location?.line == 1)
         #expect(text.location?.column == 27)
         let table = try #require(Rendering.error("{% tablerow i in (1..1) %}{% endtablerow %}", in: output))
         #expect(table.location?.column == 1)
-        let scores = Rendering.environment(limits: LiquidLimits(maxRenderScore: 2))
+        let scores = Rendering.environment(limits: LiquidLimits(maxRenderScore: 2, maxRenderDuration: nil))
         let score = try #require(Rendering.error("{% if true %}{% endif %}{% if true %}a{% endif %}", in: scores))
         #expect(score.location?.column == 38)
     }

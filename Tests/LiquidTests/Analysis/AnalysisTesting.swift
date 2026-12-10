@@ -4,7 +4,7 @@ import LiquidTestSupport
 /// Analyses templates for the tests.
 enum AnalysisTesting {
     static func environment(
-        _ mode: SyntaxMode = .strict, limits: LiquidLimits = .default, partials: [String: String] = [:],
+        _ mode: SyntaxMode = .strict, limits: LiquidLimits = .untimed, partials: [String: String] = [:],
         tags: [any LiquidTag.Type] = ExtensionTesting.tags
     ) throws -> Environment {
         try Environment(limits: limits, syntax: mode, tags: tags, partials: Rendering.Partials(partials))
@@ -12,7 +12,7 @@ enum AnalysisTesting {
 
     static func analyze(
         _ source: String, _ mode: SyntaxMode = .strict, partials: [String: String] = [:],
-        following: Bool = false, limits: LiquidLimits = .default
+        following: Bool = false, limits: LiquidLimits = .untimed
     ) throws -> TemplateAnalysis {
         let environment = try environment(mode, limits: limits, partials: partials)
         return try environment.parse(source, name: "test").analyze(followingPartials: following)

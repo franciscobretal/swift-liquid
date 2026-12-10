@@ -17,26 +17,51 @@ jobs:
   linux:
     name: Linux · Swift ${{ matrix.swift }}
     runs-on: ubuntu-latest
-    container: swift:${{ matrix.swift }}-noble
+    # Each image by the digest of its multi-platform index, so a job runs what was reviewed.
+    container: swift:${{ matrix.swift }}-noble@${{ matrix.digest }}
     strategy:
       fail-fast: false
       matrix:
-        swift: ["6.0", "6.1", "6.2", "6.3", "6.4"]
+        include:
+          - swift: "6.0"
+            digest: sha256:646507d024af87c2539365aefdcf55ec045ea8b3dc53d05d468fe1908fe7f7c3
+          - swift: "6.1"
+            digest: sha256:5dae70886ecaff388f6f97d5a9448a1104171784626009d0a7b80a923cd1a91f
+          - swift: "6.2"
+            digest: sha256:27e5cc21c07d96c69772d5ac5051c96fbb5c0ea4732ffcc598f173d8a29e4670
+          - swift: "6.3"
+            digest: sha256:e8632d8862bd2a9d81c71a1a64f573debfafd2648054ff2c5eceb42a938ab10e
+          - swift: "6.4"
+            digest: sha256:2bc2056cd84d930f86b8a292858f7696b0e469e95d06cd74f4a542666dd32222
+    env:
+      # Shared runners are slower than a developer's machine: the tests that time renders stopped by the limits
+      # allow three times their budget.
+      LIQUID_TIMING_SCALE: "3"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Build without warnings
         run: swift build --build-tests -Xswiftc -warnings-as-errors
       - name: Test
         run: swift test --parallel
+      # The time a render stopped by the default limits takes is what the documentation promises of a release
+      # build; a debug build checks the error and the score instead. One test at a time, so they do not share cores.
+      - name: Time the limits in a release build
+        if: matrix.swift == '6.4'
+        run: >-
+          swift test -c release -Xswiftc -enable-testing --no-parallel
+          --filter 'LimitTortureTests|RenderScoreCostTests|ByteWiseNameTests|LimitRenderingTests'
 
   macos:
     name: macOS
-    # macOS minutes cost ten times Linux minutes on private repositories,
-    # so pull requests run Linux only until the repository is public.
-    if: github.event_name != 'pull_request'
     runs-on: macos-15
+    env:
+      LIQUID_TIMING_SCALE: "3"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Build without warnings
         run: swift build --build-tests -Xswiftc -warnings-as-errors
       - name: Test
@@ -45,28 +70,89 @@ jobs:
   lint:
     name: Format and safety rules
     runs-on: ubuntu-latest
-    container: swift:6.4-noble
+    container: swift:6.4-noble@sha256:2bc2056cd84d930f86b8a292858f7696b0e469e95d06cd74f4a542666dd32222
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: swift format
         run: |
           swift format lint --strict --recursive Sources Tests
           swift format lint --strict --recursive Benchmarks/Package.swift Benchmarks/Sources Benchmarks/Benchmarks \
             Benchmarks/Tests Benchmarks/Comparison/*/Package.swift Benchmarks/Comparison/*/Sources \
             Benchmarks/Comparison/*/Benchmarks
+          swift format lint --strict --recursive Fuzz/Package.swift Fuzz/Sources Fuzz/Tests
       - name: No crash paths in Sources/
         run: |
           if grep -rnE '\b(fatalError|precondition|preconditionFailure|assertionFailure|unsafeBitCast|unsafeDowncast)\(|Unsafe(Mutable)?(Raw)?(Buffer)?Pointer|\bunowned\(unsafe\)' Sources; then
             echo "::error::Sources/ must not contain crash paths or unsafe APIs (ARCHITECTURE.md → Rules for the code)"
             exit 1
           fi
+      - name: No forced unwraps, tries or casts in Sources/
+        # A `!` after a name, `)` or `]` that is not `!=`, and `try!` and `as!`, outside comments and one-line
+        # strings; a `!` that negates, before a value, is not matched.
+        run: |
+          # shellcheck disable=SC2016 # the awk program is single-quoted on purpose
+          if ! find Sources -name '*.swift' -print0 | xargs -0 awk '
+            { line = $0; gsub(/"([^"\\]|\\.)*"/, "", line); sub(/\/\/.*/, "", line)
+              if (line ~ /(try!|as!|[A-Za-z0-9_)\]]!([^=]|$))/) { print FILENAME ":" FNR ": " $0; found = 1 } }
+            END { exit found }'; then
+            echo "::error::Sources/ must not force-unwrap, try! or as! (ARCHITECTURE.md → Rules for the code)"
+            exit 1
+          fi
+
+  sanitizers:
+    name: Sanitizer · ${{ matrix.sanitizer }}
+    # The whole suite under each sanitizer, except the suites that time renders under the thread sanitizer. The
+    # undefined-behaviour sanitizer is available on x86-64 only.
+    runs-on: ubuntu-latest
+    container:
+      image: swift:6.4-noble@sha256:2bc2056cd84d930f86b8a292858f7696b0e469e95d06cd74f4a542666dd32222
+      # The thread sanitizer needs its fixed memory layout: on the runners' kernels it re-runs the tests with
+      # address-space randomisation off, a `personality` call that Docker's default seccomp profile refuses.
+      options: --security-opt seccomp=unconfined
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - sanitizer: address
+          # The thread sanitizer slows single-threaded work tenfold and more, and the suites that time renders
+          # stopped by the limits do nothing concurrent: they run under the other two.
+          - sanitizer: thread
+            skip: --skip 'LimitTortureTests|RenderScoreCostTests|LinearTimeTests|JSONLinearTimeTests'
+          - sanitizer: undefined
+    env:
+      # Swift's backtracer and the sanitizers both handle fatal signals; leave them to the sanitizer.
+      SWIFT_BACKTRACE: enable=no
+      # The tests that time renders stopped by the limits allow this many times their usual budget: the address
+      # and undefined-behaviour sanitizers slow them two to five times.
+      LIQUID_TIMING_SCALE: "10"
+      TSAN_OPTIONS: halt_on_error=1
+      # The leaks LeakSanitizer reports at exit are XCTest's, Foundation's and the test targets' own statics; none
+      # is the library's. Use-after-free, overflows and the other memory errors still fail the job.
+      ASAN_OPTIONS: detect_leaks=0
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build under the ${{ matrix.sanitizer }} sanitizer
+        run: swift build --build-tests --sanitize=${{ matrix.sanitizer }}
+      - name: Test under the ${{ matrix.sanitizer }} sanitizer
+        run: swift test --skip-build --sanitize=${{ matrix.sanitizer }} ${{ matrix.skip }}
 
   coverage:
     name: Coverage
     runs-on: ubuntu-latest
-    container: swift:6.4-noble
+    container: swift:6.4-noble@sha256:2bc2056cd84d930f86b8a292858f7696b0e469e95d06cd74f4a542666dd32222
+    env:
+      # Coverage counters slow the tests that time renders: they allow three times their budget.
+      LIQUID_TIMING_SCALE: "3"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Test with coverage
         run: swift test --parallel --enable-code-coverage
       - name: Hold the coverage floor
@@ -75,9 +161,11 @@ jobs:
   docs:
     name: Documentation
     runs-on: ubuntu-latest
-    container: swift:6.4-noble
+    container: swift:6.4-noble@sha256:2bc2056cd84d930f86b8a292858f7696b0e469e95d06cd74f4a542666dd32222
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Build the documentation with no warnings
         # Built for static hosting under /swift-liquid/, so the same artifact can be published to GitHub Pages.
         run: scripts/docs --warnings-as-errors --transform-for-static-hosting --hosting-base-path swift-liquid
@@ -86,7 +174,7 @@ jobs:
         # in a file name, so the archive travels as one tarball.
         run: tar -C .build/Liquid.doccarchive -cf documentation.tar .
       - name: Upload the documentation for review
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: documentation
           path: documentation.tar
@@ -108,15 +196,15 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - name: Download the documentation
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: documentation
       - name: Unpack it
         run: mkdir site && tar -C site -xf documentation.tar
       - name: Package it for Pages
-        uses: actions/upload-pages-artifact@v5
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: site
       - name: Deploy
         id: deploy
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

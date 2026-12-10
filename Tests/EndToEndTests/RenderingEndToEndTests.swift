@@ -89,12 +89,18 @@ struct RenderingEndToEndTests {
         let grid =
             "{% for product in collection.products %}{% for v in product.variants %}<i>{{ product.title }}</i>{% endfor %}{% endfor %}"
         let cases: [(LiquidLimits, String, LimitKind)] = [
-            (LiquidLimits(maxLoopIterations: 500), grid, .loopIterations),
-            (LiquidLimits(maxRenderScore: 1_000), grid, .renderScore),
-            (LiquidLimits(maxOutputBytes: 4_096), grid, .outputBytes),
-            (LiquidLimits(maxAssignBytes: 1_024), "{% capture all %}\(grid){% endcapture %}", .assignBytes),
+            (LiquidLimits(maxLoopIterations: 500, maxRenderDuration: nil), grid, .loopIterations),
+            (LiquidLimits(maxRenderScore: 1_000, maxRenderDuration: nil), grid, .renderScore),
+            (LiquidLimits(maxOutputBytes: 4_096, maxRenderDuration: nil), grid, .outputBytes),
+            (
+                LiquidLimits(maxAssignBytes: 1_024, maxRenderDuration: nil), "{% capture all %}\(grid){% endcapture %}",
+                .assignBytes
+            ),
             (LiquidLimits(maxRenderDuration: .zero), grid, .deadline),
-            (LiquidLimits(maxPartialDepth: 1), "{% render 'header' %}{% render 'nested' %}", .partialDepth),
+            (
+                LiquidLimits(maxPartialDepth: 1, maxRenderDuration: nil), "{% render 'header' %}{% render 'nested' %}",
+                .partialDepth
+            ),
         ]
         for (limits, source, kind) in cases {
             let partials = RenderFixtures.partials.merging(["nested": "{% render 'header' %}"]) { $1 }

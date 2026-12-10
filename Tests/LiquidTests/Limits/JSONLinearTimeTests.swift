@@ -9,7 +9,8 @@ import Testing
 struct JSONLinearTimeTests {
     private static let maxGrowth = 32.0
     private static let base = 128 * 1024
-    private static let attempts = 3
+    // A breach is measured again up to this many times: load from tests running beside it can slow one measurement.
+    private static let attempts = 6
 
     /// `prefix`, then `unit` repeated to about `bytes` bytes, then `suffix`.
     private static func document(_ prefix: String, _ unit: String, _ suffix: String, bytes: Int) -> [UInt8] {

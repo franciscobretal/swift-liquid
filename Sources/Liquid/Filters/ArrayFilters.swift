@@ -3,8 +3,14 @@
 enum ArrayFilters {
     static let all: [Filter] = [size, join, first, last, concat, reverse, compact, uniq, map, sum]
 
-    static let size = FilterBuilder.make("size") { input, _ in
-        .int(count(of: input.resolvedForOutput))
+    /// How many elements `join` writes between readings of the clock: writing them is scored when the call returns.
+    private static let elementsPerDeadlineCheck = 4_096
+
+    /// Counting the characters of a string reads all of it, so the string's bytes are charged as text read.
+    static let size = FilterBuilder.make("size") { input, run in
+        let value = input.resolvedForOutput
+        run.budget.record(value.stringValue?.utf8.count ?? 0)
+        return .int(count(of: value))
     }
 
     /// `join` treats the HTML safety of its elements and separator as ``HTMLAssembly`` describes. The default
@@ -18,6 +24,9 @@ enum ArrayFilters {
         for (index, element) in elements.enumerated() {
             if index > 0 {
                 try assembly.append(separator, to: &builder)
+            }
+            if index % Self.elementsPerDeadlineCheck == 0 {
+                try run.budget.checkDeadline()
             }
             try assembly.append(element, to: &builder)
         }
@@ -93,7 +102,7 @@ enum ArrayFilters {
     static let map = FilterBuilder.make("map", required: 1) { input, run in
         let property = run.argument(0) ?? .null
         let elements = try FilterValues.elements(input, run)
-        guard property != "to_liquid" else {
+        if case .string(let name) = property, name.hasSameBytes(as: "to_liquid") {
             return .array(elements)
         }
         return .array(try elements.map { try PropertyLookup.value(of: $0, at: property, run) ?? .null })

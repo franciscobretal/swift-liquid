@@ -120,7 +120,7 @@ struct CustomBlockTests {
     }
 
     @Test func blocksNestWithinTheParseDepth() throws {
-        let limits = LiquidLimits(maxParseDepth: 5)
+        let limits = LiquidLimits(maxParseDepth: 5, maxRenderDuration: nil)
         let environment = try ExtensionTesting.environment(limits: limits)
         let nested = { (count: Int) in
             String(repeating: "{% repeat 1 %}", count: count) + "x" + String(repeating: "{% endrepeat %}", count: count)

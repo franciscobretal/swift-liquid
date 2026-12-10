@@ -55,8 +55,14 @@ enum HTMLFilters {
         return .safe(builder.string)
     }
 
+    /// The bytes of work `strip_html` does on any text, however short, for the arrays its passes build.
+    private static let strippingOverhead = 32
+
     static let stripHTML = FilterBuilder.make("strip_html") { input, run in
-        let withoutBlocks = HTMLStripper.removingBlocks(Array(try run.text(input).utf8))
+        let source = try run.text(input)
+        // Two passes over a copy of the text, and a few arrays even for an empty string.
+        try run.chargeWork(bytes: source.utf8.count + Self.strippingOverhead, bytesPerPoint: 8)
+        let withoutBlocks = HTMLStripper.removingBlocks(Array(source.utf8))
         let text = HTMLStripper.removingTags(withoutBlocks)
         try run.check(bytes: text.count)
         return .string(TextScanning.text(text))

@@ -225,7 +225,8 @@ struct PartialAnalysisTests {
     @Test func partialsNestNoDeeperThanTheLimit() throws {
         let partials = Dictionary(
             uniqueKeysWithValues: (0..<10).map { ("p\($0)", "{{ v\($0) }}{% render 'p\($0 + 1)' %}") })
-        let analysis = try follow("{% render 'p0' %}", partials, limits: LiquidLimits(maxPartialDepth: 3))
+        let analysis = try follow(
+            "{% render 'p0' %}", partials, limits: LiquidLimits(maxPartialDepth: 3, maxRenderDuration: nil))
         #expect(analysis.globals.map(\.lookup.description) == ["v0", "v1", "v2"])
         #expect(analysis.problems.map(\.kind) == [.limitExceeded(.partialDepth)])
         #expect(analysis.problems.map(\.partialName) == ["p3"])
@@ -236,7 +237,7 @@ struct PartialAnalysisTests {
         let partials = Dictionary(
             uniqueKeysWithValues: (0..<50).map { ("p\($0)", String(repeating: "{{ x }}", count: 20)) })
         let source = (0..<50).map { "{% render 'p\($0)' %}" }.joined()
-        let analysis = try follow(source, partials, limits: LiquidLimits(maxRenderScore: 300))
+        let analysis = try follow(source, partials, limits: LiquidLimits(maxRenderScore: 3_000, maxRenderDuration: nil))
         let followed = Set(analysis.variables.map(\.location.templateName))
         #expect(followed.count > 1 && followed.count < 50)
         #expect(analysis.problems.allSatisfy { $0.kind == .limitExceeded(.renderScore) })
@@ -247,7 +248,8 @@ struct PartialAnalysisTests {
     @Test func eachPartialFollowedIsChargedItsSource() throws {
         let partials = ["big": String(repeating: "x", count: 4_000) + "{{ y }}"]
         let source = (0..<100).map { "{% assign a\($0) = 1 %}{% include 'big' %}" }.joined()
-        let analysis = try follow(source, partials, limits: LiquidLimits(maxRenderScore: 20_000))
+        let analysis = try follow(
+            source, partials, limits: LiquidLimits(maxRenderScore: 20_000, maxRenderDuration: nil))
         #expect(analysis.problems.map(\.kind).contains(.limitExceeded(.renderScore)))
         #expect(analysis.problems.count > 70 && analysis.problems.count < 100)
     }
@@ -258,10 +260,12 @@ struct PartialAnalysisTests {
         let source = String(repeating: "{% include 'p' %}", count: 200)
         let clock = ContinuousClock()
         let start = clock.now
-        let analysis = try follow(source, partials, limits: LiquidLimits(maxRenderScore: 100_000))
-        #expect(clock.now - start < .seconds(5))
+        let analysis = try follow(
+            source, partials, limits: LiquidLimits(maxRenderScore: 100_000, maxRenderDuration: nil))
+        #expect(clock.now - start < .seconds(LimitTiming.budget))
         #expect(analysis.problems.map(\.kind).contains(.limitExceeded(.renderScore)))
-        #expect(analysis.problems.count > 150)
+        #expect(analysis.problems.count == 100)
+        #expect(analysis.problems.count + analysis.omittedProblemCount > 150)
     }
 
     @Test func partialsAndTheirBlocksNestNoDeeperThanRenderingAllows() throws {
@@ -282,5 +286,35 @@ struct PartialAnalysisTests {
         let analysis = try follow("{% render 'p' %}", ["p": "{{ x }}"], limits: LiquidLimits(maxRenderDuration: .zero))
         #expect(analysis.problems.map(\.kind) == [.limitExceeded(.deadline)])
         #expect(analysis.globals.isEmpty)
+    }
+
+    /// Following partials that name many missing ones once listed 709,000 problems.
+    @Test func problemsPastTheFirstHundredAreOnlyCounted() throws {
+        let source = (0..<150).map { "{% render 'missing\($0)' %}" }.joined()
+        let analysis = try follow(source, ["p": ""])
+        #expect(analysis.problems.count == 100)
+        #expect(analysis.problems.last?.partialName == "missing99")
+        #expect(analysis.omittedProblemCount == 50)
+        #expect(try follow("{% render 'missing' %}", ["p": ""]).omittedProblemCount == 0)
+    }
+
+    /// Following partials that each render thousands of others once listed 802,000 references.
+    @Test func partialReferencesPastTheFirstTenThousandAreOnlyCounted() throws {
+        let source = String(repeating: "{% render 'p' %}", count: 10_050)
+        let analysis = try AnalysisTesting.analyze(source)
+        #expect(analysis.partials.count == 10_000)
+        #expect(analysis.omittedPartialCount == 50)
+    }
+
+    /// A partial's source is parsed only within the score, since its parsed template holds many times its size:
+    /// following 2,000 partials of 1 MiB each once peaked at 1.7 GiB.
+    @Test func partialsAreNotParsedPastTheScore() throws {
+        // The partial does not parse, so it would be reported as failed had it been parsed.
+        let invalid = "{% nosuchtag %}" + String(repeating: "x", count: 10_000)
+        let analysis = try follow(
+            "{% render 'p' %}", ["p": invalid], limits: LiquidLimits(maxRenderScore: 5_000, maxRenderDuration: nil))
+        #expect(analysis.problems.map(\.kind) == [.limitExceeded(.renderScore)])
+        let generous = try follow("{% render 'p' %}", ["p": invalid])
+        #expect(generous.problems.map(\.kind) == [.partialFailed])
     }
 }

@@ -25,7 +25,7 @@ struct LoopState {
             return common
         }
         switch kind {
-        case .forLoop(let name): return key == "name" ? .string(name) : nil
+        case .forLoop(let name): return key.asKeyword == "name" ? .string(name) : nil
         case .tablerow(let columns): return tablerowField(key, columns: columns)
         }
     }
@@ -43,7 +43,7 @@ struct LoopState {
     }
 
     private func commonField(_ key: String) -> LiquidValue? {
-        switch key {
+        switch key.asKeyword {
         case "length": .int(length)
         case "index": .int(index0 + 1)
         case "index0": .int(index0)
@@ -56,7 +56,7 @@ struct LoopState {
     }
 
     private func tablerowField(_ key: String, columns: Int) -> LiquidValue? {
-        switch key {
+        switch key.asKeyword {
         case "col": return .int(position.column0 + 1)
         case "col0": return .int(position.column0)
         case "col_first": return .bool(position.column0 == 0)

@@ -38,19 +38,20 @@ struct RenderAPITests {
     }
 
     @Test func eachRenderCountsOnlyItsOwnBytes() throws {
-        let environment = Environment(limits: LiquidLimits(maxOutputBytes: 3))
+        let environment = Environment(limits: LiquidLimits(maxOutputBytes: 3, maxRenderDuration: nil))
         let template = try environment.parse("abc")
         var buffer = OutputBuffer()
         try template.render(into: &buffer)
         try template.render(into: &buffer)
         #expect(buffer.text == "abcabc")
-        let unbounded = Environment(limits: LiquidLimits(maxOutputBytes: .max))
+        let unbounded = Environment(limits: LiquidLimits(maxOutputBytes: .max, maxRenderDuration: nil))
         try unbounded.parse("x").render(into: &buffer)
         #expect(buffer.byteCount == 7)
     }
 
     @Test func aFailedRenderKeepsWhatItWroteAndLeavesTheBufferUsable() throws {
-        let environment = Environment(limits: LiquidLimits(maxOutputBytes: 4, maxAssignBytes: 2))
+        let environment = Environment(
+            limits: LiquidLimits(maxOutputBytes: 4, maxAssignBytes: 2, maxRenderDuration: nil))
         var buffer = OutputBuffer()
         let error = thrownLiquidError { try environment.parse("ab{{ 'cde' }}").render(into: &buffer) }
         #expect(error?.kind == .limitExceeded(.outputBytes))
@@ -87,7 +88,9 @@ struct RenderAPITests {
         let limit = Filter(name: "limit") { _, _, context in .int(context.limits.maxAssignBytes) }
         let template = try Environment(filters: [limit]).parse("{{ 1 | limit }}")
         #expect(try template.render() == String(LiquidLimits.default.maxAssignBytes))
-        #expect(try template.render(options: RenderOptions(limits: LiquidLimits(maxAssignBytes: 9))) == "9")
+        #expect(
+            try template.render(options: RenderOptions(limits: LiquidLimits(maxAssignBytes: 9, maxRenderDuration: nil)))
+                == "9")
     }
 
     @Test func foreignFilterErrorsBecomeLocatedRenderErrors() throws {
@@ -128,5 +131,21 @@ struct RenderAPITests {
         for (n, output) in outputs {
             #expect(try output == template.render(["n": .int(n)]))
         }
+    }
+
+    /// Nothing a render changes outlives it: counters, `cycle` positions, `ifchanged`, assignments and the limits'
+    /// counts all start afresh, so one render can neither observe nor exhaust another.
+    @Test func nothingLeaksFromOneRenderToTheNext() throws {
+        let partials = ["p": "{% increment n %}"]
+        let source = """
+            {% cycle 'a', 'b' %}{% increment n %}{% decrement d %}{% ifchanged %}x{% endifchanged %}\
+            {{ seen }}{% assign seen = 'yes' %}{% render 'p' %}{% for i in (1..6) %}{% endfor %}
+            """
+        let environment = Rendering.environment(
+            limits: LiquidLimits(maxLoopIterations: 6, maxRenderDuration: nil), partials: partials)
+        let template = try environment.parse(source)
+        let first = try template.render([:], options: RenderOptions(now: 0))
+        #expect(first == "a0-1x0")
+        #expect(try template.render([:], options: RenderOptions(now: 0)) == first)
     }
 }

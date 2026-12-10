@@ -25,14 +25,14 @@ struct RenderState {
     var partials: [String] = []
     /// The partials loaded so far, by name, so that a partial rendered again, in a loop or by recursion, is asked
     /// for and parsed once per render.
-    var loadedPartials: [String: Template] = [:]
+    var loadedPartials: [ByteKey: Template] = [:]
     /// Whether `include` may run here: not inside a partial that `render` entered, as in Shopify.
     var includeAllowed = true
 
     /// The scopes of the current template, outermost first. `assign` and `capture` write to the first.
     var frames = [Frame()]
     /// `increment` and `decrement` counters, which `render` starts afresh and `include` shares.
-    var counters: [String: Int] = [:]
+    var counters: [ByteKey: Int] = [:]
     /// The loops being rendered, outermost first.
     var loops: [LoopState] = []
     /// The first of ``loops`` that a loop starting now may have as its `parentloop`.

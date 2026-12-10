@@ -2,8 +2,15 @@ extension FilterValues {
     /// The elements a filter iterates, as Shopify's `InputIterator` gives them: arrays flattened, an object as one
     /// element, a range or a collection drop element by element, `nil` as none, anything else as one element.
     ///
-    /// The array is counted against the limit of `run` as it is built, so a range is never materialised past it.
+    /// The array is counted against the limit of `run` as it is built, so a range is never materialised past it, and
+    /// each element scores a point, as the filter goes on to visit it.
     static func elements(_ value: LiquidValue, _ run: FilterRun) throws -> [LiquidValue] {
+        let elements = try listed(value, run)
+        try run.budget.step(reading: elements.count * LiquidValue.textBytesPerPoint)
+        return elements
+    }
+
+    private static func listed(_ value: LiquidValue, _ run: FilterRun) throws -> [LiquidValue] {
         switch value {
         case .null: return []
         case .array(let elements): return try flattened(elements, run)
@@ -16,6 +23,9 @@ extension FilterValues {
     }
 
     /// `elements`, with nested arrays replaced by their elements at every depth.
+    ///
+    /// Each nested array entered is charged to the call's budget as one value read: an array can hold many
+    /// references to one array of empty arrays, which add nothing to the result but would each be walked.
     static func flattened(_ elements: [LiquidValue], _ run: FilterRun) throws -> [LiquidValue] {
         var result: [LiquidValue] = []
         var pending: [(elements: [LiquidValue], next: Int)] = [(elements, 0)]
@@ -29,6 +39,7 @@ extension FilterValues {
                 result.append(current[next])
                 continue
             }
+            try run.budget.charge(MemoryLayout<LiquidValue>.stride)
             pending.append((nested, 0))
         }
         return result
@@ -57,6 +68,6 @@ extension FilterValues {
             try run.check(elements: 1)
             return [value]
         }
-        return try self.elements(value, run)
+        return try listed(value, run)
     }
 }

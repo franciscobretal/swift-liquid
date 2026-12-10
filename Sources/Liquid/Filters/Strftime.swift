@@ -17,6 +17,12 @@ enum Strftime {
         UInt8(ascii: "+"): "%a %b %e %H:%M:%S %Z %Y",
     ]
 
+    /// The points each directive scores: expanding one builds a few strings, as a node's work does several times
+    /// over. A composite such as `%c` scores this for itself and again for each directive it stands for.
+    static let pointsPerDirective = 6
+    /// The bytes of padding a point pays for: writing padding costs more per byte than reading text.
+    static let paddingBytesPerPoint = 8
+
     /// `format` with each directive replaced by the field of `date` it names.
     static func format(_ date: FilterDate, _ format: String, _ run: FilterRun) throws -> String {
         let bytes = Array(format.utf8)
@@ -28,6 +34,7 @@ enum Strftime {
                 position += 1
                 continue
             }
+            try run.budget.step(reading: pointsPerDirective * LiquidValue.textBytesPerPoint)
             let directive = StrftimeDirective(bytes, at: position)
             if let text = try expand(directive, date, run) {
                 try builder.append(text)
@@ -79,6 +86,7 @@ enum Strftime {
             return sign + digits
         }
         try run.check(bytes: width)
+        try chargePadding(width, run)
         let padding = String(repeating: Character(Unicode.Scalar(pad)), count: width - digits.count)
         return pad == UInt8(ascii: "0") ? sign + padding + digits : padding + sign + digits
     }
@@ -90,7 +98,13 @@ enum Strftime {
             return String(padded.prefix(digits))
         }
         try run.check(bytes: digits)
+        try chargePadding(digits, run)
         return padded + String(repeating: "0", count: digits - 9)
+    }
+
+    /// Scores writing `bytes` of padding, at ``paddingBytesPerPoint``.
+    private static func chargePadding(_ bytes: Int, _ run: FilterRun) throws {
+        try run.budget.step(reading: bytes / paddingBytesPerPoint * LiquidValue.textBytesPerPoint)
     }
 
     private static func textCase(_ text: String, _ directive: StrftimeDirective, swapLowers: Bool) -> String {
@@ -105,6 +119,7 @@ enum Strftime {
             return text
         }
         try run.check(bytes: width)
+        try chargePadding(width, run)
         let pad = Character(Unicode.Scalar(directive.padding ?? UInt8(ascii: " ")))
         return String(repeating: pad, count: width - text.utf8.count) + text
     }

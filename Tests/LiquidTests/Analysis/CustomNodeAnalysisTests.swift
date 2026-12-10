@@ -190,4 +190,18 @@ struct CustomNodeAnalysisTests {
                 "a@1:1", "b@2:32", "c@2:32", "d@2:49",
             ])
     }
+
+    /// A node that keeps parts of a node at the same offset in another template, or another parse of the same
+    /// source, has them ignored: the parts are told apart by the parse that made them, not by their tag's offset.
+    @Test(arguments: ["{% keep secret %}{{ hidden }}{% endkeep %}", nil])
+    func partsOfANodeInAnotherParseAreIgnored(donor: String?) throws {
+        let environment = try AnalysisTesting.environment(tags: [KeepBlock.self, ForeignPartsBlock.self])
+        let source = "{% foreign list %}{{ item }}{{ other }}{% endforeign %}"
+        let analysis = try PartsStash.$current.withValue(PartsStash()) {
+            _ = try environment.parse(donor ?? source)
+            return try environment.parse(source).analyze()
+        }
+        #expect(analysis.globals.map(\.lookup.description) == ["list", "other"])
+        #expect(analysis.locals.map(\.lookup.description) == ["item"])
+    }
 }

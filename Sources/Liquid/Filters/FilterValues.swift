@@ -5,6 +5,7 @@ enum FilterValues {
     /// as Ruby inspects them. Built within the limit of `run`.
     static func text(_ value: LiquidValue, _ run: FilterRun) throws -> String {
         guard isCollection(value) else {
+            try chargeFloat(value, run.budget)
             return value.outputText
         }
         var builder = run.textBuilder()
@@ -12,13 +13,32 @@ enum FilterValues {
         return builder.string
     }
 
+    /// Scores writing `value` as text when it is a float, at ``RubyFloat/writingPoints``.
+    private static func chargeFloat(_ value: LiquidValue, _ budget: WorkBudget) throws {
+        guard case .double = value.resolvedForOutput else {
+            return
+        }
+        try budget.step(reading: RubyFloat.writingPoints * LiquidValue.textBytesPerPoint)
+    }
+
     /// Appends the text of `value`, as ``text(_:_:)`` gives it, to `builder`.
+    ///
+    /// Inspecting a collection writes its text a character at a time, several times slower than copying text, so it
+    /// is charged to the call's budget at ``LiquidValue/inspectionCost(_:)``, and a point for every value it visits.
     static func appendText(_ value: LiquidValue, to builder: inout FilterTextBuilder) throws {
         guard isCollection(value) else {
+            try chargeFloat(value, builder.run.budget)
             try builder.append(value.outputText)
             return
         }
-        try traversing { try RubyInspection.write(value) { try builder.append($0) } }
+        let budget = builder.run.budget
+        let start = builder.bytes.count
+        try traversing {
+            try RubyInspection.write(value, visit: { try budget.step(reading: LiquidValue.textBytesPerPoint) }) {
+                try builder.append($0)
+            }
+        }
+        budget.record(LiquidValue.inspectionCost(builder.bytes.count - start) * LiquidValue.textBytesPerPoint)
     }
 
     /// The result of `body`, a walk over values, with a walk that had to stop (a value nested too deep) reported as

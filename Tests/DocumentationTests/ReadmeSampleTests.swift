@@ -86,7 +86,7 @@ struct ReadmeSampleTests {
         #expect(limits.maxRenderScore == 10_000_000)
         #expect(limits.maxOutputBytes == 8 * 1024 * 1024)
         #expect(limits.maxAssignBytes == 8 * 1024 * 1024)
-        #expect(limits.maxRenderDuration == nil)
+        #expect(limits.maxRenderDuration == .seconds(5))
         #expect(LimitKind.allCases.count == 8)
     }
 

@@ -41,7 +41,7 @@ extension Renderer {
     private func writeIfChanged(_ text: String, at offset: Int) throws {
         state.offset = offset
         try charge(LiquidValue.textCost(text.utf8.count))
-        guard text != state.registers.lastIfchanged else {
+        guard state.registers.lastIfchanged.map(text.hasSameBytes) != true else {
             return
         }
         state.registers.lastIfchanged = text

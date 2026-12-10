@@ -55,6 +55,14 @@ struct FilterRun {
         return sum
     }
 
+    /// Scores work the filter does on `bytes` beyond reading them, at a point per `bytesPerPoint`: case mapping, decoding
+    /// or rewriting text costs several times what reading it does.
+    func chargeWork(bytes: Int, bytesPerPoint: Int) throws {
+        let (scaled, overflow) = (bytes / max(1, bytesPerPoint)).multipliedReportingOverflow(
+            by: LiquidValue.textBytesPerPoint)
+        try budget.step(reading: overflow ? Int.max : scaled)
+    }
+
     /// A text builder bounded by this call's limit.
     func textBuilder() -> FilterTextBuilder {
         FilterTextBuilder(run: self)
@@ -64,7 +72,8 @@ struct FilterRun {
     /// Its bytes are recorded as work the call did.
     func text(_ value: LiquidValue) throws -> String {
         let text = try FilterValues.text(value, self)
-        budget.record(text.utf8.count)
+        // Checked before the filter scans it: a string can be far longer than the score has left to read.
+        try budget.step(reading: text.utf8.count)
         return text
     }
 

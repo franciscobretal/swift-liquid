@@ -37,6 +37,6 @@ public enum FilterHarness {
 
     /// A context whose filters may build values of at most `bytes` bytes.
     public static func limited(_ bytes: Int) -> FilterContext {
-        FilterContext(limits: LiquidLimits(maxAssignBytes: bytes))
+        FilterContext(limits: LiquidLimits(maxAssignBytes: bytes, maxRenderDuration: nil))
     }
 }
