@@ -36,11 +36,22 @@ struct LinearTimeTests {
 
     @Test(arguments: [
         ("{% raw %}", "{%endraw"), ("{% doc %}", "{%enddoc"), ("{% comment %}{% raw %}", "{%endraw"),
-        ("{% comment %}", "{{ {%"), ("{% raw %}", "{{ x"),
+        ("{% comment %}", "{{ {%"), ("{% raw %}", "{{ x"), ("{% raw %}", "{{x%}"), ("{% doc %}", "{{x%}"),
+        ("{% comment %}{% raw %}", "{{x%}"),
     ])
     func unclosedVerbatimBodies(prefix: String, unit: String) {
         expectLinear(prefix, unit)
         #expect(TestEnvironments.parseError(Self.repeated(prefix, unit, "", bytes: 64))?.kind == .syntax)
+    }
+
+    /// Output tokens cut at a `}` after a `%` may close a verbatim body, so the lexer reads each for a tag name.
+    @Test(arguments: [
+        ("{% raw %}", "{% endraw %}"), ("{% doc %}", "{% enddoc %}"),
+        ("{% comment %}{% raw %}", "{% endraw %}{% endcomment %}"),
+    ])
+    func closedVerbatimBodiesOfCutOutputs(prefix: String, suffix: String) {
+        expectLinear(prefix, "{{x%}", suffix)
+        #expect(TestEnvironments.parseError(Self.repeated(prefix, "{{x%}", suffix, bytes: 64)) == nil)
     }
 
     @Test(arguments: [SyntaxMode.strict, .warn, .lax])

@@ -71,7 +71,7 @@ extension Lexer {
     private func lastTagName(in token: MarkupToken) -> (open: Int, word: Range<Int>)? {
         var found: (open: Int, word: Range<Int>)?
         var index = token.start
-        while let open = tagStart(from: index), open < token.end - 2 {
+        while let open = tagStart(from: index, before: token.end - 2) {
             index = open + 2
             let wordStart = skipWhitespace(from: byte(at: index) == ASCII.dash ? index + 1 : index, to: token.end)
             let wordEnd = self.wordEnd(from: wordStart, to: token.end)
