@@ -62,7 +62,7 @@ let report = template.analyze(followingPartials: true)                  // Templ
 - `Template.warnings` holds the first 100 problems `.warn` mode recovered from, each with its location; `omittedWarningCount` counts the rest, so a hostile template cannot make the parser store one per tag.
 - `Template` is an immutable `Sendable` value holding the AST. Rendering never mutates it, so one template renders on any number of threads at once.
 - **Rendering is synchronous.** The host loads all data before it renders. There is no async I/O inside a render, which is what makes the deadline, the counters and the output size exact.
-- `render` has an overload taking per-render overrides (`limits`, a `deadline`, extra registers), and one that writes into a caller-supplied `OutputBuffer`.
+- `render` has an overload taking per-render overrides (`RenderOptions`: `limits`, a `deadline`, and the `now` and `utcOffset` filters read from their `FilterContext`), and one that writes into a caller-supplied `OutputBuffer`. Extra registers for custom tags arrive with the extension API.
 
 ## Values
 
@@ -95,6 +95,7 @@ public enum LiquidValue: Sendable, Hashable {
 - The **parser** keeps open blocks on an **explicit stack** and never recurses into a block body; it checks `limits.maxParseDepth` before each push. Expressions are recursive descent and check the same limit before each nested call. Freeing a parsed tree still recurses once per level, so `maxParseDepth` is clamped to `LiquidLimits.maxSafeParseDepth` (128), at which parsing and freeing fit a 512 KiB stack in debug builds with blocks and expressions both at the limit. Expressions use a small precedence parser: `or`/`and` (right associative, as in Shopify), comparisons, `contains`, ranges `(a..b)`, literals, paths (`a.b[c]["d"].size`), and filter chains with positional and keyword arguments.
 - `.lax` and `.warn` recover from markup the strict grammar rejects with byte-level equivalents of Shopify's lax regexes, which are searched in linear time. `case`, `when`, `assign` and `capture` are read with those regexes in every mode, because Shopify reads them that way in strict mode too.
 - **Filters are resolved at parse time.** The AST stores the filter itself, not its name, so rendering never looks a filter up. An unknown filter is a syntax error in `.strict`, and renders the input unchanged in `.lax`, as Shopify does.
+- A filter is a function `(input, FilterArguments, FilterContext) throws -> LiquidValue`. The `FilterContext` carries the render's effective limits, so a filter checks a value sized by its input against `maxAssignBytes` before it allocates, and the render's `now` and UTC offset, so date filters never read the system clock or a time zone database. A filter that needs none of it is written with the two-parameter initialiser.
 - The AST is a tree of `Node` values: an enum with one case per standard tag and `.custom(any LiquidNode)` for extension tags. Standard tags are enum cases rather than protocol conformances because the switch is cheaper on the hot path; cases with large payloads are `indirect`, so a node is at most 64 bytes. Comments and `doc` leave no node. Extension tags use the same `TagParser` API the standard ones are written against.
 - The AST is **internal** (`package` access, for the library's own test targets) until the public visitor lands with analysis, so its shape can still change without a breaking release.
 
@@ -102,8 +103,9 @@ public enum LiquidValue: Sendable, Hashable {
 
 - A tree-walking interpreter over the AST, writing UTF-8 into an `OutputBuffer`. The buffer counts bytes as it goes, so the output limit is exact and cheap.
 - `RenderState` holds the scope stack, the counters (render score, loop iterations, assign bytes, partial depth), the `cycle`/`increment` registers and the deadline. It is created per render and never shared.
+- Recursion is bounded by a nesting count: every block body adds one level and every partial three, and a render fails with `.limitExceeded(.partialDepth)` past `maxSafeParseDepth + 32` levels, so partials cannot multiply the parse-depth bound into a stack overflow.
 - `break` and `continue` are a returned control-flow signal, not thrown errors: throwing is for failures only.
-- Scope rules follow Shopify: `assign` and `capture` write to the template's outermost scope; `for` and `tablerow` push a scope for the loop variable and `forloop`; `render` starts an **isolated** scope holding only its arguments and the environment's globals; `include` shares the caller's scope (and is disabled by an option, since Shopify deprecates it).
+- Scope rules follow Shopify: `assign` and `capture` write to the template's outermost scope; `for` and `tablerow` push a scope for the loop variable and `forloop`; `render` starts an **isolated** scope holding only its arguments and the environment's globals; `include` shares the caller's scope (and is disabled by `Environment.allowsInclude`, since Shopify deprecates it).
 - Partials come from `PartialSource`, a synchronous protocol returning a parsed `Template` or source for a name. The engine keeps no cache and no mutable shared state: caching parsed partials is the host's job, which keeps the engine lock-free.
 
 ## Limits
@@ -114,12 +116,12 @@ Every limit has a safe default and is checked where the work happens, never afte
 |---|---|---|
 | `maxSourceBytes` | 1 MiB | before lexing |
 | `maxParseDepth` | 100, at most 128 | before each nested block or expression |
-| `maxPartialDepth` | 32 | on entering `render`/`include`; a name already on the stack is a cycle and fails at once |
+| `maxPartialDepth` | 32 | on entering `render`/`include`, before the partial is loaded; a partial may render itself, as in Shopify |
 | `maxLoopIterations` | 1,000,000 | per iteration, total across the render |
-| `maxRenderScore` | 10,000,000 | one point per node evaluated, plus one per loop iteration (Ruby's `render_score`) |
+| `maxRenderScore` | 10,000,000 | one point per node evaluated, loop iteration, comparison, `when` value and filter call (Ruby's `render_score`), plus one per 32 bytes of text written, compared, searched or measured, per 4 bytes of partial source parsed, and per element walked |
 | `maxOutputBytes` | 8 MiB | on every write |
-| `maxAssignBytes` | 8 MiB | on every `assign`/`capture` and every string or array a filter builds |
-| `deadline` | none (host sets it per render) | every 1,024 render-score points, against `ContinuousClock` |
+| `maxAssignBytes` | 8 MiB | a running total of every `assign`/`capture` in the render, with no credit on overwrite; each string or array a filter builds on its own |
+| `deadline` | none (host sets it per render) | when the render score crosses each multiple of 1,024, when a loop starts and after each `PartialSource` call, against `ContinuousClock` |
 
 Breaching a limit throws `LiquidError` with `.limitExceeded(LimitKind)`, the template name and the location reached. The host decides what to do with it.
 

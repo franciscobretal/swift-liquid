@@ -74,7 +74,7 @@ struct RuntimeTests {
             undefined: .strict, outputEscaping: .none, filters: [first, second], tags: [ShoutTag.self],
             partials: Pages())
         #expect(environment.filters.count == 1)
-        #expect(try environment.filters["shout"]?.function("x", FilterArguments()) == "replaced")
+        #expect(try environment.filters["shout"]?.function("x", FilterArguments(), FilterContext()) == "replaced")
         #expect(environment.filters["shout"]?.isUndefined == false)
         #expect(environment.tags["shout"] != nil)
         #expect(try environment.partials?.partial(named: "header") != nil)

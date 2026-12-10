@@ -7,13 +7,10 @@ import Testing
 struct ReadmeSampleTests {
     @Test func atAGlance() throws {
         let environment = Environment()
-        let template = try environment.parse(
-            "{% for post in posts %}<h2>{{ post.title }}</h2>{% endfor %}",
-            name: "index"
-        )
-        // template.name is "index"; template.warnings is empty
-        #expect(template.name == "index")
-        #expect(template.warnings.isEmpty)
+        let template = try environment.parse("Hello, {{ author.name }}.", name: "greeting")
+        let output = try template.render(["author": ["name": "Ada"]])
+        // Hello, Ada.
+        #expect(output == "Hello, Ada.")
     }
 
     @Test func quickStart() throws {
@@ -32,10 +29,24 @@ struct ReadmeSampleTests {
             let template = try environment.parse(source, name: "posts/show")
             #expect(template.name == "posts/show")
             // Cache `template` and render it as often as needed.
+            let html = try template.render([
+                "post": ["title": "Parsing Liquid in Swift", "tags": ["swift", "liquid"]]
+            ])
+            print(html)
+            #expect(html.contains("<h1>Parsing Liquid in Swift</h1>"))
+            #expect(html.contains("<ul><li>swift</li><li>liquid</li></ul>"))
         } catch let error as LiquidError {
             Issue.record(error)
             print(error)
         }
+    }
+
+    @Test func renderOptions() throws {
+        let environment = Environment()
+        let options = RenderOptions(deadline: .now + .milliseconds(100))
+        let preview = try environment.parse("<h1>{{ post.title }}</h1>", name: "preview")
+        let html = try preview.render(["post": ["title": "Draft"]], options: options)
+        #expect(html == "<h1>Draft</h1>")
     }
 
     @Test func standardFiltersAreNotDefinedYet() {
@@ -131,11 +142,15 @@ struct ReadmeSampleTests {
 
         let environment = Environment(filters: [excerpt])
         let template = try environment.parse("<p>{{ post.body | excerpt }}</p>", name: "post")
+        let html = try template.render(["post": ["body": "A short body"]])
+        // <p>A short body</p>
+        #expect(html == "<p>A short body</p>")
         #expect(template.warnings.isEmpty)
         let long = LiquidValue.string((1...30).map(String.init).joined(separator: " "))
         #expect(
-            try excerpt.function(long, FilterArguments()) == .string((1...20).map(String.init).joined(separator: " ")))
-        #expect(try excerpt.function(7, FilterArguments()) == 7)
+            try excerpt.function(long, FilterArguments(), FilterContext())
+                == .string((1...20).map(String.init).joined(separator: " ")))
+        #expect(try excerpt.function(7, FilterArguments(), FilterContext()) == 7)
     }
 
     @Test func compatibility() {

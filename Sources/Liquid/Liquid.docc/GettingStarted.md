@@ -1,6 +1,6 @@
 # Getting started
 
-Parse a template, read the errors it reports, and keep the result for later.
+Parse a template, read the errors it reports, and render it with your data.
 
 ## Overview
 
@@ -25,6 +25,21 @@ let template = try environment.parse(source, name: "docs/page")
 
 A template is immutable and `Sendable`. Parse each source once, cache the ``Template``, and use it from any task.
 
+### Render it
+
+``Template/render(_:)`` runs the template with the variables you pass, and returns the output:
+
+```swift
+let html = try template.render([
+    "page": [
+        "title": "Installation",
+        "sections": [["slug": "requirements", "heading": "Requirements"]],
+    ]
+])
+```
+
+Values are ``LiquidValue``s, which Swift literals build directly; <doc:WorkingWithValues> shows how to pass your own types and JSON. <doc:Rendering> covers scope, missing variables, and settings for one render.
+
 ### Read an error
 
 When the source is not valid Liquid, parsing throws a ``LiquidError``. Its ``LiquidError/kind`` says what kind of problem it is, its ``LiquidError/message`` explains it, and its ``LiquidError/location`` points at it.
@@ -42,7 +57,7 @@ See <doc:ErrorsAndLocations> for every kind of error and how locations are count
 
 ### Add a filter
 
-The standard filters are not built yet, so ``Environment/init(limits:syntax:undefined:outputEscaping:filters:partials:)`` starts with none, and in ``SyntaxMode/strict`` a template that uses one fails with ``LiquidError/Kind/undefinedFilter``. A ``Filter`` you pass to the environment is resolved when a template is parsed:
+The standard filters are not built yet, so ``Environment/init(limits:syntax:undefined:outputEscaping:filters:partials:allowsInclude:)`` starts with none, and in ``SyntaxMode/strict`` a template that uses one fails with ``LiquidError/Kind/undefinedFilter``. A ``Filter`` you pass to the environment is resolved when a template is parsed:
 
 ```swift
 let slugify = Filter(name: "slugify") { input, _ in
@@ -58,4 +73,4 @@ let heading = try withFilters.parse("<h2 id=\"{{ section.heading | slugify }}\">
 
 ### Accept templates from other people
 
-The defaults suit templates written by people other than you: every limit is on, parsing is strict, and output will be HTML-escaped. <doc:BoundingTemplates> explains each limit and how to choose them, and <doc:SyntaxModes> explains when to use the ``SyntaxMode/warn`` and ``SyntaxMode/lax`` modes instead.
+The defaults suit templates written by people other than you: every limit is on, parsing is strict, and output is HTML-escaped (<doc:Escaping>). <doc:BoundingTemplates> explains each limit and how to choose them, and <doc:SyntaxModes> explains when to use the ``SyntaxMode/warn`` and ``SyntaxMode/lax`` modes instead.

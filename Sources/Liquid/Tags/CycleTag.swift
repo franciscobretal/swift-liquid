@@ -6,8 +6,25 @@ extension Parser {
         let cycle = try context.withLaxFallback(
             strict: { try strict.parseCycle(head) }, lax: { try laxParser(head).cycle() })
         return ParsedNode(
-            node: .cycle(CycleNode(group: cycle.group, values: cycle.values, sourceOffset: head.offset)), isBlank: false
-        )
+            node: .cycle(
+                CycleNode(
+                    group: cycle.group, values: cycle.values, literalKey: Self.literalKey(cycle),
+                    sourceOffset: head.offset)),
+            isBlank: false)
+    }
+
+    private static func literalKey(_ cycle: (group: Expression?, values: [Expression])) -> String? {
+        guard cycle.group == nil else {
+            return nil
+        }
+        var literals: [LiquidValue] = []
+        for value in cycle.values {
+            guard case .literal(let literal) = value else {
+                return nil
+            }
+            literals.append(literal)
+        }
+        return try? RubyInspection.inspect(.array(literals))
     }
 }
 
@@ -32,5 +49,47 @@ extension ExpressionParser {
         }
         try expectEnd()
         return (group, values)
+    }
+}
+
+extension Renderer {
+    /// `cycle`: writes the next of its values, keeping its position under its group, or, without one, under its
+    /// literal values or the tag itself, as Shopify does.
+    func renderCycle(_ node: CycleNode) throws {
+        try enter(node.sourceOffset)
+        let key = try cycleKey(node)
+        let position = state.registers.cycles[key] ?? 0
+        if node.values.indices.contains(position) {
+            try writeValue(try evaluate(node.values[position]))
+        }
+        state.registers.cycles[key] = position + 1 < node.values.count ? position + 1 : 0
+    }
+
+    private func cycleKey(_ node: CycleNode) throws -> CycleKey {
+        if let group = node.group {
+            let value = try evaluate(group).resolvedForOutput
+            return .group(kind: value.kindNumber, text: try rubyString(value))
+        }
+        if let literals = node.literalKey {
+            return .literals(literals)
+        }
+        return .tag(template: state.template.name, offset: node.sourceOffset)
+    }
+}
+
+extension LiquidValue {
+    /// A number for each case, so that values of different kinds with the same text are different keys.
+    fileprivate var kindNumber: Int {
+        switch self {
+        case .null: 0
+        case .bool: 1
+        case .int: 2
+        case .double: 3
+        case .string, .safe: 4
+        case .array: 5
+        case .object: 6
+        case .range: 7
+        case .drop: 8
+        }
     }
 }

@@ -1,0 +1,15 @@
+/// A `render` or `include` ready to run: the partial loaded and the values it receives evaluated.
+struct PartialCall {
+    /// The partial.
+    let partial: Template
+    /// The name it was loaded by.
+    let name: String
+    /// The variable its value is passed under: the `as` alias, or the last part of the name.
+    let alias: String
+    /// The value of `with` or `for`, or for `include` without one, the variable named like the partial.
+    let value: LiquidValue
+    /// The keyword arguments, evaluated in the caller's scope.
+    let arguments: [(String, LiquidValue)]
+    /// The elements `render … for` renders the partial once for, or `nil` to render it once.
+    let elements: LoopSegment?
+}

@@ -7,7 +7,10 @@
 /// ```swift
 /// let environment = Environment(limits: LiquidLimits(maxSourceBytes: 64 * 1024), syntax: .warn)
 /// let template = try environment.parse("{{ page.title }}", name: "docs/title")
+/// let html = try template.render(["page": ["title": "Limits"]])
 /// ```
+///
+/// A template renders with the environment it was parsed with.
 ///
 /// The defaults suit templates your application did not write: every limit on, ``SyntaxMode/strict`` parsing and
 /// ``OutputEscaping/html``. The last two differ from Shopify; `Environment(syntax: .lax, outputEscaping: .none)`
@@ -16,20 +19,22 @@
 /// The standard filters are not built yet, so an environment defines only the filters passed to it.
 public struct Environment: Sendable {
     /// The bounds every parse and render runs within.
-    public let limits: LiquidLimits
+    public private(set) var limits: LiquidLimits
     /// How strictly templates are parsed.
     public let syntax: SyntaxMode
-    /// What happens when a template reads a variable that does not exist. Applied by the renderer, which is not built
-    /// yet.
+    /// What happens when a template reads a variable that does not exist.
     public let undefined: UndefinedMode
-    /// Whether `{{ }}` output is escaped. Applied by the renderer, which is not built yet.
+    /// Whether `{{ }}` output is escaped.
     public let outputEscaping: OutputEscaping
     /// Every filter available, the standard set and the host's, by name.
     public let filters: [String: Filter]
     /// The host's custom tags, by name.
     public private(set) var tags: [String: any LiquidTag.Type]
-    /// Where `render` and `include` find partials, if anywhere. Read by the renderer, which is not built yet.
+    /// Where `render` and `include` find partials, if anywhere. Without a source, rendering a partial is an error.
     public let partials: (any PartialSource)?
+    /// Whether templates may use `include`. Shopify deprecates `include` in favour of `render`, whose partials cannot
+    /// read or change the caller's variables; an environment that turns it off makes `include` a render error.
+    public let allowsInclude: Bool
 
     /// Creates an environment with the standard tags.
     ///
@@ -43,13 +48,15 @@ public struct Environment: Sendable {
     ///     ``OutputEscaping/none`` for Shopify's behaviour.
     ///   - filters: Filters added to the standard set; one with a standard name replaces it.
     ///   - partials: Where partials come from.
+    ///   - allowsInclude: Whether templates may use `include`; `render` is always allowed.
     public init(
         limits: LiquidLimits = .default,
         syntax: SyntaxMode = .strict,
         undefined: UndefinedMode = .lenient,
         outputEscaping: OutputEscaping = .html,
         filters: [Filter] = [],
-        partials: (any PartialSource)? = nil
+        partials: (any PartialSource)? = nil,
+        allowsInclude: Bool = true
     ) {
         self.limits = limits
         self.syntax = syntax
@@ -58,20 +65,23 @@ public struct Environment: Sendable {
         self.filters = Dictionary((StandardFilters.all + filters).map { ($0.name, $0) }) { _, host in host }
         self.tags = [:]
         self.partials = partials
+        self.allowsInclude = allowsInclude
     }
 
     /// Creates an environment with the standard tags and the host's custom `tags`.
     ///
     /// - Parameters:
     ///   - limits: The bounds; every limit is on by default.
-    ///   - syntax: How strictly to parse; see ``init(limits:syntax:undefined:outputEscaping:filters:partials:)``.
+    ///   - syntax: How strictly to parse; see
+    ///     ``init(limits:syntax:undefined:outputEscaping:filters:partials:allowsInclude:)``.
     ///   - undefined: What reading a missing variable does.
     ///   - outputEscaping: Whether output is HTML-escaped; see
-    ///     ``init(limits:syntax:undefined:outputEscaping:filters:partials:)``.
+    ///     ``init(limits:syntax:undefined:outputEscaping:filters:partials:allowsInclude:)``.
     ///   - filters: Filters added to the standard set; one with a standard name replaces it.
     ///   - tags: Custom tags. Each name must be a word (letters, digits and `_`), used by one tag only, and not the
     ///     name of a standard tag or of one of their delimiters such as `else` or `endif`.
     ///   - partials: Where partials come from.
+    ///   - allowsInclude: Whether templates may use `include`; `render` is always allowed.
     /// - Throws: ``LiquidError`` of kind ``LiquidError/Kind/argument`` when a tag's name breaks those rules.
     public init(
         limits: LiquidLimits = .default,
@@ -80,11 +90,12 @@ public struct Environment: Sendable {
         outputEscaping: OutputEscaping = .html,
         filters: [Filter] = [],
         tags: [any LiquidTag.Type],
-        partials: (any PartialSource)? = nil
+        partials: (any PartialSource)? = nil,
+        allowsInclude: Bool = true
     ) throws {
         self.init(
             limits: limits, syntax: syntax, undefined: undefined, outputEscaping: outputEscaping, filters: filters,
-            partials: partials)
+            partials: partials, allowsInclude: allowsInclude)
         self.tags = try CustomTagNames.register(tags)
     }
 
@@ -104,6 +115,16 @@ public struct Environment: Sendable {
     /// - Throws: ``LiquidError`` for invalid syntax, an undefined filter in ``SyntaxMode/strict``, a source larger
     ///   than ``LiquidLimits/maxSourceBytes`` or nesting deeper than ``LiquidLimits/maxParseDepth``.
     public func parse(_ source: String, name: String = "") throws -> Template {
+        try parse(source, name: name, limits: limits)
+    }
+
+    /// Parses `source` within `limits` instead of the environment's, as a render parses its partials within its own.
+    func parse(_ source: String, name: String, limits: LiquidLimits) throws -> Template {
+        guard limits == self.limits else {
+            var bounded = self
+            bounded.limits = limits
+            return try bounded.parse(source, name: name, limits: limits)
+        }
         let byteCount = source.utf8.count
         guard byteCount <= limits.maxSourceBytes else {
             throw LiquidError(
@@ -116,7 +137,7 @@ public struct Environment: Sendable {
         do {
             let nodes = try Parser(context: context).parseDocument()
             return Template(
-                name: name, nodes: nodes, warnings: context.warnings,
+                name: name, source: source, environment: self, nodes: nodes, warnings: context.warnings,
                 omittedWarningCount: context.omittedWarningCount)
         } catch let failure as ParseFailure {
             throw context.error(failure)

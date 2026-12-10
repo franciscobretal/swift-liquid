@@ -8,7 +8,7 @@ swift-liquid is an open-source Liquid template engine for Swift. **Read `ARCHITE
 
 ```bash
 swift build                                   # must finish with zero warnings
-swift build -Xswiftc -warnings-as-errors      # what CI runs
+swift build --build-tests -Xswiftc -warnings-as-errors   # what CI runs: tests compile warning-free too
 swift test                                    # all tests
 swift test --filter <Suite or test>           # one suite
 ```

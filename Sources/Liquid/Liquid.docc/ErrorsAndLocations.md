@@ -19,9 +19,9 @@ Its `description` puts the three together: `Liquid syntax error (docs/page:3:5):
 | ``LiquidError/Kind/syntax`` | the template is not valid Liquid |
 | ``LiquidError/Kind/undefinedFilter`` | a template uses a filter the environment does not define, in ``SyntaxMode/strict`` |
 | ``LiquidError/Kind/limitExceeded(_:)`` | a limit in ``LiquidLimits`` was breached; the ``LimitKind`` names which |
-| ``LiquidError/Kind/argument`` | a value given to the library cannot be used, such as a custom tag whose name is taken |
-| ``LiquidError/Kind/render`` | rendering failed; raised by the renderer, which is not built yet |
-| ``LiquidError/Kind/undefinedVariable`` | a missing variable was read in ``UndefinedMode/strict``; raised by the renderer, which is not built yet |
+| ``LiquidError/Kind/argument`` | a value cannot be used: a custom tag whose name is taken, a ``RenderOptions/utcOffset`` out of range, or, while rendering, a value a tag cannot use, such as a string compared with a number by `<` |
+| ``LiquidError/Kind/render`` | rendering failed for another reason, such as a partial that cannot be found, arithmetic that overflows, or an error thrown by a filter |
+| ``LiquidError/Kind/undefinedVariable`` | a missing variable was read in ``UndefinedMode/strict`` |
 
 New kinds may be added before 1.0, so a `switch` over them needs a `default` branch:
 
@@ -95,7 +95,7 @@ do {
 }
 ```
 
-A custom tag's name must be a word of letters, digits and underscores, used by no other tag, and not the name of a standard tag or of one of its delimiters such as `else` or `endif`. ``Environment/init(limits:syntax:undefined:outputEscaping:filters:tags:partials:)`` throws ``LiquidError/Kind/argument`` otherwise.
+A custom tag's name must be a word of letters, digits and underscores, used by no other tag, and not the name of a standard tag or of one of its delimiters such as `else` or `endif`. ``Environment/init(limits:syntax:undefined:outputEscaping:filters:tags:partials:allowsInclude:)`` throws ``LiquidError/Kind/argument`` otherwise.
 
 ### Messages that follow Shopify
 

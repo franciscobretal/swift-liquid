@@ -42,7 +42,7 @@ extension ExpressionParser {
         switch current.kind {
         case .dot:
             advance()
-            return .key(try consumeIdentifier())
+            return .dot(try consumeIdentifier())
         case .openSquare:
             advance()
             let key = try parseExpression()

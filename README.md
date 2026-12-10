@@ -12,7 +12,7 @@
 </div>
 
 > [!IMPORTANT]
-> **Status: before 0.1.** Parsing is complete: every standard tag and expression, the three syntax modes, errors and warnings with line and column, the parse limits, `LiquidValue` and JSON decoding. Rendering, the standard filters, the extension API and template analysis are being built ([roadmap](#roadmap)). The API may change until 0.1.
+> **Status: before 0.1.** Parsing and rendering work: every standard tag and expression, partials, HTML escaping, the three syntax modes, errors and warnings with line and column, every limit, `LiquidValue` and JSON decoding. The standard filters, the rest of the extension API and template analysis are being built ([roadmap](#roadmap)). The API may change until 0.1.
 
 ## Contents
 
@@ -32,7 +32,6 @@
 
 Parse a template once, then render it as many times as you need, from any number of tasks:
 
-<!-- untested: planned for 0.1, rendering is milestone 3 -->
 ```swift
 import Liquid
 
@@ -42,28 +41,16 @@ let output = try template.render(["author": ["name": "Ada"]])
 // Hello, Ada.
 ```
 
-> [!NOTE]
-> `render` is planned for 0.1. What works today is parsing, which checks the whole template and reports every problem with its location.
-
-```swift
-import Liquid
-
-let environment = Environment()
-let template = try environment.parse(
-    "{% for post in posts %}<h2>{{ post.title }}</h2>{% endfor %}",
-    name: "index"
-)
-// template.name is "index"; template.warnings is empty
-```
+Parsing checks the whole template and reports every problem with its location, so a template is checked once, when it is saved, not each time it renders.
 
 ## Why swift-liquid
 
 | | |
 |---|---|
-| **Bounded by default** | Every limit is on without configuration: source size, nesting, loop iterations, work done, output size, memory built by `assign` and `capture`, partial depth and time. A template that goes over one fails with an error; it does not hang, crash or exhaust the process. |
+| **Bounded by default** | Every limit is on without configuration: source size, nesting, loop iterations, work done, output size, memory built by `assign` and `capture`, partial depth and time. A template that goes over one fails with an error. Whatever the template, and whatever cyclic or oversized values the application passes in, a render ends with output or an error, within the limits; it does not hang, crash or exhaust the process's stack. |
 | **Errors you can act on** | Every error and warning carries a kind, a message and a location (template, line, column, byte offset). Where Shopify reports the same problem, the message uses Shopify's wording. |
 | **Shopify-compatible** | The target is Shopify Liquid 5, measured by the [Golden Liquid](https://github.com/jg-rp/golden-liquid) suite. Every case that does not pass is listed with its reason. |
-| **Safe output** | HTML escaping of every `{{ }}` is the default, with a `.safe` value for HTML you have already sanitized. Escaping lands with the renderer. |
+| **Safe output** | HTML escaping of every `{{ }}` is the default, with a `.safe` value for HTML you have already sanitized. |
 | **Built for concurrency** | `Environment` and `Template` are immutable and `Sendable`. Parse once, share the template, use it from any task. |
 | **No dependencies** | One module, Swift 6 language mode, strict concurrency, Linux and Apple platforms. |
 
@@ -106,10 +93,24 @@ let source = """
 do {
     let template = try environment.parse(source, name: "posts/show")
     // Cache `template` and render it as often as needed.
+    let html = try template.render([
+        "post": ["title": "Parsing Liquid in Swift", "tags": ["swift", "liquid"]]
+    ])
+    print(html)
 } catch let error as LiquidError {
     print(error)
 }
 ```
+
+`render` is synchronous and bounded by every limit below. To build one response from several renders, append to an `OutputBuffer` with `render(_:into:)`; to change the limits or set a deadline for one render, pass `RenderOptions`:
+
+```swift
+let options = RenderOptions(deadline: .now + .milliseconds(100))
+let preview = try environment.parse("<h1>{{ post.title }}</h1>", name: "preview")
+let html = try preview.render(["post": ["title": "Draft"]], options: options)
+```
+
+Partials come from a `PartialSource` you give the environment: `{% render 'name' %}` renders one in a scope of its own, and `{% include 'name' %}`, deprecated in Shopify, shares the caller's scope unless you turn it off with `allowsInclude: false`.
 
 > [!NOTE]
 > The standard filters (`upcase`, `date`, `escape`, …) arrive with milestone 4. Until then `Environment()` defines no filters, so in the default strict mode `{{ post.title | upcase }}` fails to parse with an undefined-filter error. Register your own filters, or parse in `.lax` mode, which keeps unknown filters.
@@ -132,14 +133,14 @@ let environment = Environment(limits: limits)
 |---|---|---|---|
 | `maxSourceBytes` | 1 MiB | UTF-8 bytes of template source | when parsing, before any work |
 | `maxParseDepth` | 100 (at most 128) | nesting of blocks, and separately of expressions | when parsing, before each nested level |
-| `maxPartialDepth` | 32 | the chain of `render` and `include` | when rendering *(planned)* |
-| `maxLoopIterations` | 1,000,000 | loop iterations across one render | when rendering *(planned)* |
-| `maxRenderScore` | 10,000,000 | nodes evaluated plus loop iterations | when rendering *(planned)* |
-| `maxOutputBytes` | 8 MiB | UTF-8 bytes of output | when rendering *(planned)* |
-| `maxAssignBytes` | 8 MiB | a value built by `assign`, `capture` or a filter | when rendering *(planned)* |
-| `maxRenderDuration` | none | wall-clock time of one render | when rendering *(planned)* |
+| `maxPartialDepth` | 32 | the chain of `render` and `include` | when rendering, before each partial loads |
+| `maxLoopIterations` | 1,000,000 | loop iterations across one render | when rendering, before each iteration |
+| `maxRenderScore` | 10,000,000 | work: nodes, iterations, comparisons, filter calls, and each 32 bytes of text scanned | when rendering, before the work |
+| `maxOutputBytes` | 8 MiB | UTF-8 bytes of output | when rendering, before each write |
+| `maxAssignBytes` | 8 MiB | all `assign` and `capture` values of one render, added up; each filter result | when rendering, before the value is stored |
+| `maxRenderDuration` | none | wall-clock time of one render | when rendering, as the render score grows, when a loop starts and after loading a partial |
 
-`maxParseDepth` is clamped to `LiquidLimits.maxSafeParseDepth` (128), the depth at which parsing and freeing a template fit in a 512 KiB thread stack. Going over a limit throws a `LiquidError` whose kind is `.limitExceeded(_:)`, naming the limit.
+`maxParseDepth` is clamped to `LiquidLimits.maxSafeParseDepth` (128), the depth at which parsing and freeing a template fit in a 512 KiB thread stack; rendering bounds how deeply partials and their blocks nest in the same way. Rendering at that bound fits 512 KiB in release builds; a debug build needs a 1 MiB stack. Going over a limit throws a `LiquidError` whose kind is `.limitExceeded(_:)`, naming the limit, located where the template reached it.
 
 ## Errors and locations
 
@@ -159,8 +160,9 @@ do {
 | `.syntax` | the template is not valid Liquid |
 | `.undefinedFilter` | a filter the environment does not define, in strict mode |
 | `.limitExceeded(_:)` | a limit was breached; the payload names which |
-| `.argument` | an environment was given a custom tag whose name cannot be used; later also a filter given an argument it cannot use |
-| `.render`, `.undefinedVariable` | rendering failed *(raised by the renderer, planned)* |
+| `.argument` | a value cannot be used: a custom tag whose name is taken, or, while rendering, a value a tag or filter cannot use |
+| `.undefinedVariable` | a missing variable was read, with `undefined: .strict` |
+| `.render` | rendering failed for another reason, such as a missing partial or an error thrown by a filter |
 
 Messages that Shopify also produces use Shopify's wording and are kept stable. Other messages may be reworded, so match on `kind`, not on `message`.
 
@@ -216,7 +218,7 @@ A document nested deeper than the cap fails with `DecodingError.dataCorrupted` i
 
 ## Extending
 
-Filters are values you add to an environment. A template that uses one parses in strict mode; the renderer will call it once rendering lands.
+Filters are values you add to an environment. The parser resolves them, and rendering calls them with their input and arguments.
 
 ```swift
 let excerpt = Filter(name: "excerpt") { input, _ in
@@ -228,9 +230,11 @@ let excerpt = Filter(name: "excerpt") { input, _ in
 
 let environment = Environment(filters: [excerpt])
 let template = try environment.parse("<p>{{ post.body | excerpt }}</p>", name: "post")
+let html = try template.render(["post": ["body": "A short body"]])
+// <p>A short body</p>
 ```
 
-Custom tags (`LiquidTag`), drops (`LiquidDrop`) and partial sources (`PartialSource`) are public protocols too. Custom tags without a body parse today; blocks, rendering and the rest of the extension API are milestone 6.
+A filter that needs the render's limits, or the moment and UTC offset to work with dates, takes a third parameter, a `FilterContext`. Custom tags (`LiquidTag`), drops (`LiquidDrop`) and partial sources (`PartialSource`) are public protocols too. Custom tags without a body parse today and render nothing; blocks, rendering them and the rest of the extension API are milestone 6.
 
 <details>
 <summary>Planned for 0.1: checking a template before accepting it</summary>
@@ -247,7 +251,7 @@ report.filters      // ["excerpt", …]
 
 ## Compatibility
 
-The target is **Shopify Liquid 5**. Conformance is measured by the [Golden Liquid](https://github.com/jg-rp/golden-liquid) suite, vendored in `Tests/ConformanceTests`. Today it runs parse-only: every valid template must parse, and every invalid one must fail. Cases that fail only when rendering are listed in [`skip-list.json`](Tests/ConformanceTests/Resources/skip-list.json), each with its reason, and a test fails when a listed case starts passing, so the list cannot go stale.
+The target is **Shopify Liquid 5**. Conformance is measured by the [Golden Liquid](https://github.com/jg-rp/golden-liquid) suite, vendored in `Tests/ConformanceTests`. Today its runner is parse-only: every valid template must parse, and every invalid one must fail. Cases that fail only when rendering are listed in [`skip-list.json`](Tests/ConformanceTests/Resources/skip-list.json), each with its reason, and a test fails when a listed case starts passing, so the list cannot go stale.
 
 Two defaults differ from Shopify on purpose, because both fail safe for templates you did not write:
 
@@ -279,15 +283,15 @@ let environment = Environment(syntax: .lax, outputEscaping: .none)
 
 | Milestone | Status |
 |---|---|
-| [1–2. Foundation, lexer, parser and AST](https://github.com/franciscobretal/swift-liquid/issues/2) | done |
-| [3. Renderer](https://github.com/franciscobretal/swift-liquid/issues/3) | planned |
-| [4. Standard filters](https://github.com/franciscobretal/swift-liquid/issues/4) | planned |
-| [5. Conformance](https://github.com/franciscobretal/swift-liquid/issues/5) | parse-only runner done; rendering cases follow the renderer |
-| [6. Extension API](https://github.com/franciscobretal/swift-liquid/issues/6) | planned |
-| [7. Static analysis](https://github.com/franciscobretal/swift-liquid/issues/7) | planned |
-| [8. Hardening](https://github.com/franciscobretal/swift-liquid/issues/8) | planned |
-| [9. Performance](https://github.com/franciscobretal/swift-liquid/issues/9) | planned |
-| [10. 0.1 release](https://github.com/franciscobretal/swift-liquid/issues/10) | planned |
+| [1–2. Foundation, lexer, parser and AST](https://github.com/franciscobretal/swift-liquid/pull/1) | done |
+| [3. Renderer](https://github.com/franciscobretal/swift-liquid/issues/2) | done |
+| [4. Standard filters](https://github.com/franciscobretal/swift-liquid/issues/3) | planned |
+| [5. Conformance](https://github.com/franciscobretal/swift-liquid/issues/4) | parse-only runner done; the rendering runner is next |
+| [6. Extension API](https://github.com/franciscobretal/swift-liquid/issues/5) | planned |
+| [7. Static analysis](https://github.com/franciscobretal/swift-liquid/issues/6) | planned |
+| [8. Hardening](https://github.com/franciscobretal/swift-liquid/issues/7) | planned |
+| [9. Performance](https://github.com/franciscobretal/swift-liquid/issues/8) | planned |
+| [10. 0.1 release](https://github.com/franciscobretal/swift-liquid/issues/9) | planned |
 
 ## Contributing
 

@@ -215,7 +215,15 @@ struct LaxParser {
         guard let root = segments.first else {
             return .literal(.null)
         }
-        return .path(VariablePath(root: root, lookups: Array(segments.dropFirst())))
+        return .path(VariablePath(root: Self.plainRoot(root), lookups: Array(segments.dropFirst())))
+    }
+
+    /// The root of a path, which is a variable name even when it is `size`, `first` or `last`.
+    private static func plainRoot(_ segment: PathSegment) -> PathSegment {
+        guard case .command(let name) = segment else {
+            return segment
+        }
+        return .key(name)
     }
 
     private func lookupSegment(at index: Int, end: Int, depth: Int) throws -> (PathSegment?, Int) {
@@ -231,6 +239,6 @@ struct LaxParser {
         if wordEnd < end && source[wordEnd] == ASCII.question {
             wordEnd += 1
         }
-        return (.key(context.text(index..<wordEnd)), wordEnd)
+        return (.dot(context.text(index..<wordEnd)), wordEnd)
     }
 }

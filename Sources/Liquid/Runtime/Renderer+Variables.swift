@@ -1,0 +1,146 @@
+extension Renderer {
+    /// The value at the end of `path`, or `nil` (or an error in ``UndefinedMode/strict``) when a step finds nothing.
+    func evaluate(_ path: VariablePath) throws -> LiquidValue {
+        var reached = try root(path)
+        var index = 0
+        while index < path.lookups.count, let current = reached {
+            reached = try step(current, path.lookups[index])
+            index += 1
+        }
+        guard let reached else {
+            return try undefined(path)
+        }
+        return value(of: reached)
+    }
+
+    @inline(never)
+    private func root(_ path: VariablePath) throws -> Reached? {
+        try rootName(path.root).flatMap(find)
+    }
+
+    /// The value of the variable `name` as `include` reads it when given no value: `nil` when it does not exist.
+    func variable(named name: String) -> LiquidValue {
+        find(name).map(value) ?? .null
+    }
+
+    private func rootName(_ root: PathSegment) throws -> String? {
+        switch root {
+        case .key(let name), .command(let name): return name
+        case .index: return nil
+        case .expression(let expression): return try evaluate(expression).stringValue
+        }
+    }
+
+    private func key(of segment: PathSegment) throws -> LiquidValue {
+        switch segment {
+        case .key(let key), .command(let key): .string(key)
+        case .index(let index): .int(index)
+        case .expression(let expression): try evaluate(expression)
+        }
+    }
+
+    /// Scopes from the innermost out, then the `increment` counters, then the globals. In a scope, a variable comes
+    /// before the loop object, so `{% for forloop in … %}` and a `render` argument named `forloop` win, as in
+    /// Shopify, where they are set after it.
+    private func find(_ name: String) -> Reached? {
+        for frame in state.frames.reversed() {
+            if let value = frame.variables[name] {
+                return .value(value)
+            }
+            if let loop = frame.loop, loop.name == name {
+                return .loop(loop.index)
+            }
+        }
+        if let counter = state.counters[name] {
+            return .value(.int(counter))
+        }
+        return globals[name].map(Reached.value)
+    }
+
+    @inline(never)
+    private func step(_ reached: Reached, _ segment: PathSegment) throws -> Reached? {
+        let key = try key(of: segment)
+        switch reached {
+        case .loop(let index): return lookup(key, inLoop: index)
+        case .value(let value): return try lookup(key, in: value, commands: segment.isCommand)
+        }
+    }
+
+    private func lookup(_ key: LiquidValue, in value: LiquidValue, commands: Bool) throws -> Reached? {
+        try chargeLookup(of: key, in: value, commands: commands)
+        if let found = value.lookup(key, commands: commands) {
+            return .value(found)
+        }
+        // An array answers an integer index past its end with nil, which is not undefined, as in Shopify.
+        guard case .array = value, case .int = key else {
+            return nil
+        }
+        return .value(.null)
+    }
+
+    /// Counting a string's characters for `size` reads all of it, so it is charged for its bytes.
+    private func chargeLookup(of key: LiquidValue, in value: LiquidValue, commands: Bool) throws {
+        guard commands, let text = value.stringValue, key.stringValue == "size" else {
+            return
+        }
+        try charge(LiquidValue.textCost(text.utf8.count))
+    }
+
+    /// A field of a loop object, or its `parentloop`.
+    private func lookup(_ key: LiquidValue, inLoop index: Int) -> Reached? {
+        let loop = state.loops[index]
+        guard key.stringValue == "parentloop", case .forLoop = loop.kind else {
+            return key.stringValue.flatMap(loop.field).map(Reached.value)
+        }
+        return loop.parent.map(Reached.loop) ?? .value(.null)
+    }
+
+    @inline(never)
+    private func value(of reached: Reached) -> LiquidValue {
+        switch reached {
+        case .value(let value): value
+        case .loop(let index): loopObject(index)
+        }
+    }
+
+    /// A loop object as a whole, for a template that outputs it or passes it on. Its recursion follows
+    /// `parentloop`, which is bounded by the nesting of loops.
+    private func loopObject(_ index: Int) -> LiquidValue {
+        let loop = state.loops[index]
+        var fields = LiquidObject(loop.fieldNames.compactMap { name in loop.field(name).map { (name, $0) } })
+        if case .forLoop = loop.kind {
+            fields["parentloop"] = loop.parent.map(loopObject) ?? .null
+        }
+        let className = loop.isTablerow ? "Liquid::TablerowloopDrop" : "Liquid::ForloopDrop"
+        return .drop(AnyLiquidDrop(LoopDrop(fields: fields, className: className)))
+    }
+
+    @inline(never)
+    private func undefined(_ path: VariablePath) throws -> LiquidValue {
+        guard environment.undefined == .strict else {
+            return .null
+        }
+        throw failure(.undefinedVariable, "undefined variable \(Self.describe(path))")
+    }
+
+    /// `path` as a template writes it, for error messages.
+    private static func describe(_ path: VariablePath) -> String {
+        ([path.root] + path.lookups).enumerated().map { position, segment in
+            switch segment {
+            case .key(let key), .command(let key): position == 0 ? key : ".\(key)"
+            case .index(let index): "[\(index)]"
+            case .expression: "[…]"
+            }
+        }.joined()
+    }
+}
+
+extension PathSegment {
+    /// Whether this is `.size`, `.first` or `.last`, which fall back to the command of that name.
+    fileprivate var isCommand: Bool {
+        guard case .command = self else {
+            return false
+        }
+        return true
+    }
+}

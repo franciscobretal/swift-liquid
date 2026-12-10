@@ -17,6 +17,34 @@ struct IfchangedBuilder: BlockBuilder {
     }
 
     func build(parser: Parser) -> ParsedNode {
-        ParsedNode(node: .ifchanged(parser.strippingBlank(body.nodes, if: body.isBlank)), isBlank: body.isBlank)
+        ParsedNode(
+            node: .ifchanged(parser.strippingBlank(body.nodes, if: body.isBlank), offset: opening.offset),
+            isBlank: body.isBlank)
+    }
+}
+
+extension Renderer {
+    /// `{% ifchanged %}…{% endifchanged %}`: renders the body aside and writes it only when it differs from what the
+    /// last `ifchanged` of the render wrote.
+    func renderIfchanged(_ body: [Node], at offset: Int) throws -> RenderSignal {
+        try enter(offset)
+        var aside = OutputBuffer()
+        aside.limit = output.limit - output.byteCount
+        aside.limitKind = output.limitKind
+        beginAside(aside)
+        let signal = try renderBlock(body)
+        try writeIfChanged(endAside(), at: offset)
+        return signal
+    }
+
+    @inline(never)
+    private func writeIfChanged(_ text: String, at offset: Int) throws {
+        state.offset = offset
+        try charge(LiquidValue.textCost(text.utf8.count))
+        guard text != state.registers.lastIfchanged else {
+            return
+        }
+        state.registers.lastIfchanged = text
+        try write(text)
     }
 }

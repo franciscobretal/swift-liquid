@@ -3,12 +3,14 @@
 /// Keys iterate in the order they were first inserted, which is the order `for pair in object` and the `keys` filter
 /// see. Small objects are searched linearly; larger ones keep a hash index, so lookups stay constant-time either way.
 /// Equality ignores order, as Liquid's does: two objects are equal when they hold the same keys with equal values.
+/// Keys are told apart by their UTF-8 bytes, as Ruby tells apart the keys of a hash, so a key written with a
+/// precomposed accent and one written with a combining accent are different keys.
 public struct LiquidObject: Sendable {
     private static let linearSearchLimit = 8
 
     private var storedKeys: [String]
     private var storedValues: [LiquidValue]
-    private var index: [String: Int]
+    private var index: [ByteKey: Int]
 
     /// Creates an empty object.
     public init() {
@@ -87,9 +89,10 @@ public struct LiquidObject: Sendable {
 
     private func position(of key: String) -> Int? {
         guard storedKeys.count > Self.linearSearchLimit else {
-            return storedKeys.firstIndex(of: key)
+            let wanted = ByteKey(text: key)
+            return storedKeys.firstIndex { ByteKey(text: $0) == wanted }
         }
-        return index[key]
+        return index[ByteKey(text: key)]
     }
 
     private mutating func indexNewKey(_ key: String) {
@@ -97,7 +100,7 @@ public struct LiquidObject: Sendable {
             return
         }
         guard index.isEmpty else {
-            index[key] = storedKeys.count - 1
+            index[ByteKey(text: key)] = storedKeys.count - 1
             return
         }
         rebuildIndex()
@@ -109,9 +112,9 @@ public struct LiquidObject: Sendable {
             index = [:]
             return
         }
-        index[key] = nil
+        index[ByteKey(text: key)] = nil
         for (offset, shifted) in storedKeys[position...].enumerated() {
-            index[shifted] = position + offset
+            index[ByteKey(text: shifted)] = position + offset
         }
     }
 
@@ -122,7 +125,7 @@ public struct LiquidObject: Sendable {
         }
         index.reserveCapacity(storedKeys.count)
         for (position, key) in storedKeys.enumerated() {
-            index[key] = position
+            index[ByteKey(text: key)] = position
         }
     }
 }
@@ -153,6 +156,16 @@ extension LiquidObject: Sequence {
     }
 }
 
+extension LiquidObject {
+    /// The pair at `position` in insertion order, or `nil` past the end, read without copying the object.
+    package func pair(at position: Int) -> (key: String, value: LiquidValue)? {
+        guard storedKeys.indices.contains(position) else {
+            return nil
+        }
+        return (storedKeys[position], storedValues[position])
+    }
+}
+
 extension LiquidObject: Hashable {
     /// Whether both objects hold the same keys with equal values, in any order.
     public static func == (lhs: LiquidObject, rhs: LiquidObject) -> Bool {
@@ -166,7 +179,7 @@ extension LiquidObject: Hashable {
     public func hash(into hasher: inout Hasher) {
         let combined = self.reduce(0) { sum, pair in
             var entry = Hasher()
-            entry.combine(pair.key)
+            entry.combine(ByteKey(text: pair.key))
             entry.combine(pair.value)
             return sum &+ entry.finalize()
         }

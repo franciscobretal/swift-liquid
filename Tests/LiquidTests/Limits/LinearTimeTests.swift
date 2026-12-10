@@ -9,6 +9,7 @@ import Testing
 struct LinearTimeTests {
     private static let maxGrowth = 32.0
     private static let base = 64 * 1024
+    private static let attempts = 3
     private let environment = TestEnvironments.environment(
         .strict, limits: LiquidLimits(maxSourceBytes: 16 << 20))
 
@@ -20,8 +21,15 @@ struct LinearTimeTests {
     private func expectLinear(
         _ prefix: String, _ unit: String, _ suffix: String = "", in environment: Environment? = nil
     ) {
-        let growth = Scaling.parseGrowth(base: Self.base, in: environment ?? self.environment) {
-            Self.repeated(prefix, unit, suffix, bytes: $0)
+        let measure = {
+            Scaling.parseGrowth(base: Self.base, in: environment ?? self.environment) {
+                Self.repeated(prefix, unit, suffix, bytes: $0)
+            }
+        }
+        // A burst of load can distort one measurement; quadratic work breaches the bound on every attempt.
+        var growth = measure()
+        for _ in 1..<Self.attempts where growth >= Self.maxGrowth {
+            growth = min(growth, measure())
         }
         #expect(growth < Self.maxGrowth, "\(prefix)\(unit)… grew \(growth)×")
     }

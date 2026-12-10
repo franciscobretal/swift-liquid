@@ -12,14 +12,20 @@ A template is a small program. When the people who write templates are not the p
 |---|---|---|---|
 | ``LiquidLimits/maxSourceBytes`` | 1 MiB | UTF-8 bytes of template source | when parsing, before any other work |
 | ``LiquidLimits/maxParseDepth`` | 100 | nesting of blocks, and separately of expressions | when parsing, before each nested level |
-| ``LiquidLimits/maxPartialDepth`` | 32 | the chain of `render` and `include` | by the renderer |
-| ``LiquidLimits/maxLoopIterations`` | 1,000,000 | loop iterations across one render | by the renderer |
-| ``LiquidLimits/maxRenderScore`` | 10,000,000 | nodes evaluated plus loop iterations in one render | by the renderer |
-| ``LiquidLimits/maxOutputBytes`` | 8 MiB | UTF-8 bytes of one render's output | by the renderer |
-| ``LiquidLimits/maxAssignBytes`` | 8 MiB | one value built by `assign`, `capture` or a filter | by the renderer |
-| ``LiquidLimits/maxRenderDuration`` | `nil` (no limit) | wall-clock time of one render | by the renderer |
+| ``LiquidLimits/maxPartialDepth`` | 32 | the chain of `render` and `include` | while rendering, before each partial is loaded |
+| ``LiquidLimits/maxLoopIterations`` | 1,000,000 | loop iterations across one render | while rendering, before each iteration |
+| ``LiquidLimits/maxRenderScore`` | 10,000,000 | the work of one render, in points | while rendering, before each piece of work |
+| ``LiquidLimits/maxOutputBytes`` | 8 MiB | UTF-8 bytes of one render's output | while rendering, before each write |
+| ``LiquidLimits/maxAssignBytes`` | 8 MiB | all values built by `assign` and `capture` in one render, added up; and each value a filter builds | while rendering, before each value is stored |
+| ``LiquidLimits/maxRenderDuration`` | `nil` (no limit) | wall-clock time of one render | while rendering, as the render score grows |
 
-> Note: The renderer is not built yet. Today parsing enforces ``LiquidLimits/maxSourceBytes`` and ``LiquidLimits/maxParseDepth``; the other limits are part of the configuration now so that an environment you build today keeps its meaning when rendering lands.
+Rendering checks each count limit before the work it bounds, so a breach stops the render before it allocates the memory or writes the bytes that would go over. A render can use other limits than its environment's: pass them in ``RenderOptions/limits``, and a deadline in ``RenderOptions/deadline``.
+
+The render score charges work in proportion to its cost: one point for every tag, output and piece of text the render reaches, every loop iteration, every comparison, every `when` value and every filter call, one more point for every 32 bytes of text written, compared, searched or measured, and one for every element of an array or object walked. A partial's source costs a point per 4 bytes when it is parsed, which happens once per name in each render. These rates make a point of work on text take about as long as a point for a node, so the default limit bounds a render to about the same time, a fraction of a second in a release build, whatever mix of work its template does. The score bounds the work of a render whose loops are short but nested, whose partials are rendered many times, or whose values are large, which ``LiquidLimits/maxLoopIterations`` alone does not.
+
+The deadline, from ``LiquidLimits/maxRenderDuration`` or ``RenderOptions/deadline``, is checked whenever the render score crosses a multiple of 1,024, when a loop starts, and after each call to the ``PartialSource``. It is checked between pieces of work, not during one, so a render stops soon after its time runs out rather than at the instant; how soon depends on the largest single piece of work, which the other limits bound.
+
+``LiquidLimits/maxAssignBytes`` adds up every value `assign` and `capture` store in one render, and gives nothing back when a variable is overwritten: a loop that captures a large string on every iteration fails once the total passes the limit, though each value alone fits. A value a filter returns is checked on its own against the same limit, before it is used.
 
 ### Set limits
 
@@ -41,9 +47,11 @@ Parsing an expression takes stack in proportion to how deeply it nests, and so d
 
 Blocks and expressions count separately: at the default, a template may nest 100 `if` blocks and still use, inside the innermost one, an expression nested nearly 100 levels deep, such as `a[b[c[…]]]`.
 
+Rendering nests the same way, and partials add to it: a partial rendered inside a block of a partial rendered inside another block goes deeper with each level. A render therefore fails with ``LimitKind/partialDepth`` when partials and the blocks inside them nest more than 160 levels in all, each partial counting as three, whatever ``LiquidLimits/maxPartialDepth`` allows. Rendering at that bound fits in a 512 KiB stack in release builds. Debug builds keep every temporary on the stack and need 1 MiB: render in a debug build on a thread with at least that much stack, such as the main thread or a `Thread` whose `stackSize` you set.
+
 ### When a limit is breached
 
-Going over a limit throws a ``LiquidError`` whose ``LiquidError/kind`` is ``LiquidError/Kind/limitExceeded(_:)``, with a ``LimitKind`` naming the limit. Match on it to tell a template that is too big or too deep from one that is malformed:
+Going over a limit, while parsing or while rendering, throws a ``LiquidError`` whose ``LiquidError/kind`` is ``LiquidError/Kind/limitExceeded(_:)``, with a ``LimitKind`` naming the limit. Match on it to tell a template that is too big or too deep from one that is malformed:
 
 ```swift
 let menu =
@@ -66,5 +74,5 @@ The defaults are generous enough for any template a person writes by hand, and s
 
 - **Source size.** Set ``LiquidLimits/maxSourceBytes`` to the largest template you would accept in your editor or upload form; check it there too, so a person sees the limit before saving.
 - **Nesting.** Few hand-written templates nest more than ten blocks. Lowering ``LiquidLimits/maxParseDepth`` costs nothing and shrinks the worst case further.
-- **Rendering.** ``LiquidLimits/maxOutputBytes`` and ``LiquidLimits/maxAssignBytes`` bound memory per render; multiply them by the number of renders you run at once to see the worst case for the process. ``LiquidLimits/maxRenderDuration`` bounds latency.
+- **Rendering.** ``LiquidLimits/maxOutputBytes`` and ``LiquidLimits/maxAssignBytes`` bound the memory a render builds, apart from the values your application passes in; multiply them by the number of renders you run at once to see the worst case for the process. ``LiquidLimits/maxRenderDuration`` bounds latency.
 - **Several kinds of template.** An ``Environment`` is cheap to build. Keep one per kind of template if their limits differ, such as one for page templates and a stricter one for short snippets.

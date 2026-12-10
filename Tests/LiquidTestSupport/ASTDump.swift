@@ -16,7 +16,7 @@ package enum ASTDump {
     /// One node.
     package static func node(_ node: Node) -> String {
         switch node {
-        case .text(let text): "\"\(text)\""
+        case .text(let text, _): "\"\(text)\""
         case .output(let output): "{{\(filtered(output.value))}}"
         case .echo(let output): "echo(\(filtered(output.value)))"
         case .assign(let assign): "assign(\(assign.name) = \(filtered(assign.value)))"
@@ -32,11 +32,11 @@ package enum ASTDump {
         case .tablerow(let row): tablerow(row)
         case .increment(let counter): "increment(\(counter.name))"
         case .decrement(let counter): "decrement(\(counter.name))"
-        case .liquid(let body): "liquid{\(nodes(body))}"
-        case .raw(let text): "raw(\"\(text)\")"
+        case .liquid(let body, _): "liquid{\(nodes(body))}"
+        case .raw(let text, _): "raw(\"\(text)\")"
         case .render(let partial): "render(\(partialNode(partial)))"
         case .include(let partial): "include(\(partialNode(partial)))"
-        case .ifchanged(let body): "ifchanged{\(nodes(body))}"
+        case .ifchanged(let body, _): "ifchanged{\(nodes(body))}"
         case .custom(let custom): "custom(\(type(of: custom)))"
         }
     }
@@ -98,7 +98,7 @@ package enum ASTDump {
 
     private static func lookup(_ segment: PathSegment) -> String {
         switch segment {
-        case .key(let key): ".\(key)"
+        case .key(let key), .command(let key): ".\(key)"
         case .index(let index): "[\(index)]"
         case .expression(let key): "[\(expression(key))]"
         }

@@ -16,6 +16,6 @@ public enum LimitKind: String, Sendable, Hashable, CaseIterable {
     case outputBytes
     /// ``LiquidLimits/maxAssignBytes``.
     case assignBytes
-    /// ``LiquidLimits/maxRenderDuration``.
+    /// ``LiquidLimits/maxRenderDuration`` or ``RenderOptions/deadline``.
     case deadline
 }

@@ -1,0 +1,93 @@
+# Rendering
+
+Render a parsed template with your data, as often as you need and from any number of tasks.
+
+## Overview
+
+``Template/render(_:)`` runs a template with the variables you pass in, its *globals*, and returns the output. A template is immutable, so rendering never changes it: parse each source once, keep the ``Template``, and render it from any task.
+
+```swift
+let environment = Environment()
+let template = try environment.parse(
+    "{% for product in collection.products %}<li>{{ product.title }}</li>{% endfor %}",
+    name: "collection"
+)
+let html = try template.render([
+    "collection": ["products": [["title": "Mug"], ["title": "Poster"]]]
+])
+// html == "<li>Mug</li><li>Poster</li>"
+```
+
+Rendering is synchronous. A render does not wait for anything, so the data it reads must already be in its globals, or in a ``LiquidDrop`` that returns what it already holds.
+
+### Variables and scope
+
+Globals are visible everywhere in the template and in its partials. `assign` and `capture` create variables visible from that point on, in the template and in the partials it renders with `include`. A loop variable, `forloop` and `tablerowloop` are visible only inside their loop. `increment` and `decrement` keep counters of their own, which start at 0, or at the value of a global integer of the same name, and do not change the variable that `assign` sets.
+
+### Missing variables
+
+What reading a variable that does not exist does depends on ``Environment/undefined``. In ``UndefinedMode/lenient``, the default and Shopify's behaviour, it is `nil`: it writes nothing, and is false in a condition. In ``UndefinedMode/strict`` it throws ``LiquidError/Kind/undefinedVariable``, with the path that was read:
+
+```swift
+let strict = Environment(undefined: .strict)
+let page = try strict.parse("<h1>{{ page.title }}</h1>", name: "page")
+
+do {
+    _ = try page.render(["page": ["heading": "Welcome"]])
+} catch let error as LiquidError where error.kind == .undefinedVariable {
+    print(error)
+    // Liquid undefined variable error (page:1:5): undefined variable page.title
+}
+```
+
+The check applies wherever the template reads a variable: in output, in a condition, in a loop's collection and in a filter's arguments.
+
+### Settings for one render
+
+``RenderOptions`` changes the settings of one render without building another environment: its limits, a deadline, and the moment and UTC offset that filters working with dates read from their ``FilterContext``.
+
+```swift
+let options = RenderOptions(
+    limits: LiquidLimits(maxOutputBytes: 64 * 1024),
+    deadline: .now + .milliseconds(250),
+    now: 1_767_225_600,
+    utcOffset: 3_600
+)
+let output = try template.render(["collection": ["products": []]], options: options)
+```
+
+``RenderOptions/limits`` replaces the environment's limits for this render. ``RenderOptions/deadline`` is the moment the render must finish by; when ``LiquidLimits/maxRenderDuration`` is also set, the earlier of the two applies. Without ``RenderOptions/now``, a render reads the wall clock once when it starts, so every filter in one render sees the same moment; pass it to render the same output every time. ``RenderOptions/utcOffset`` must be within ±18 hours, or the render throws ``LiquidError/Kind/argument``.
+
+### Render into a buffer
+
+To build one response from several renders, or to reuse memory between renders, append to an ``OutputBuffer``:
+
+```swift
+var buffer = OutputBuffer(reservingCapacity: 4_096)
+let item = try environment.parse("<li>{{ article.title }}</li>", name: "item")
+for title in ["Release notes", "Roadmap"] {
+    try item.render(["article": ["title": .string(title)]], into: &buffer)
+}
+// buffer.text == "<li>Release notes</li><li>Roadmap</li>"
+// buffer.byteCount == 38
+```
+
+Each render counts only the bytes it appends against ``LiquidLimits/maxOutputBytes``. When a render throws, the buffer keeps what was written before the error; call ``OutputBuffer/removeAll()`` to start again.
+
+### Errors while rendering
+
+Every error a render throws is a ``LiquidError`` located at the tag or output that raised it, in the template or partial it is in:
+
+- ``LiquidError/Kind/limitExceeded(_:)`` when a limit is breached; <doc:BoundingTemplates> lists them.
+- ``LiquidError/Kind/undefinedVariable`` in ``UndefinedMode/strict``.
+- ``LiquidError/Kind/argument`` for a value a tag or filter cannot use, such as a string compared with a number by `<`, or a `for` loop whose `limit` is not a number.
+- ``LiquidError/Kind/render`` for anything else, such as a partial that cannot be found, arithmetic that overflows, or an error a filter throws that is not a ``LiquidError``.
+
+A ``LiquidError`` a filter or partial source throws keeps its own location if it has one, and gets the location of the tag otherwise.
+
+## Topics
+
+- ``Template``
+- ``RenderOptions``
+- ``OutputBuffer``
+- ``UndefinedMode``

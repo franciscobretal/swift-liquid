@@ -80,3 +80,43 @@ extension Parser {
         )
     }
 }
+
+extension Renderer {
+    /// `case`: each `when` value is compared with the subject in order, and every one that is equal renders its
+    /// block then and there, once per matching value, as in Shopify; an `else` renders when no `when` before it
+    /// matched. A body that assigns the subject changes what later values compare with.
+    func renderCase(_ node: CaseNode) throws -> RenderSignal {
+        try enter(node.sourceOffset)
+        var matched = false
+        for block in node.blocks {
+            let signal = try renderCaseBlock(block, of: node, matched: &matched)
+            guard case .normal = signal else {
+                return signal
+            }
+        }
+        return .normal
+    }
+
+    private func renderCaseBlock(_ block: CaseBlock, of node: CaseNode, matched: inout Bool) throws -> RenderSignal {
+        switch block {
+        case .when(let values, let body):
+            for value in values where try whenMatches(value, node) {
+                matched = true
+                let signal = try renderBlock(body)
+                guard case .normal = signal else {
+                    return signal
+                }
+            }
+            return .normal
+        case .otherwise(let body):
+            return matched ? .normal : try renderBlock(body)
+        }
+    }
+
+    /// Compares one `when` value with the subject, at the `case` tag.
+    @inline(never)
+    private func whenMatches(_ value: Expression, _ node: CaseNode) throws -> Bool {
+        state.offset = node.sourceOffset
+        return try equal(node.subject, value)
+    }
+}

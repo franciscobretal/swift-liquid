@@ -4,8 +4,8 @@
 /// outputs, which make up most of a template, are stored inline; the larger payloads of block tags are boxed, so an
 /// array of nodes stays compact. Comments, `doc` blocks and inline comments render nothing and are not kept.
 package enum Node: Sendable {
-    /// Literal text, and the body of `{% raw %}`, written verbatim.
-    case text(String)
+    /// Literal text, written verbatim, and its offset.
+    case text(String, offset: Int)
     /// `{{ value | filters }}`.
     case output(OutputNode)
     /// `{% echo value | filters %}`.
@@ -18,12 +18,12 @@ package enum Node: Sendable {
     case `break`(Int)
     /// `{% continue %}`, at its offset.
     case `continue`(Int)
-    /// `{% raw %}…{% endraw %}`: its body, written verbatim.
-    case raw(String)
-    /// `{% liquid %}`: its lines, parsed as tags.
-    case liquid([Node])
-    /// `{% ifchanged %}…{% endifchanged %}`.
-    case ifchanged([Node])
+    /// `{% raw %}…{% endraw %}`: its body, written verbatim, and the tag's offset.
+    case raw(String, offset: Int)
+    /// `{% liquid %}`: its lines, parsed as tags, and the tag's offset.
+    case liquid([Node], offset: Int)
+    /// `{% ifchanged %}…{% endifchanged %}`, and the tag's offset.
+    case ifchanged([Node], offset: Int)
     /// `{% assign name = value | filters %}`.
     indirect case assign(AssignNode)
     /// `{% capture name %}…{% endcapture %}`.
