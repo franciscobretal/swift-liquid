@@ -85,6 +85,14 @@ struct SyntaxModeTests {
         #expect(TestEnvironments.parseError(source)?.kind == .syntax)
     }
 
+    /// Ruby evaluates both sides before it looks the operator up, so an error on either side comes first.
+    @Test func bothSidesOfAnUnknownOperatorAreEvaluatedFirst() {
+        let environment = Rendering.environment(.lax, undefined: .strict)
+        #expect(Rendering.error("{% if missing foo 1 %}{% endif %}", in: environment)?.kind == .undefinedVariable)
+        #expect(Rendering.error("{% if 1 foo missing %}{% endif %}", in: environment)?.kind == .undefinedVariable)
+        #expect(Rendering.error("{% if 1 foo 2 %}{% endif %}", in: environment)?.message == "Unknown operator foo")
+    }
+
     @Test func anUnknownOperatorIsNotEvaluatedWhenTheConditionStopsBeforeIt() throws {
         let source = "{% if true %}a{% elsif true true %}b{% endif %}|{% if x and 1 2 %}c{% else %}d{% endif %}"
         #expect(try Rendering.render(source, in: Rendering.environment(.lax)) == "a|d")
