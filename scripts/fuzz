@@ -31,6 +31,8 @@ scratch=${FUZZ_SCRATCH:-.build/fuzz}
 jobs=${FUZZ_JOBS:-1}
 # A trap is libFuzzer's to report: Swift's own backtracer would read freed memory under the address sanitizer.
 export SWIFT_BACKTRACE=enable=no
+# The leak check at exit reports libFuzzer's own driver allocations, and the Swift runtime's caches, as leaks.
+export ASAN_OPTIONS=${ASAN_OPTIONS:-detect_leaks=0}
 
 usage() {
     sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'
@@ -81,7 +83,7 @@ fuzz() {
     mkdir -p "Fuzz/.corpus/$target" "Fuzz/Findings/$target"
     echo "fuzz: $target for ${seconds}s"
     # -timeout: an input taking 10 s is a hang, since every limit is tight. -rss_limit_mb: a render that builds
-    # gigabytes is a finding even when it would end. -detect_leaks=0: the Swift runtime's caches look like leaks.
+    # gigabytes is a finding even when it would end. -detect_leaks=0: as ASAN_OPTIONS above, for each input.
     "$binary" "Fuzz/.corpus/$target" "Fuzz/Corpus/$target" "$scratch/seeds/$target" \
         -dict="$(dictionary "$target")" -max_total_time="$seconds" -timeout=10 -rss_limit_mb=2048 \
         -max_len=16384 -use_value_profile=1 -print_final_stats=1 -detect_leaks=0 \

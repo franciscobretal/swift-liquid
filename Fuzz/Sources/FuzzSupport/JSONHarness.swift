@@ -42,13 +42,35 @@ public enum JSONHarness {
         case (.success(let value), _):
             Invariant.check(depth(of: value) <= cap, "a value nested \(depth(of: value)) deep, past \(cap)")
             Invariant.check(deepest == outcome, "a higher cap reads differently")
-        case (.failure(let error), .success(let value)):
+        case (.failure(let error), .success):
+            // The document's own nesting, not the value's: a key written twice keeps only its last value, which may
+            // nest less than the first, which the reader still read.
+            let nesting = writtenDepth(of: document)
             Invariant.check(
-                error.kind == .depthExceeded && depth(of: value) > cap,
-                "fails with \(error) at a cap of \(cap) a value \(depth(of: value)) deep")
+                error.kind == .depthExceeded && nesting > cap,
+                "fails with \(error) at a cap of \(cap) a document nested \(nesting) deep")
         case (.failure(let error), .failure(let other)):
             Invariant.check(error.kind == .depthExceeded || error == other, "\(error) at the cap, \(other) above it")
         }
+    }
+
+    /// How deeply arrays and objects nest as `document` writes them, counting brackets outside strings.
+    static func writtenDepth(of document: [UInt8]) -> Int {
+        var (depth, deepest, inString, escaped) = (0, 0, false, false)
+        for byte in document {
+            if inString {
+                (inString, escaped) = (escaped || byte != UInt8(ascii: "\""), !escaped && byte == UInt8(ascii: "\\"))
+                continue
+            }
+            switch byte {
+            case UInt8(ascii: "\""): inString = true
+            case UInt8(ascii: "["), UInt8(ascii: "{"): depth += 1
+            case UInt8(ascii: "]"), UInt8(ascii: "}"): depth -= 1
+            default: break
+            }
+            deepest = max(deepest, depth)
+        }
+        return deepest
     }
 
     /// How deeply arrays and objects nest in `value`: 0 for a scalar.
@@ -64,22 +86,32 @@ public enum JSONHarness {
         guard let decoded = try? JSONDecoder().decode(LiquidValue.self, from: Data(document)) else {
             return
         }
-        Invariant.check(equivalent(value, decoded), "JSONDecoder reads another value")
+        let repeats = RepeatedStrings(document)
+        Invariant.check(equivalent(value, decoded, repeats: repeats), "JSONDecoder reads another value")
     }
 
-    /// Whether two values are equal, comparing numbers by value, since a writer may write `1.0` as `1`.
-    static func equivalent(_ lhs: LiquidValue, _ rhs: LiquidValue) -> Bool {
+    /// Whether two values are equal, comparing numbers by value, since a writer may write `1.0` as `1`, and within
+    /// a unit in the last place, since `JSONDecoder` reads an integral float such as `1e16` as an integer.
+    ///
+    /// A key written twice in one object is the last value's in the reader, as in Ruby, and may be the first's in
+    /// `JSONDecoder`, so the values of a key `repeats` says may be written twice are not compared.
+    static func equivalent(_ lhs: LiquidValue, _ rhs: LiquidValue, repeats: RepeatedStrings = .none) -> Bool {
         switch (lhs, rhs) {
         case (.array(let left), .array(let right)):
-            return left.count == right.count && zip(left, right).allSatisfy { equivalent($0, $1) }
+            return left.count == right.count && zip(left, right).allSatisfy { equivalent($0, $1, repeats: repeats) }
         case (.object(let left), .object(let right)):
             return left.count == right.count
-                && left.allSatisfy { pair in right[pair.key].map { equivalent(pair.value, $0) } ?? false }
+                && left.allSatisfy { pair in
+                    guard let other = right[pair.key] else {
+                        return false
+                    }
+                    return repeats.contains(pair.key) || equivalent(pair.value, other, repeats: repeats)
+                }
         default:
             guard let left = number(lhs), let right = number(rhs) else {
                 return lhs == rhs
             }
-            return left == right || (left.isNaN && right.isNaN)
+            return abs(left - right) <= max(left.ulp, right.ulp) || (left.isNaN && right.isNaN)
         }
     }
 

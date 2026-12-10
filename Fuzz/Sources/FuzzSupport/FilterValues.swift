@@ -75,31 +75,57 @@ struct FilterValues {
         }
     }
 
-    /// Whether `needle` is `haystack` or one of the values it holds, a few levels down.
-    static func contains(_ haystack: LiquidValue, _ needle: LiquidValue, depth: Int = 0) -> Bool {
-        guard !same(haystack, needle) else {
+    /// Whether `needle` is `haystack` or one of the values it holds, a few levels down; `true` when that takes more
+    /// than ``maxComparisons`` comparisons to tell.
+    static func contains(_ haystack: LiquidValue, _ needle: LiquidValue) -> Bool {
+        var remaining = maxComparisons
+        return contains(haystack, needle, depth: 0, &remaining)
+    }
+
+    private static func contains(
+        _ haystack: LiquidValue, _ needle: LiquidValue, depth: Int, _ remaining: inout Int
+    ) -> Bool {
+        guard remaining > 0, !same(haystack, needle, &remaining) else {
             return true
         }
         guard depth < 6 else {
             return false
         }
         switch haystack {
-        case .array(let elements): return elements.contains { contains($0, needle, depth: depth + 1) }
-        case .object(let object): return object.values.contains { contains($0, needle, depth: depth + 1) }
-        case .drop(let drop): return drop.base.toLiquid().map { contains($0, needle, depth: depth + 1) } ?? false
+        case .array(let elements):
+            return elements.contains { contains($0, needle, depth: depth + 1, &remaining) }
+        case .object(let object):
+            return object.values.contains { contains($0, needle, depth: depth + 1, &remaining) }
+        case .drop(let drop):
+            return drop.base.toLiquid().map { contains($0, needle, depth: depth + 1, &remaining) } ?? false
         default: return false
         }
     }
 
     /// Whether two values are equal, counting NaN as equal to itself, as a value returned unchanged is.
+    ///
+    /// The generated values share their elements, so walking one can visit billions of values that take little
+    /// memory: past ``maxComparisons`` values, two values are taken as the same, which can only hide a finding.
     static func same(_ lhs: LiquidValue, _ rhs: LiquidValue) -> Bool {
+        var remaining = maxComparisons
+        return same(lhs, rhs, &remaining)
+    }
+
+    /// How many values ``same(_:_:)`` compares before it gives up.
+    static let maxComparisons = 1 << 20
+
+    private static func same(_ lhs: LiquidValue, _ rhs: LiquidValue, _ remaining: inout Int) -> Bool {
+        remaining -= 1
+        guard remaining > 0 else {
+            return true
+        }
         switch (lhs, rhs) {
         case (.double(let left), .double(let right)): return left == right || (left.isNaN && right.isNaN)
         case (.array(let left), .array(let right)):
-            return left.count == right.count && zip(left, right).allSatisfy { same($0, $1) }
+            return left.count == right.count && zip(left, right).allSatisfy { same($0, $1, &remaining) }
         case (.object(let left), .object(let right)):
             return left.count == right.count
-                && left.allSatisfy { pair in right[pair.key].map { same(pair.value, $0) } ?? false }
+                && left.allSatisfy { pair in right[pair.key].map { same(pair.value, $0, &remaining) } ?? false }
         default: return lhs == rhs
         }
     }
