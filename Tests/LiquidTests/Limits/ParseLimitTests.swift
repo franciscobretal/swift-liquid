@@ -1,3 +1,4 @@
+import Foundation
 import Liquid
 import LiquidTestSupport
 import Testing
@@ -88,6 +89,37 @@ struct ParseLimitTests {
         let limits = LiquidLimits(maxParseDepth: 4)
         #expect(throws: Never.self) { try TestEnvironments.environment(limits: limits).parse("{{ a[b[c[d]]] }}") }
         #expect(TestEnvironments.parseError("{{ a[b[c[d[e]]]] }}", limits: limits)?.kind == .limitExceeded(.parseDepth))
+    }
+
+    /// `case`, `when`, `cycle`, `tablerow`, `include` and `render` are read the lax way in every mode, as Shopify
+    /// reads them; warn mode also tries the strict grammar, only for its warnings. A value nested past the depth
+    /// limit once failed in warn mode alone, because the strict attempt's limit error escaped.
+    @Test(arguments: [
+        "{% case V %}{% endcase %}", "{% case a %}{% when V %}{% endcase %}", "{% cycle V, 1 %}",
+        "{% tablerow i in V %}{% endtablerow %}", "{% include 'p', k: V %}", "{% render 'p' with V %}",
+        "{% render 'p', k: V %}", "{% include 'p' for V %}",
+    ])
+    func everyModeAgreesOnValuesNestedPastTheLimit(markup: String) {
+        for depth in [99, 100, 101, 5_000] {
+            let shapes = [
+                "a" + String(repeating: "[", count: depth), (0..<depth).reduce("a") { inner, _ in "a[\(inner)]" },
+                nested("[", "]", depth: depth),
+            ]
+            for value in shapes {
+                let source = markup.replacingOccurrences(of: "V", with: value)
+                let outcomes = [SyntaxMode.strict, .warn, .lax].map { TestEnvironments.parseError(source, $0)?.kind }
+                #expect(outcomes[1] == outcomes[2], "warn and lax differ at depth \(depth) in \(markup)")
+                #expect(outcomes[0] == outcomes[2], "strict and lax differ at depth \(depth) in \(markup)")
+            }
+        }
+    }
+
+    @Test func warnModeKeepsTheLaxReadingWhenTheStrictAttemptNestsTooDeep() throws {
+        let source = "{% cycle a" + String(repeating: "[", count: 150) + ", 1 %}"
+        let template = try TestEnvironments.environment(.warn).parse(source)
+        let lax = try TestEnvironments.environment(.lax).parse(source)
+        #expect(ASTDump.template(template) == ASTDump.template(lax))
+        #expect(template.warnings.isEmpty)
     }
 
     private func nestedRange(depth: Int) -> String {

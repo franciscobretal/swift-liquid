@@ -106,6 +106,10 @@ final class ParseContext {
     /// For the tags Shopify reads with its lax regexes in every mode: runs `lax`. Warn mode first runs `strict`, only
     /// for the warnings of the strict grammar, and keeps what `lax` reads, as lax mode does: the strict attempt's
     /// warnings when it succeeds, or its error as a warning, and then the lax reading's, when it fails.
+    ///
+    /// The strict attempt only looks for warnings, so it decides nothing else: when it nests past the depth limit,
+    /// its reading is dropped without a warning and the lax reading, which checks the same limit on what it reads,
+    /// decides, so warn mode accepts and rejects what the other modes do.
     func withShopifyLaxReading<Result>(strict: () throws -> Result, lax: () throws -> Result) throws -> Result {
         guard environment.syntax == .warn else {
             return try lax()
@@ -114,9 +118,11 @@ final class ParseContext {
         do {
             _ = try strict()
         } catch let failure as ParseFailure where failure.kind == .syntax {
-            storedWarnings.removeSubrange(saved.stored...)
-            omittedWarningCount = saved.omitted
+            dropWarnings(since: saved)
             warn { failure }
+            return try lax()
+        } catch let failure as ParseFailure where failure.kind == .limitExceeded(.parseDepth) {
+            dropWarnings(since: saved)
             return try lax()
         }
         let strictWarnings = (stored: storedWarnings.count, omitted: omittedWarningCount)
@@ -124,6 +130,11 @@ final class ParseContext {
         storedWarnings.removeSubrange(strictWarnings.stored...)
         omittedWarningCount = strictWarnings.omitted
         return result
+    }
+
+    private func dropWarnings(since saved: (stored: Int, omitted: Int)) {
+        storedWarnings.removeSubrange(saved.stored...)
+        omittedWarningCount = saved.omitted
     }
 
     /// Records a problem lax and warn modes accept, throwing it in strict mode.
