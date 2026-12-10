@@ -44,7 +44,7 @@ The check applies wherever the template reads a variable: in output, in a condit
 
 ### Settings for one render
 
-``RenderOptions`` changes the settings of one render without building another environment: its limits, a deadline, and the moment and UTC offset that filters working with dates read from their ``FilterContext``.
+``RenderOptions`` changes the settings of one render without building another environment: its limits, a deadline, the moment and UTC offset that filters working with dates read from their ``FilterContext``, and the registers your custom tags and filters read (see <doc:Extending>).
 
 ```swift
 let options = RenderOptions(

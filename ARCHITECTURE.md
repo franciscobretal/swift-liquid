@@ -47,7 +47,7 @@ let environment = Environment(
     undefined: .lenient,              // .lenient (renders nothing) | .strict (throws)
     outputEscaping: .html,            // .none | .html — Shopify never escapes; see "Escaping"
     filters: [myFilter],              // added to the standard set
-    tags: [MyTag.self],               // added to the standard set
+    tags: [MyTag.self, MyBlock.self], // custom tags and blocks, added to the standard set
     partials: mySource                // any PartialSource
 )
 
@@ -58,11 +58,11 @@ let report = template.analyze(followingPartials: true)                  // Templ
 
 - `Environment` is an immutable `Sendable` struct. Hosts build one per configuration and share it.
 - **Two defaults differ from Shopify, on purpose:** `syntax: .strict` (Shopify parses lax) and `outputEscaping: .html` (Shopify never escapes). Both fail safe for a host that renders templates it did not write. Shopify's behaviour is one line away: `Environment(syntax: .lax, outputEscaping: .none)`.
-- An environment that registers custom tags is built with the throwing initialiser: a tag that reuses a standard tag's name, or another custom tag's, is an `.argument` error rather than a silent override.
+- An environment that registers custom tags is built with the throwing initialiser: a tag that reuses a standard tag's name, or another custom tag's, is an `.argument` error rather than a silent override. The same holds for a custom block's end tag (`end` + name) and its clauses, which may reuse only the standard clauses `else`, `elsif` and `when`. Filters are different on purpose: a host filter with a standard filter's name replaces it, as Shopify allows, and of two host filters with one name the last wins.
 - `Template.warnings` holds the first 100 problems `.warn` mode recovered from, each with its location; `omittedWarningCount` counts the rest, so a hostile template cannot make the parser store one per tag.
 - `Template` is an immutable `Sendable` value holding the AST. Rendering never mutates it, so one template renders on any number of threads at once.
 - **Rendering is synchronous.** The host loads all data before it renders. There is no async I/O inside a render, which is what makes the deadline, the counters and the output size exact.
-- `render` has an overload taking per-render overrides (`RenderOptions`: `limits`, a `deadline`, and the `now` and `utcOffset` filters read from their `FilterContext`), and one that writes into a caller-supplied `OutputBuffer`. Extra registers for custom tags arrive with the extension API.
+- `render` has an overload taking per-render overrides (`RenderOptions`: `limits`, a `deadline`, the `now` and `utcOffset` filters read from their `FilterContext`, and `registers`, values of type `any Sendable` for the host's custom tags and filters), and one that writes into a caller-supplied `OutputBuffer`.
 
 ## Values
 
@@ -87,7 +87,7 @@ public enum LiquidValue: Sendable, Hashable {
 - `LiquidRange` rather than `ClosedRange<Int>`: Liquid allows a range whose lower bound is above its upper bound (it iterates nothing), which `ClosedRange` traps on.
 - `empty` and `blank` are **expression literals**, not values: they only exist as the right side of a comparison.
 - Liquid truthiness: only `null` and `bool(false)` are falsy.
-- `LiquidDrop` is a synchronous protocol (`func value(for key: String) -> LiquidValue?`, plus optional `size`, iteration and `toLiquid`), boxed in `AnyLiquidDrop` so `LiquidValue` stays `Hashable` and `Sendable`.
+- `LiquidDrop` is a synchronous protocol (`func value(for key: String) -> LiquidValue?`, plus optional `size`, iteration and `toLiquid`), boxed in `AnyLiquidDrop` so `LiquidValue` stays `Hashable` and `Sendable`. Every key a template reads from a drop scores a point, and what a drop returns is bounded as any other value is.
 - Integer arithmetic is **checked**: overflow is a render error, never a trap. Division and modulo by zero are render errors.
 
 ## Syntax
@@ -98,15 +98,17 @@ public enum LiquidValue: Sendable, Hashable {
 - `.lax` and `.warn` recover from markup the strict grammar rejects with byte-level equivalents of Shopify's lax regexes, which are searched in linear time. `case`, `when`, `assign`, `capture`, `cycle`, `tablerow`, `include` and `render` are read with those regexes in every mode, because Shopify reads them that way in strict mode too (warn mode records what the strict grammar rejects).
 - **Filters are resolved at parse time.** The AST stores the filter itself, not its name, so rendering never looks a filter up. An unknown filter is a syntax error in `.strict`, and renders the input unchanged in `.lax`, as Shopify does.
 - A filter is a function `(input, FilterArguments, FilterContext) throws -> LiquidValue`. The `FilterContext` carries the render's effective limits, so a filter checks a value sized by its input against `maxAssignBytes` before it allocates, and the render's `now` and UTC offset, so date filters never read the system clock or a time zone database. A filter that needs none of it is written with the two-parameter initialiser.
-- The AST is a tree of `Node` values: an enum with one case per standard tag and `.custom(any LiquidNode)` for extension tags. Standard tags are enum cases rather than protocol conformances because the switch is cheaper on the hot path; cases with large payloads are `indirect`, so a node is at most 64 bytes. Comments and `doc` leave no node. Extension tags use the same `TagParser` API the standard ones are written against.
+- The AST is a tree of `Node` values: an enum with one case per standard tag and `.custom(CustomNode)` for extension tags and blocks, which holds the host's `any LiquidNode` and the tag's offset. Standard tags are enum cases rather than protocol conformances because the switch is cheaper on the hot path; cases with large payloads are `indirect`, so a node is at most 64 bytes. Comments and `doc` leave no node.
+- Extension tags read their markup with the public `TagParser`, a cursor over the same expression grammar, lax recovery and filter resolution the standard tags use: `parseExpression`, `parseFilteredExpressionToEnd`, `parseConditionToEnd`, `parseKeywordArgument`, `parseWord`, `consume` and `expectEnd`. Each read either moves the cursor forward or throws, so a host loop over the markup ends. What it returns (`LiquidExpression`, `LiquidBody`) is opaque, so the AST stays internal. A custom block (`LiquidBlock`) is pushed on the parser's stack like a standard block, its body divided at the clauses it declares, and the host's `parse` runs when the end tag is reached, with the opening markup, the body and the clauses.
 - The AST is **internal** (`package` access, for the library's own test targets) until the public visitor lands with analysis, so its shape can still change without a breaking release.
 
 ## Rendering
 
 - A tree-walking interpreter over the AST, writing UTF-8 into an `OutputBuffer`. The buffer counts bytes as it goes, so the output limit is exact and cheap.
 - `RenderState` holds the scope stack, the counters (render score, loop iterations, assign bytes, partial depth), the `cycle`/`increment` registers and the deadline. It is created per render and never shared.
-- Recursion is bounded by a nesting count: every block body adds one level and every partial three, and a render fails with `.limitExceeded(.partialDepth)` past `maxSafeParseDepth + 32` levels, so partials cannot multiply the parse-depth bound into a stack overflow.
-- `break` and `continue` are a returned control-flow signal, not thrown errors: throwing is for failures only.
+- Recursion is bounded by a nesting count: every block body adds one level, a custom block's body two and every partial three, and a render fails with `.limitExceeded(.partialDepth)` past `maxSafeParseDepth + 32` levels, so partials cannot multiply the parse-depth bound into a stack overflow.
+- `break` and `continue` are a returned control-flow signal, not thrown errors: throwing is for failures only. A custom node sees one as `RenderContext.interrupt`, which it may clear (a loop) or leave to reach the enclosing loop.
+- A custom node renders through a `RenderContext`, a non-copyable view of the renderer that exists only during `LiquidNode.render(into:)`. Every operation scores at least a point; `write` goes through the counted output, `assign` and `capture` through the assign budget, `countIteration` through the loop budget, and each body a node renders takes two levels of nesting, its own and one for the host's frames. The first error an operation throws fails the render even if the node catches it, because the renderer's state is not unwound for a node that carries on. Registers (`RenderOptions.registers`, then what tags set) are copied into a `render` partial and restored after it.
 - Scope rules follow Shopify: `assign` and `capture` write to the template's outermost scope; `for` and `tablerow` push a scope for the loop variable and `forloop`; `render` starts an **isolated** scope holding only its arguments and the environment's globals; `include` shares the caller's scope (and is disabled by `Environment.allowsInclude`, since Shopify deprecates it).
 - Partials come from `PartialSource`, a synchronous protocol returning a parsed `Template` or source for a name. The engine keeps no cache and no mutable shared state: caching parsed partials is the host's job, which keeps the engine lock-free.
 
@@ -120,7 +122,7 @@ Every limit has a safe default and is checked where the work happens, never afte
 | `maxParseDepth` | 100, at most 128 | before each nested block or expression |
 | `maxPartialDepth` | 32 | on entering `render`/`include`, before the partial is loaded; a partial may render itself, as in Shopify |
 | `maxLoopIterations` | 1,000,000 | per iteration, total across the render |
-| `maxRenderScore` | 10,000,000 | one point per node evaluated, loop iteration, comparison, `when` value and filter call (Ruby's `render_score`), plus one per 32 bytes of text written, compared, searched or measured, per 4 bytes of partial source parsed, and per element walked |
+| `maxRenderScore` | 10,000,000 | one point per node evaluated, loop iteration, comparison, `when` value, filter call, drop key read and custom-tag context operation (Ruby's `render_score`), plus one per 32 bytes of text written, compared, searched or measured, per 4 bytes of partial source parsed, and per element walked |
 | `maxOutputBytes` | 8 MiB | on every write |
 | `maxAssignBytes` | 8 MiB | a running total of every `assign`/`capture` in the render, with no credit on overwrite; each string or array a filter builds on its own |
 | `deadline` | none (host sets it per render) | when the render score crosses each multiple of 1,024, when a loop starts and after each `PartialSource` call, against `ContinuousClock` |
