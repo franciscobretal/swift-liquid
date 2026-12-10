@@ -259,7 +259,7 @@ struct PartialAnalysisTests {
         let clock = ContinuousClock()
         let start = clock.now
         let analysis = try follow(source, partials, limits: LiquidLimits(maxRenderScore: 100_000))
-        #expect(clock.now - start < .seconds(5))
+        #expect(clock.now - start < .seconds(LimitTiming.budget))
         #expect(analysis.problems.map(\.kind).contains(.limitExceeded(.renderScore)))
         #expect(analysis.problems.count > 150)
     }

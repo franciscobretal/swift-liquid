@@ -54,12 +54,46 @@ jobs:
           swift format lint --strict --recursive Benchmarks/Package.swift Benchmarks/Sources Benchmarks/Benchmarks \
             Benchmarks/Tests Benchmarks/Comparison/*/Package.swift Benchmarks/Comparison/*/Sources \
             Benchmarks/Comparison/*/Benchmarks
+          swift format lint --strict --recursive Fuzz/Package.swift Fuzz/Sources Fuzz/Tests
       - name: No crash paths in Sources/
         run: |
           if grep -rnE '\b(fatalError|precondition|preconditionFailure|assertionFailure|unsafeBitCast|unsafeDowncast)\(|Unsafe(Mutable)?(Raw)?(Buffer)?Pointer|\bunowned\(unsafe\)' Sources; then
             echo "::error::Sources/ must not contain crash paths or unsafe APIs (ARCHITECTURE.md → Rules for the code)"
             exit 1
           fi
+
+  sanitizers:
+    name: Sanitizer · ${{ matrix.sanitizer }}
+    # The whole suite under each sanitizer. The undefined-behaviour sanitizer is available on x86-64 only.
+    runs-on: ubuntu-latest
+    container: swift:6.4-noble
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - sanitizer: address
+          # The thread sanitizer slows single-threaded work tenfold and more, and the suites that time renders
+          # stopped by the limits do nothing concurrent: they run under the other two.
+          - sanitizer: thread
+            skip: --skip 'LimitTortureTests|RenderScoreCostTests|LinearTimeTests|JSONLinearTimeTests'
+          - sanitizer: undefined
+    env:
+      # Swift's backtracer and the sanitizers both handle fatal signals; leave them to the sanitizer.
+      SWIFT_BACKTRACE: enable=no
+      # The tests that time renders stopped by the limits allow this many times their usual budget.
+      LIQUID_TIMING_SCALE: "100"
+      TSAN_OPTIONS: halt_on_error=1
+      # The leaks LeakSanitizer reports at exit are XCTest's, Foundation's and the test targets' own statics; none
+      # is the library's. Use-after-free, overflows and the other memory errors still fail the job.
+      ASAN_OPTIONS: detect_leaks=0
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build under the ${{ matrix.sanitizer }} sanitizer
+        run: swift build --build-tests --sanitize=${{ matrix.sanitizer }}
+      - name: Test under the ${{ matrix.sanitizer }} sanitizer
+        run: swift test --skip-build --sanitize=${{ matrix.sanitizer }} ${{ matrix.skip }}
 
   coverage:
     name: Coverage

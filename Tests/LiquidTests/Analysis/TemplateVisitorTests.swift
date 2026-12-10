@@ -36,7 +36,11 @@ private struct Collector: TemplateVisitor {
 }
 
 /// A visitor that implements nothing.
-private struct Idle: TemplateVisitor {}
+// It holds a value because Swift 6.0 to 6.4's thread sanitizer on Linux faults when a type of size zero is passed
+// `inout` to a generic function off the main thread.
+private struct Idle: TemplateVisitor {
+    var unused = 0
+}
 
 @Suite("Template visitor")
 struct TemplateVisitorTests {

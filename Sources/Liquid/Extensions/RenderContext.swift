@@ -80,7 +80,12 @@ public struct RenderContext: ~Copyable {
     /// partial rendered with `render` reads its caller's registers, and what it sets stays inside it.
     public subscript(register key: String) -> (any Sendable)? {
         get { renderer.state.registers.custom[key] }
-        set { renderer.state.registers.custom[key] = newValue }
+        set {
+            // Through a local: Swift 6.0 to 6.4 emit invalid code under the thread sanitizer for a write through a
+            // stored reference of a noncopyable value.
+            let renderer = self.renderer
+            renderer.state.registers.custom[key] = newValue
+        }
     }
 
     // MARK: Output
