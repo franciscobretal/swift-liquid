@@ -1,0 +1,137 @@
+#!/usr/bin/env bash
+# Runs the coverage-guided fuzzers in Fuzz/ with libFuzzer, under the address and undefined-behaviour sanitizers.
+#
+# Usage:
+#   scripts/fuzz <target> [seconds] [-- libFuzzer flags]   fuzzes <target> for [seconds] (default 60)
+#   scripts/fuzz all [seconds]                             fuzzes every target for [seconds] each
+#   scripts/fuzz replay <target> <file>…                   runs saved inputs through <target>'s harness
+#   scripts/fuzz minimize <target> <file>                  writes the smallest input that still fails beside <file>
+#
+# Targets: parser, render, json, analysis, filters.
+#
+# libFuzzer needs a Linux toolchain, so on any other system the script runs itself in CONTAINER below, through
+# Docker, on a copy of the checkout. Each target's corpus grows in Fuzz/.corpus/<target> from run to run, seeded
+# from the Golden Liquid and liquid-spec cases and from the saved inputs in Fuzz/Corpus/<target>; an input that
+# breaks an invariant, traps, hangs or exhausts memory is written to Fuzz/Findings/<target>. Minimise it, add the
+# minimised input to Fuzz/Corpus/<target>, and add a regression test in Tests/. Builds are kept in the Docker volume
+# swift-liquid-fuzz-build between runs.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+root=$PWD
+
+# The CI image, by the digest of its multi-platform index, as in scripts/benchmarks.
+CONTAINER=swift:6.4.3-noble@sha256:2bc2056cd84d930f86b8a292858f7696b0e469e95d06cd74f4a542666dd32222
+targets=(parser render json analysis filters)
+# Sanitizers the harnesses are built with. Swift offers the undefined-behaviour sanitizer on x86-64 only.
+default_sanitizers=address
+[ "$(uname -m)" = x86_64 ] && default_sanitizers=address,undefined
+sanitizers=${SANITIZERS:-$default_sanitizers}
+scratch=${FUZZ_SCRATCH:-.build/fuzz}
+# FUZZ_JOBS=n runs n processes at once, which carry on past a finding, each written to Fuzz/Findings.
+jobs=${FUZZ_JOBS:-1}
+# A trap is libFuzzer's to report: Swift's own backtracer would read freed memory under the address sanitizer.
+export SWIFT_BACKTRACE=enable=no
+
+usage() {
+    sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'
+    exit 2
+}
+
+product() {
+    case "$1" in
+    parser) echo ParserFuzzer ;;
+    render) echo RenderFuzzer ;;
+    json) echo JSONFuzzer ;;
+    analysis) echo AnalysisFuzzer ;;
+    filters) echo FilterFuzzer ;;
+    *) echo "fuzz: unknown target '$1' (targets: ${targets[*]})" >&2 && exit 2 ;;
+    esac
+}
+
+dictionary() {
+    [ "$1" = json ] && echo Fuzz/Dictionaries/json.dict || echo Fuzz/Dictionaries/liquid.dict
+}
+
+# Builds the harness with libFuzzer and the sanitizers, and prints its path.
+build() {
+    local name
+    name=$(product "$1")
+    swift build --package-path Fuzz --scratch-path "$scratch" -c release --product "$name" \
+        -Xswiftc -sanitize=fuzzer,"$sanitizers" -Xswiftc -parse-as-library -Xswiftc -D -Xswiftc FUZZING \
+        -Xswiftc -g >&2
+    echo "$scratch/release/$name"
+}
+
+seeds() {
+    if [ ! -d "$scratch/seeds/$1" ]; then
+        swift scripts/fuzz-seeds.swift Tests/ConformanceTests/Resources "$scratch/seeds" >&2
+    fi
+}
+
+fuzz() {
+    local target=$1 seconds=${2:-60}
+    shift $(($# < 2 ? $# : 2))
+    [ "${1:-}" = -- ] && shift
+    local binary parallel=()
+    binary=$(build "$target")
+    if [ "$jobs" -gt 1 ]; then
+        parallel=(-fork="$jobs" -ignore_crashes=1 -ignore_timeouts=1 -ignore_ooms=1)
+    fi
+    seeds "$target"
+    mkdir -p "Fuzz/.corpus/$target" "Fuzz/Findings/$target"
+    echo "fuzz: $target for ${seconds}s"
+    # -timeout: an input taking 10 s is a hang, since every limit is tight. -rss_limit_mb: a render that builds
+    # gigabytes is a finding even when it would end. -detect_leaks=0: the Swift runtime's caches look like leaks.
+    "$binary" "Fuzz/.corpus/$target" "Fuzz/Corpus/$target" "$scratch/seeds/$target" \
+        -dict="$(dictionary "$target")" -max_total_time="$seconds" -timeout=10 -rss_limit_mb=2048 \
+        -max_len=16384 -use_value_profile=1 -print_final_stats=1 -detect_leaks=0 \
+        -artifact_prefix="Fuzz/Findings/$target/" ${parallel[@]+"${parallel[@]}"} "$@"
+}
+
+in_container() {
+    echo "fuzz: libFuzzer needs Linux; running in $CONTAINER"
+    mkdir -p Fuzz/.corpus Fuzz/Findings
+    # shellcheck disable=SC2016 # expanded by the container's shell
+    docker run --rm -e FUZZ_JOBS -e SANITIZERS -v "$root":/src -v swift-liquid-fuzz-build:/tmp/build -w /src "$CONTAINER" bash -c '
+        set -euo pipefail
+        mkdir /tmp/swift-liquid
+        tar -C /src --exclude=./.build --exclude=./Benchmarks --exclude=./Fuzz/.build --exclude=./Fuzz/.corpus \
+            --exclude=./Fuzz/Findings -cf - . | tar -C /tmp/swift-liquid -xf -
+        mkdir -p /tmp/swift-liquid/Fuzz
+        cp -R /src/Fuzz/.corpus /src/Fuzz/Findings /tmp/swift-liquid/Fuzz/
+        cd /tmp/swift-liquid
+        status=0
+        FUZZ_SCRATCH=/tmp/build scripts/fuzz "$@" || status=$?
+        cp -R Fuzz/.corpus/. /src/Fuzz/.corpus/
+        cp -R Fuzz/Findings/. /src/Fuzz/Findings/
+        exit "$status"' _ "$@"
+}
+
+[ $# -ge 1 ] || usage
+if [ "$(uname -s)" != Linux ]; then
+    in_container "$@"
+    exit
+fi
+command=$1
+shift
+case "$command" in
+all)
+    status=0
+    for target in "${targets[@]}"; do
+        fuzz "$target" "${1:-60}" || status=1
+    done
+    exit "$status"
+    ;;
+replay)
+    target=$1
+    shift
+    binary=$(build "$target")
+    "$binary" -runs=1 "$@"
+    ;;
+minimize)
+    binary=$(build "$1")
+    "$binary" -minimize_crash=1 -max_total_time=120 -exact_artifact_path="$2.min" "$2"
+    ;;
+-h | --help | help) usage ;;
+*) fuzz "$command" "$@" ;;
+esac
