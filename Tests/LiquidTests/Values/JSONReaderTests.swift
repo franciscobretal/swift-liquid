@@ -102,6 +102,13 @@ struct JSONReaderTests {
         #expect(JSONHarness.error("1" + zeros)?.kind == .numberOutOfRange)
     }
 
+    /// An exponent that cancels the shift of more than a million digits still lands on the value written.
+    @Test func exponentsCancelVeryLongRunsOfDigits() throws {
+        let zeros = String(repeating: "0", count: 1_100_000)
+        #expect(try LiquidValue(json: "0." + zeros + "1e1100001") == .double(1))
+        #expect(try LiquidValue(json: "1" + zeros + "e-1100000") == .double(1))
+    }
+
     /// Digits dropped past the 768 kept still decide a tie: any nonzero one rounds up, and zeros leave it a tie.
     @Test func droppedDigitsBreakTies() throws {
         let padding = String(repeating: "0", count: 900)

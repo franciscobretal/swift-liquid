@@ -147,6 +147,7 @@ The grammar is RFC 8259's, read strictly, which makes the reader stricter than R
 - Trailing commas, comments, leading zeros, a byte order mark, unescaped control characters in strings, unknown escapes, a `\u` escape of a lone surrogate, bytes that are not UTF-8, and anything after the value are errors. A document may be a single scalar, such as `42`.
 - An integer too large for an `Int` becomes the nearest `Double`: it loses precision and prints in exponent form, where Ruby keeps a `Bignum`.
 - A number too large for a `Double`, such as `1e400`, is an error, where Ruby gives `Infinity`. Numbers too small for one become `0.0`.
+- Arrays and objects may nest up to 128 levels, where Ruby's `max_nesting` stops at 100 by default.
 
 A document that does not read throws ``LiquidJSONError``, with its ``LiquidJSONError/kind``, a message, and the byte offset, line and column of the problem. The initializers throw only that type:
 

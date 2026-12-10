@@ -16,7 +16,8 @@ extension LiquidValue {
     /// escapes, a `\u` escape of a lone surrogate, invalid UTF-8 and anything after the value are errors. An
     /// integer beyond `Int` becomes the nearest `Double`, losing precision and printing in exponent form, where Ruby
     /// keeps a `Bignum`; a number too large for a `Double`, such as `1e400`, is an error, where Ruby gives
-    /// `Infinity`. The top-level value may be a scalar.
+    /// `Infinity`. Nesting up to ``maxSafeDecodingDepth`` (128) levels is read, where Ruby's `max_nesting` stops
+    /// at 100 by default. The top-level value may be a scalar.
     ///
     /// Reading takes time linear in the document's length and never recurses. Nesting is capped at `maxDepth`,
     /// which may lower ``maxSafeDecodingDepth`` but not raise it: freeing, comparing, hashing and rendering a value

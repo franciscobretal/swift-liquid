@@ -66,7 +66,7 @@ struct HTMLFilterTests {
         for unit in ["<script", "<", "<!--", "<style", "&aaaa"] {
             let name = unit.hasPrefix("&") ? "escape_once" : "strip_html"
             let growth = Scaling.leastGrowth(below: 30) {
-                Scaling.growth(base: 2_000) { count in
+                Scaling.growth(base: 8_000) { count in
                     let markup = String(repeating: unit, count: count)
                     return { _ = try? apply(name, .string(markup), []) }
                 }

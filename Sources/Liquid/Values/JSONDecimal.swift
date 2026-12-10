@@ -10,8 +10,9 @@ struct JSONDecimal {
     private static let maxDigits = 768
     /// A decimal exponent beyond which the value is out of range or rounds to zero.
     private static let decidedExponent = 400
-    /// A cap on the exponent read, far beyond the decided one, so reading it cannot overflow.
-    private static let exponentCap = 1_000_000
+    /// A cap on the exponent read: far beyond the decided one and beyond any document's length, so an exponent that
+    /// cancels the shift of a very long run of digits still lands where it should, and adding it cannot overflow.
+    private static let exponentCap = Int.max / 4
 
     private var isNegative = false
     /// The significant digits, without leading zeros, as ASCII.
@@ -87,6 +88,9 @@ struct JSONDecimal {
         let isNegative = text.first == ASCII.dash
         var magnitude = 0
         for byte in text where ASCII.isDigit(byte) {
+            guard magnitude <= exponentCap / 10 else {
+                return isNegative ? -exponentCap : exponentCap
+            }
             magnitude = min(magnitude * 10 + Int(byte - ASCII.zero), exponentCap)
         }
         return isNegative ? -magnitude : magnitude
