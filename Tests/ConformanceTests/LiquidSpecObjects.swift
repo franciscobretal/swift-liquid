@@ -9,6 +9,42 @@ import Liquid
 enum LiquidSpecObjects {
     private static let prefix = "instantiate:"
 
+    /// liquid-spec's standard test objects, portable by design; all but `ErrorDrop` have a Swift version here.
+    static let standardNames: Set<String> = [
+        "BooleanDrop", "NumberDrop", "StringDrop", "MethodDrop", "IndexDrop", "SequenceDrop", "NilDrop", "OpaqueDrop",
+        "ErrorDrop", "NestedDrop",
+    ]
+
+    /// The names of the test objects `value` names that are not standard: Ruby classes of liquid-spec's own tests.
+    static func rubyOnlyNames(in value: LiquidValue) -> Set<String> {
+        switch value {
+        case .string(let text): rubyOnly(name(in: text))
+        case .array(let elements): elements.reduce(into: []) { $0.formUnion(rubyOnlyNames(in: $1)) }
+        case .object(let object):
+            object.reduce(into: []) { names, member in
+                names.formUnion(rubyOnly(name(in: member.key)))
+                names.formUnion(rubyOnlyNames(in: member.value))
+            }
+        default: []
+        }
+    }
+
+    private static func rubyOnly(_ name: String?) -> Set<String> {
+        guard let name, !standardNames.contains(name) else {
+            return []
+        }
+        return [name]
+    }
+
+    /// The class name in `instantiate:Name`, `instantiate:Name:` or `instantiate:Name.new(argument)`.
+    private static func name(in text: String) -> String? {
+        guard text.hasPrefix(prefix) else {
+            return nil
+        }
+        let name = text.dropFirst(prefix.count).prefix { $0 != "." && $0 != ":" }
+        return String(name)
+    }
+
     /// `value` with every test object it names built.
     static func resolve(_ value: LiquidValue) -> LiquidValue {
         switch value {

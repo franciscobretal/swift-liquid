@@ -72,13 +72,24 @@ struct LiquidSpecCaseTests {
         #expect(LiquidSpecExclusion.of(try Self.test(["error_modes": ["strict2"]])) == .strict2)
         #expect(LiquidSpecExclusion.of(try Self.test(["features": ["strict2_blank_body_errors"]])) == .strict2)
         #expect(LiquidSpecExclusion.of(try Self.test(["features": ["shopify_filters"]])) == .platformSpecific)
-        #expect(LiquidSpecExclusion.of(try Self.test(["features": ["range_resource_limits"]])) == .notInShopifyLiquid)
-        #expect(LiquidSpecExclusion.of(try Self.test(["features": ["ruby_types", "ruby_drops"]])) == .rubyTypes)
-        #expect(LiquidSpecExclusion.of(try Self.test(["features": ["ruby_drops"]])) == .rubyObjects)
-        #expect(LiquidSpecExclusion.of(try Self.test(["features": ["drop_class_output"]])) == .rubyClassNames)
+        let tagged: [String: LiquidValue] = [
+            "features": ["ruby_types", "ruby_drops", "drop_class_output", "range_resource_limits"]
+        ]
+        #expect(LiquidSpecExclusion.of(try Self.test(tagged)) == nil)
+        #expect(LiquidSpecExclusion.of(try Self.test(["environment": ["x": "instantiate:ToSDrop"]])) == .rubyObjects)
+        #expect(
+            LiquidSpecExclusion.of(try Self.test(["environment": ["x": ["instantiate:ToSDrop:": [:]]]])) == .rubyObjects
+        )
+        #expect(
+            LiquidSpecExclusion.of(try Self.test(["environment": [["a": "instantiate:Range.new(1)"]]])) == .rubyObjects)
+        #expect(LiquidSpecExclusion.of(try Self.test(["environment": ["x": "instantiate:ErrorDrop"]])) == nil)
+        #expect(LiquidSpecExclusion.of(try Self.test(["environment": ["x": "instantiate:NestedDrop"]])) == nil)
+        #expect(LiquidSpecExclusion.of(try Self.test(["features": ["template_factory"]])) == .rubyObjects)
         #expect(LiquidSpecExclusion.of(try Self.test(["features": ["binary_data"]])) == .binaryData)
-        #expect(LiquidSpecExclusion.of(try Self.test(["features": ["template_factory"]])) == .templateFactory)
         #expect(LiquidSpecExclusion.of(try Self.test(["unportable": "a Ruby date"])) == .unportableData)
+        #expect(
+            LiquidSpecExclusion.of(try Self.test(["features": ["ruby_types"], "unportable": "a Ruby symbol"]))
+                == .unportableData)
     }
 
     @Test func partialsAreFoundAsLiquidSpecsFileSystemFindsThem() throws {
@@ -93,7 +104,6 @@ struct LiquidSpecCaseTests {
     @Test func testObjectsAreBuiltWhereverTheEnvironmentNamesThem() throws {
         #expect(try Self.render("{{ x }}", ["x": ["instantiate:BooleanDrop": ["value": true]]]) == "true")
         #expect(try Self.render("{{ x }}", ["x": ["instantiate:BooleanDrop:": ["value": false]]]) == "false")
-        #expect(try Self.render("{{ x | plus: 1 }}", ["x": "instantiate:NumberDrop.new(41)"]) == "1")
         #expect(try Self.render("{{ x | plus: 1 }}", ["x": ["instantiate:NumberDrop": ["value": 41]]]) == "42")
         #expect(try Self.render("{{ x[0].y }}", ["x": [["y": "instantiate:StringDrop"]]]) == "")
         #expect(try Self.render("{{ x }}", ["x": ["instantiate:StringDrop": ["value": "s"]]]) == "s")
@@ -113,8 +123,9 @@ struct LiquidSpecCaseTests {
                 "{{ x.echo_ }}|{{ x.cube_2 }}|{{ x.echo_1a }}|{{ x.square_9999999999 }}|{{ x.double_9223372036854775807 }}",
                 ["x": "instantiate:MethodDrop"]) == "||||")
         #expect(
-            try Self.render("{{ x[0] }} {{ x[5] }} {{ x[6] }} {{ x['foo'] }}", ["x": "instantiate:IndexDrop"])
-                == "zero five unknown foo")
+            try Self.render(
+                "{{ x[0] }} {{ x[5] }} {{ x[6] }} {{ x[-1] }} {{ x[-6] }} {{ x[-7] }} {{ x[1.5] }} {{ x['foo'] }}",
+                ["x": "instantiate:IndexDrop"]) == "zero five unknown five zero unknown unknown foo")
         #expect(
             try Self.render(
                 "{% for i in x %}{{ i }} {% endfor %}{{ x.size }} {{ x.first }} {{ x.last }}",
@@ -134,7 +145,7 @@ struct LiquidSpecCaseTests {
         #expect(try Self.render("{{ x.anything }}", ["x": "instantiate:StringDrop"]) == "")
     }
 
-    @Test func theSuiteReaderSkipsEntriesItCannotRead() throws {
+    @Test func everyCaseNamesItsSuiteAndFile() throws {
         let suite = try LiquidSpecSuite.load()
         #expect(!suite.cases.isEmpty)
         #expect(suite.cases.allSatisfy { !$0.suite.isEmpty && !$0.file.isEmpty })

@@ -44,15 +44,15 @@ struct LiquidSpecConformanceTests {
         let excluded = Dictionary(grouping: suite.cases.compactMap(LiquidSpecExclusion.of)) { $0 }.mapValues(\.count)
         #expect(
             excluded == [
-                .inlineErrors: 103, .strict2: 12, .platformSpecific: 13, .notInShopifyLiquid: 5, .rubyTypes: 297,
-                .rubyObjects: 95, .binaryData: 5, .unportableData: 14,
+                .inlineErrors: 103, .strict2: 12, .platformSpecific: 13, .rubyObjects: 221, .binaryData: 5,
+                .unportableData: 97,
             ])
         let runs = try Self.runs()
         let skipped = Set(try Self.skipped.get().map(\.name))
         let passing = runs.filter { ConformanceRunner.mismatch($0, ConformanceRunner.run($0)) == nil }
-        #expect(suite.cases.count - excluded.values.reduce(0, +) == 2_650)
-        #expect(runs.count == 2_661)
-        #expect(passing.count == 2_616)
+        #expect(suite.cases.count - excluded.values.reduce(0, +) == 2_743)
+        #expect(runs.count == 2_754)
+        #expect(passing.count == 2_709)
         #expect(skipped.count == 45)
     }
 
