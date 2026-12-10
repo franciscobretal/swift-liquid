@@ -134,15 +134,17 @@ struct ReadmeSampleTests {
     }
 
     @Test func dataFromJSON() throws {
-        let json = #"{"post": {"title": "Hello", "tags": ["swift", "liquid"]}}"#
-        let data = try LiquidValue(json: json, maxDepth: 32)
-        #expect(data == ["post": ["title": "Hello", "tags": ["swift", "liquid"]]])
-        guard case .object(let object) = data, case .object(let post)? = object["post"] else {
-            Issue.record("expected nested objects")
-            return
+        let document = try LiquidValue(json: #"{"post": {"title": "Hello", "tags": ["swift", "liquid"]}}"#)
+        var globals: [String: LiquidValue] = [:]
+        if case .object(let variables) = document {
+            for (name, value) in variables {
+                globals[name] = value
+            }
         }
-        #expect(post.keys == ["title", "tags"])
-        #expect(throws: LiquidJSONError.self) { try LiquidValue(json: json, maxDepth: 1) }
+        let html = try Environment().parse("{{ post.title }}: {{ post.tags | join: ', ' }}").render(globals)
+        // html == "Hello: swift, liquid"
+        #expect(html == "Hello: swift, liquid")
+        #expect(globals["post"] == ["title": "Hello", "tags": ["swift", "liquid"]])
     }
 
     @Test func extending() throws {

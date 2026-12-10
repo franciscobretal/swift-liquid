@@ -201,16 +201,23 @@ let globals: [String: LiquidValue] = [
 ]
 ```
 
-`LiquidValue(json:)` reads JSON straight into values, from UTF-8 bytes or a `String`, and keeps every object's keys in the document's order, as Ruby's hashes do, so `for` loops over objects, `first` and printed objects match Shopify's output. It reads strictly (RFC 8259), never recurses, takes linear time, and caps nesting at 128 levels by default:
+`LiquidValue(json:)` reads JSON into values, from UTF-8 bytes or a `String`, and keeps every object's keys in the document's order, as Ruby's hashes do, so `for` loops over objects, `first` and printed objects match Shopify's output. Numbers and repeated keys are read as Ruby reads them; the grammar is strict RFC 8259. Reading never recurses, takes linear time, and caps nesting at 128 levels, a cap a host may lower but not raise. A template's globals are a dictionary, so unwrap a document's top-level object into it:
 
 ```swift
 import Liquid
 
-let json = #"{"post": {"title": "Hello", "tags": ["swift", "liquid"]}}"#
-let data = try LiquidValue(json: json, maxDepth: 32)
+let document = try LiquidValue(json: #"{"post": {"title": "Hello", "tags": ["swift", "liquid"]}}"#)
+var globals: [String: LiquidValue] = [:]
+if case .object(let variables) = document {
+    for (name, value) in variables {
+        globals[name] = value
+    }
+}
+let html = try Environment().parse("{{ post.title }}: {{ post.tags | join: ', ' }}").render(globals)
+// html == "Hello: swift, liquid"
 ```
 
-A malformed document throws `LiquidJSONError` with the byte offset, line and column of the problem. `LiquidValue` is also `Decodable`, for data that already goes through `JSONDecoder`, though `JSONDecoder` does not keep the order of an object's keys; `decoder.userInfo.liquidMaxDecodingDepth` sets its nesting cap.
+A malformed document throws `LiquidJSONError` with the byte offset, line and column of the problem. `LiquidValue` is also `Decodable`, for data that already goes through `JSONDecoder`, though `JSONDecoder` does not keep the order of an object's keys; `decoder.userInfo.liquidMaxDecodingDepth` lowers its nesting cap.
 
 ## Filters
 

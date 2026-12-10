@@ -123,24 +123,45 @@ let keys = try template.render(["product": product])
 // keys == "title price sizes "
 ```
 
-The reader follows Ruby's `JSON.parse`, which is how Shopify reads the same data:
-
-- A number written without a fraction or an exponent is an ``LiquidValue/int(_:)`` when it fits an `Int`; every other number is a ``LiquidValue/double(_:)``. So `1.0` and `1e2` are doubles, `-0` is the integer `0`, and `-0.0` keeps its sign. An integer too large for an `Int` becomes the nearest `Double`; a number too large for a `Double`, such as `1e400`, is an error.
-- When an object repeats a key, the last value wins and the key keeps the place where it first appeared, as in a Ruby `Hash`.
-- The grammar is RFC 8259's, read strictly: trailing commas, comments, leading zeros, a byte order mark, unescaped control characters in strings, a `\u` escape of a lone surrogate, bytes that are not UTF-8, and anything after the value are errors. A document may be a single scalar, such as `42`.
-
-A document that does not read throws ``LiquidJSONError``, with its ``LiquidJSONError/kind``, a message, and the byte offset, line and column of the problem:
+A template's globals are a `[String: LiquidValue]`, so when one document holds all of them, unwrap its top-level object:
 
 ```swift
-do {
+let document = try LiquidValue(json: #"{"post": {"title": "Hello", "tags": ["swift", "liquid"]}}"#)
+var globals: [String: LiquidValue] = [:]
+if case .object(let variables) = document {
+    for (name, value) in variables {
+        globals[name] = value
+    }
+}
+let html = try Environment().parse("{{ post.title }}: {{ post.tags | join: ', ' }}").render(globals)
+// html == "Hello: swift, liquid"
+```
+
+Numbers and repeated keys are read as Ruby's `JSON.parse` reads them, which is how Shopify reads the same data:
+
+- A number written without a fraction or an exponent is an ``LiquidValue/int(_:)`` when it fits an `Int`; every other number is a ``LiquidValue/double(_:)``. So `1.0` and `1e2` are doubles, `-0` is the integer `0`, and `-0.0` keeps its sign.
+- When an object repeats a key, the last value wins and the key keeps the place where it first appeared, as in a Ruby `Hash`.
+
+The grammar is RFC 8259's, read strictly, which makes the reader stricter than Ruby's `json` gem:
+
+- Trailing commas, comments, leading zeros, a byte order mark, unescaped control characters in strings, unknown escapes, a `\u` escape of a lone surrogate, bytes that are not UTF-8, and anything after the value are errors. A document may be a single scalar, such as `42`.
+- An integer too large for an `Int` becomes the nearest `Double`: it loses precision and prints in exponent form, where Ruby keeps a `Bignum`.
+- A number too large for a `Double`, such as `1e400`, is an error, where Ruby gives `Infinity`. Numbers too small for one become `0.0`.
+
+A document that does not read throws ``LiquidJSONError``, with its ``LiquidJSONError/kind``, a message, and the byte offset, line and column of the problem. The initializers throw only that type:
+
+```swift
+do throws(LiquidJSONError) {
     _ = try LiquidValue(json: #"{"title": "Shirt",}"#)
-} catch let error as LiquidJSONError {
+} catch {
     print(error)
     // JSON syntax error at line 1, column 19 (byte 18): Expected a string key, found '}'
+    print(error.offset)
+    // 18
 }
 ```
 
-Reading never recurses, takes time linear in the document's length, and stops at the first array or object nested deeper than `maxDepth`, ``LiquidValue/defaultMaxDecodingDepth`` (128) unless you pass another. The value it builds takes memory proportional to the document, so cap the size of a document you did not produce before you read it.
+Reading never recurses and takes time linear in the document's length. It stops at the first array or object nested deeper than `maxDepth`, which is ``LiquidValue/maxSafeDecodingDepth`` (128) unless you pass a lower one; a higher one is lowered to it, because freeing, comparing, hashing and rendering a value recurse once per level. The value built takes memory proportional to the document: about 25 times its size, and up to 40 while arrays grow, for an array of one-digit numbers, the worst case, and about 5 times for typical data. Cap the size of a document you did not produce before you read it.
 
 ### Decode JSON with Codable
 
@@ -155,7 +176,7 @@ let data = try JSONDecoder().decode([String: LiquidValue].self, from: json)
 
 ### Cap the nesting of decoded data
 
-Decoding takes one nested call per level of the document, so a hostile document nested thousands of levels deep could exhaust the stack of the thread decoding it. Decoding fails instead once arrays and objects nest deeper than ``LiquidValue/defaultMaxDecodingDepth`` (128 levels, which fits a 512 KiB stack in debug builds). Set another cap on the decoder's `userInfo`:
+Decoding takes one nested call per level of the document, so a hostile document nested thousands of levels deep could exhaust the stack of the thread decoding it. Decoding fails instead once arrays and objects nest deeper than ``LiquidValue/defaultMaxDecodingDepth`` (128 levels, which fits a 512 KiB stack in debug builds). Set a lower cap on the decoder's `userInfo`; a higher one is lowered to ``LiquidValue/maxSafeDecodingDepth``:
 
 ```swift
 let decoder = JSONDecoder()

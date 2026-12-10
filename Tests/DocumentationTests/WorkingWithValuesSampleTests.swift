@@ -86,18 +86,31 @@ struct WorkingWithValuesSampleTests {
         #expect(product == ["title": "Shirt", "price": 1999, "sizes": ["S", "M"]])
     }
 
-    @Test func readingJSONErrors() throws {
-        do {
+    @Test func readingJSONIntoGlobals() throws {
+        let document = try LiquidValue(json: #"{"post": {"title": "Hello", "tags": ["swift", "liquid"]}}"#)
+        var globals: [String: LiquidValue] = [:]
+        if case .object(let variables) = document {
+            for (name, value) in variables {
+                globals[name] = value
+            }
+        }
+        let html = try Environment().parse("{{ post.title }}: {{ post.tags | join: ', ' }}").render(globals)
+        // html == "Hello: swift, liquid"
+        #expect(html == "Hello: swift, liquid")
+    }
+
+    @Test func readingJSONErrors() {
+        do throws(LiquidJSONError) {
             _ = try LiquidValue(json: #"{"title": "Shirt",}"#)
             Issue.record("expected a LiquidJSONError")
-        } catch let error as LiquidJSONError {
+        } catch {
             print(error)
-            #expect(
-                error.description
-                    == "JSON syntax error at line 1, column 19 (byte 18): Expected a string key, found '}'")
+            #expect("\(error)" == "JSON syntax error at line 1, column 19 (byte 18): Expected a string key, found '}'")
             #expect(error.kind == .syntax)
-            #expect(error.offset == 18)
             // JSON syntax error at line 1, column 19 (byte 18): Expected a string key, found '}'
+            print(error.offset)
+            #expect(error.offset == 18)
+            // 18
         }
     }
 
