@@ -159,6 +159,20 @@ struct WorkBudgetTests {
         #expect(error?.message == "'sort' read more than the limit of 8388608 bytes from its values")
     }
 
+    /// Collection filters flatten nested arrays first. An array of 32,000 references to one array of 32,000 empty
+    /// arrays flattens to nothing, but walking it once took 8 s in a release build; each nested array entered is now
+    /// charged, so the walk stops at the budget.
+    @Test(arguments: ["sort", "sort_natural", "uniq", "compact", "join", "map", "where", "concat", "reverse", "sum"])
+    func flatteningSharedNestedArraysIsCharged(name: String) {
+        let empties = references(32_000, references(32_000, []))
+        let clock = ContinuousClock()
+        var error: LiquidError?
+        let arguments: [LiquidValue] = ["concat": [[]], "map": ["a"], "where": ["a"], "join": ["a"]][name] ?? []
+        let elapsed = clock.measure { error = failure(name, empties, arguments) }
+        #expect(error?.kind == .limitExceeded(.assignBytes))
+        #expect(elapsed < .seconds(LimitTiming.budget))
+        #expect(failure(name, references(1_000, references(10, [])), arguments) == nil)
+    }
 }
 
 /// A drop whose `toLiquid` holds two references to itself.

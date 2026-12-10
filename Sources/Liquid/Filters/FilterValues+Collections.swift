@@ -16,6 +16,9 @@ extension FilterValues {
     }
 
     /// `elements`, with nested arrays replaced by their elements at every depth.
+    ///
+    /// Each nested array entered is charged to the call's budget as one value read: an array can hold many
+    /// references to one array of empty arrays, which add nothing to the result but would each be walked.
     static func flattened(_ elements: [LiquidValue], _ run: FilterRun) throws -> [LiquidValue] {
         var result: [LiquidValue] = []
         var pending: [(elements: [LiquidValue], next: Int)] = [(elements, 0)]
@@ -29,6 +32,7 @@ extension FilterValues {
                 result.append(current[next])
                 continue
             }
+            try run.budget.charge(MemoryLayout<LiquidValue>.stride)
             pending.append((nested, 0))
         }
         return result
