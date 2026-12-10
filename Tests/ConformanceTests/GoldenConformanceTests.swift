@@ -43,14 +43,9 @@ struct GoldenConformanceTests {
     @Test func everySkippedCaseExistsAndStillFails() throws {
         let tests = Dictionary(try Self.suite.get().map { ($0.name, $0) }) { first, _ in first }
         for entry in try Self.skipped.get() {
-            guard let test = tests[entry.name] else {
-                Issue.record("no such test: \(entry.name)")
-                continue
+            for problem in GoldenResources.problems(with: entry, in: tests) {
+                Issue.record("\(entry.name): \(problem)")
             }
-            let outcome = GoldenResources.run(test)
-            #expect(GoldenResources.mismatch(test, outcome) != nil, "now passes, remove it: \(entry.name)")
-            #expect(outcome.failedStage == entry.fails, "fails elsewhere than the entry says: \(entry.name)")
-            #expect(!entry.reason.isEmpty, "no reason given: \(entry.name)")
         }
     }
 

@@ -13,7 +13,7 @@ Compatibility is measured by the [Golden Liquid](https://github.com/jg-rp/golden
 The conformance runner renders every case through the public API, with Shopify's behaviour: ``SyntaxMode/lax`` unless the case is marked strict, in which case ``SyntaxMode/strict``; ``OutputEscaping/none``; the case's data as globals, and its partials served by a ``PartialSource``.
 
 - A case Shopify renders must parse, and render exactly Shopify's output.
-- A case where Shopify raises an error must fail, either when it is parsed or when it is rendered.
+- A case where Shopify raises an error must fail with a ``LiquidError``, either when it is parsed or when it is rendered. A breached limit does not count: the error must be one Shopify would raise.
 - Cases for a stricter mode Shopify added after version 5.10 are not run, because this library does not have that mode.
 
 Of the suite's 1,134 cases, 1,132 run and **all 1,132 pass**: 1,005 render Shopify's output, and 127 fail where Shopify fails, 30 when parsed and 97 when rendered. The other 2 are for the stricter mode. None is skipped.
@@ -22,17 +22,9 @@ Shopify's own [liquid-spec](https://github.com/Shopify/liquid-spec) suite is not
 
 ### The skip list
 
-A case that does not pass is listed in `Tests/ConformanceTests/Resources/skip-list.json`, with the stage at which it fails here and the reason. An entry has this shape (the case named is an illustration; the suite has none like it):
+A case that does not pass is listed in `Tests/ConformanceTests/Resources/skip-list.json`, an array of entries. Each entry has a `name`, the case's name in the suite; a `reason`, which names the difference; and, for a case that throws here, `fails`, the stage at which it throws, `"parse"` or `"render"`.
 
-```json
-{
-  "name": "filters, plus, integer overflow",
-  "fails": "render",
-  "reason": "Deliberate difference: integer arithmetic that overflows Int is a render error; Ruby integers grow without bound."
-}
-```
-
-`fails` is `"parse"` or `"render"` for a case that throws at that stage, and is left out for one that renders, but not what Shopify renders. A case is listed only for a *deliberate difference*: a behaviour this library chooses not to copy, from the table under *Deliberate differences* below or from the filters' own differences in <doc:Filters>, and the reason names it. Anything else that fails is a bug to fix, not to list.
+`fails` is left out for a case that renders, but not what Shopify renders. A case is listed only for a *deliberate difference*: a behaviour this library chooses not to copy, from the table under *Deliberate differences* below or from the filters' own differences in <doc:Filters>, and the reason names it. Anything else that fails is a bug to fix, not to list.
 
 The list is empty today: no Golden Liquid case exercises a deliberate difference. A test fails when a listed case starts passing, or fails at another stage than its entry says, so the list cannot outlive what it excuses.
 

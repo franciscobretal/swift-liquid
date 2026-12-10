@@ -7,6 +7,7 @@ struct OrderedJSON {
 
     private let bytes: [UInt8]
     private var position = 0
+    private var depth = 0
 
     /// The value `text` holds.
     static func parse(_ text: String) throws -> LiquidValue {
@@ -24,14 +25,25 @@ struct OrderedJSON {
             throw Malformed()
         }
         switch bytes[position] {
-        case UInt8(ascii: "{"): return .object(try object())
-        case UInt8(ascii: "["): return .array(try array())
+        case UInt8(ascii: "{"): return .object(try nested { try $0.object() })
+        case UInt8(ascii: "["): return .array(try nested { try $0.array() })
         case UInt8(ascii: "\""): return .string(try string())
         case UInt8(ascii: "t"): return try literal("true", .bool(true))
         case UInt8(ascii: "f"): return try literal("false", .bool(false))
         case UInt8(ascii: "n"): return try literal("null", .null)
         default: return try number()
         }
+    }
+
+    /// Reads an object or array one level deeper, failing past `LiquidValue.defaultMaxDecodingDepth` levels, as
+    /// decoding a `LiquidValue` does, so a malformed file cannot exhaust the stack.
+    private mutating func nested<Value>(_ read: (inout OrderedJSON) throws -> Value) throws -> Value {
+        guard depth < LiquidValue.defaultMaxDecodingDepth else {
+            throw Malformed()
+        }
+        depth += 1
+        defer { depth -= 1 }
+        return try read(&self)
     }
 
     private mutating func object() throws -> LiquidObject {
@@ -113,8 +125,16 @@ struct OrderedJSON {
         guard (0xD800..<0xDC00).contains(first) else {
             return Unicode.Scalar(first) ?? "\u{FFFD}"
         }
+        guard position + 2 <= bytes.count, bytes[position] == UInt8(ascii: "\\"),
+            bytes[position + 1] == UInt8(ascii: "u")
+        else {
+            throw Malformed()
+        }
         position += 2
         let second = try hex4()
+        guard (0xDC00..<0xE000).contains(second) else {
+            throw Malformed()
+        }
         return Unicode.Scalar(0x10000 + ((first - 0xD800) << 10) + (second - 0xDC00)) ?? "\u{FFFD}"
     }
 

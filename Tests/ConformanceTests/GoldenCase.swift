@@ -4,12 +4,13 @@ import Liquid
 struct GoldenCase: Sendable {
     let name: String
     let template: String
-    /// The globals the template renders with, keys in the suite's order, as Ruby keeps them.
+    /// The globals the template renders with. Objects nested in them keep the suite's key order, as Ruby's hashes do.
     let data: [String: LiquidValue]
     /// The partials `render` and `include` may name, by name.
     let partials: [String: String]
-    /// The output Shopify gives, or `nil` when Shopify raises an error.
-    let result: String?
+    /// The outputs Shopify may give: the suite's `result`, or each of its `results` where the output depends on the
+    /// implementation; empty when Shopify raises an error.
+    let results: [String]
     /// Whether Shopify raises an error, when parsing or when rendering.
     let expectsError: Bool
     let isStrict: Bool
@@ -26,7 +27,7 @@ struct GoldenCase: Sendable {
         self.template = template
         data = Self.dictionary(test["data"])
         partials = Self.dictionary(test["templates"]).compactMapValues(Self.string)
-        result = Self.string(test["result"])
+        results = Self.strings(test["results"]) ?? Self.string(test["result"]).map { [$0] } ?? []
         expectsError = test["invalid"] == .bool(true)
         let tags: [LiquidValue] = if case .array(let tags) = test["tags"] { tags } else { [] }
         isStrict = tags.contains(.string("strict"))
@@ -38,6 +39,13 @@ struct GoldenCase: Sendable {
             return [:]
         }
         return Dictionary(object.map { ($0.key, $0.value) }) { first, _ in first }
+    }
+
+    private static func strings(_ value: LiquidValue?) -> [String]? {
+        guard case .array(let elements) = value else {
+            return nil
+        }
+        return elements.compactMap(string)
     }
 
     private static func string(_ value: LiquidValue?) -> String? {
