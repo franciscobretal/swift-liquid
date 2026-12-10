@@ -43,9 +43,12 @@ extension LiquidValue {
     }
 
     /// The number of Unicode scalars in `text`, Ruby's `String#size`: one per UTF-8 byte that is not a
-    /// continuation byte, counted in one pass without decoding.
+    /// continuation byte, counted in one pass without decoding. ASCII text has one per byte, and is not read.
     package static func scalarCount(_ text: String) -> Int {
-        text.utf8.reduce(0) { count, byte in byte & 0xC0 == 0x80 ? count : count + 1 }
+        guard !text.isASCII else {
+            return text.utf8.count
+        }
+        return text.utf8.reduce(0) { count, byte in byte & 0xC0 == 0x80 ? count : count + 1 }
     }
 
     private static func lookup(_ key: LiquidValue, in text: String) -> LiquidValue? {

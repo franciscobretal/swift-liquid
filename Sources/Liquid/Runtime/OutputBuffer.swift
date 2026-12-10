@@ -24,6 +24,12 @@ public struct OutputBuffer: Sendable {
     var limit = Int.max
     /// The limit reported when a write would go past ``limit``.
     var limitKind = LimitKind.outputBytes
+    /// The bytes of the piece being escaped; empty between writes, its storage kept from one to the next.
+    private var pieceBytes: [UInt8] = []
+    /// The most bytes of storage ``pieceBytes`` keeps between writes.
+    private static let keptPieceCapacity = 16_384
+    /// The longest piece, in bytes, escaped without copying its bytes out: what a string holds inline.
+    private static let shortPiece = 15
 
     /// Creates an empty buffer.
     public init() {
@@ -67,18 +73,35 @@ public struct OutputBuffer: Sendable {
     /// Appends `piece` with `&`, `<`, `>`, `"` and `'` escaped as HTML, or returns `false` and appends nothing when
     /// the escaped text would take the buffer past its limit.
     mutating func appendEscapingHTML(_ piece: String) -> Bool {
+        guard piece.utf8.count > Self.shortPiece else {
+            return appendEscapingShort(piece)
+        }
+        // Reading a string a byte at a time costs far more than reading an array; copying the bytes out is one
+        // `memcpy`, which pays for itself on all but short text.
+        pieceBytes.append(contentsOf: piece.utf8)
+        defer { forgetPiece() }
+        let escapedCount = HTMLEscaping.escapedLength(of: pieceBytes)
+        guard escapedCount <= limit - byteCount else {
+            return false
+        }
+        text += escapedCount == pieceBytes.count ? piece : HTMLEscaping.escaped(pieceBytes, length: escapedCount)
+        byteCount += escapedCount
+        return true
+    }
+
+    /// ``appendEscapingHTML(_:)`` for a piece of a few bytes, read from the string itself.
+    private mutating func appendEscapingShort(_ piece: String) -> Bool {
         let utf8 = piece.utf8
         let escapedCount = utf8.reduce(0) { $0 + HTMLEscaping.escapedLength(of: $1) }
         guard escapedCount <= limit - byteCount else {
             return false
         }
+        byteCount += escapedCount
         guard escapedCount != utf8.count else {
             text += piece
-            byteCount += escapedCount
             return true
         }
         appendEscaped(utf8)
-        byteCount += escapedCount
         return true
     }
 
@@ -97,5 +120,14 @@ public struct OutputBuffer: Sendable {
             index = utf8.index(after: index)
         }
         text += Substring(utf8[start..<index])
+    }
+
+    /// Empties ``pieceBytes``, keeping its storage for the next piece unless that piece was a large one.
+    private mutating func forgetPiece() {
+        guard pieceBytes.capacity <= Self.keptPieceCapacity else {
+            pieceBytes = []
+            return
+        }
+        pieceBytes.removeAll(keepingCapacity: true)
     }
 }

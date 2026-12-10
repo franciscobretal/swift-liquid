@@ -21,9 +21,7 @@ enum StringFilters {
     }
 
     private static func keepingASCIISafety(of input: LiquidValue, _ text: String) -> LiquidValue {
-        guard text.utf8.allSatisfy({ $0 < 0x80 }), case .safe(let original) = input.resolvedForOutput,
-            original.utf8.allSatisfy({ $0 < 0x80 })
-        else {
+        guard case .safe(let original) = input.resolvedForOutput, text.isASCII, original.isASCII else {
             return .string(text)
         }
         return .safe(text)

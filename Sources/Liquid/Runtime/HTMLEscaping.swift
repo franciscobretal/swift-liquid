@@ -22,4 +22,34 @@ enum HTMLEscaping {
         default: 1
         }
     }
+
+    /// The UTF-8 bytes `bytes` take once escaped.
+    static func escapedLength(of bytes: [UInt8]) -> Int {
+        var extra = 0
+        for byte in bytes where needsEscaping(byte) {
+            extra += escapedLength(of: byte) - 1
+        }
+        // Each byte adds at most five, and an array holds fewer than `Int.max / 8` bytes.
+        return bytes.count + extra
+    }
+
+    /// `bytes` escaped, as text; `length` is their ``escapedLength(of:)-(Array<UInt8>)``.
+    static func escaped(_ bytes: [UInt8], length: Int) -> String {
+        var escaped: [UInt8] = []
+        escaped.reserveCapacity(length)
+        for byte in bytes {
+            guard needsEscaping(byte) else {
+                escaped.append(byte)
+                continue
+            }
+            escaped.append(contentsOf: replacement(for: byte).utf8)
+        }
+        return String(decoding: escaped, as: UTF8.self)
+    }
+
+    /// Whether `byte` is one of the five escaped. All five are below `@`, so one comparison rules out letters and
+    /// every byte of a longer UTF-8 sequence.
+    private static func needsEscaping(_ byte: UInt8) -> Bool {
+        byte < 0x40 && escapedLength(of: byte) != 1
+    }
 }

@@ -17,29 +17,10 @@ enum HTMLFilters {
     /// `text` escaped as ``appendEscaped(_:to:)`` escapes each byte. The length is counted first and checked once;
     /// text with nothing to escape is returned as it is.
     private static func escaped(_ text: String, _ run: FilterRun) throws -> String {
-        var extra = 0
-        for byte in text.utf8 {
-            extra += max(HTMLEscaping.replacement(for: byte).utf8.count - 1, 0)
-        }
-        let (length, overflow) = text.utf8.count.addingReportingOverflow(extra)
-        guard !overflow else {
-            throw FilterError.assignBytes(run.name, limit: run.limit)
-        }
+        let bytes = Array(text.utf8)
+        let length = HTMLEscaping.escapedLength(of: bytes)
         try run.check(bytes: length)
-        guard extra > 0 else {
-            return text
-        }
-        var bytes: [UInt8] = []
-        bytes.reserveCapacity(length)
-        for byte in text.utf8 {
-            let replacement = HTMLEscaping.replacement(for: byte)
-            if replacement.isEmpty {
-                bytes.append(byte)
-            } else {
-                bytes.append(contentsOf: replacement.utf8)
-            }
-        }
-        return TextScanning.text(bytes)
+        return length == bytes.count ? text : HTMLEscaping.escaped(bytes, length: length)
     }
 
     static let escapeOnce = FilterBuilder.make("escape_once") { input, run in
