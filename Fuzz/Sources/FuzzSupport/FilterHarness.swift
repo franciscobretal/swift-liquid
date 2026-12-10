@@ -46,9 +46,14 @@ public enum FilterHarness {
         checkInTemplate(call, limits)
     }
 
-    /// Whether two outcomes are the same, counting NaN as equal to itself.
+    /// Whether two outcomes are the same, counting NaN as equal to itself, within the comparisons
+    /// ``FilterValues/same(_:_:)`` makes.
     private static func same(_ first: Outcome<LiquidValue>, _ second: Outcome<LiquidValue>) -> Bool {
-        first == second || String(describing: first) == String(describing: second)
+        switch (first, second) {
+        case (.finished(let left), .finished(let right)): FilterValues.same(left, right)
+        case (.failed(let left), .failed(let right)): left == right
+        default: false
+        }
     }
 
     private static func checkInTemplate(_ call: FilterCall, _ limits: LiquidLimits) {
