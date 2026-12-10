@@ -95,8 +95,7 @@ public struct LiquidObject: Sendable {
             return nil
         }
         guard storedKeys.count > Self.linearSearchLimit else {
-            let wanted = ByteKey(text: key)
-            return storedKeys.firstIndex { ByteKey(text: $0) == wanted }
+            return storedKeys.firstIndex { $0.hasSameBytes(as: key) }
         }
         return index[ByteKey(text: key)]
     }

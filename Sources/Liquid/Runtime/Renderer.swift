@@ -30,7 +30,7 @@ final class Renderer {
     /// compares ASCII byte for byte; any other name in a table keyed by bytes, so a name the data spells with a long
     /// run of combining marks is hashed in one pass rather than normalised first.
     func global(_ name: String) -> LiquidValue? {
-        name.asKeyword.isEmpty && !name.isASCII ? globalsByBytes[ByteKey(text: name)] : globals[name]
+        name.isASCII ? globals[name] : globalsByBytes[ByteKey(text: name)]
     }
 
     private init(environment: Environment, globals: [String: LiquidValue], state: RenderState) {
