@@ -31,14 +31,6 @@ extension Renderer {
         try find(Name(name)).map { try value(of: $0) } ?? .null
     }
 
-    private mutating func key(of segment: PathSegment) throws -> LiquidValue {
-        switch segment {
-        case .key(let key), .command(let key): .string(key.text)
-        case .index(let index): .int(index)
-        case .expression(let expression): try evaluate(expression)
-        }
-    }
-
     /// Scopes from the innermost out, then the `increment` counters, then the globals. In a scope, a variable comes
     /// before the loop object, so `{% for forloop in … %}` and a `render` argument named `forloop` win, as in
     /// Shopify, where they are set after it.
@@ -120,20 +112,37 @@ extension Renderer {
         try charge(scopes - Self.freeScopes)
     }
 
+    /// One step of a path. A key that is an expression is evaluated here, and may hold a path as deep as the
+    /// parser allows: this function's frame stays on the stack for each level, so it keeps nothing else in it.
     @inline(never)
     private mutating func step(_ reached: Reached, _ segment: PathSegment) throws -> Reached? {
+        guard case .expression(let expression) = segment else {
+            return try stepBySpelledKey(reached, segment)
+        }
+        return try step(reached, key: evaluate(expression), commands: false)
+    }
+
+    private mutating func stepBySpelledKey(_ reached: Reached, _ segment: PathSegment) throws -> Reached? {
         // The common step, a key read from an object, without the key made a value first.
         if case .key(let name) = segment, case .value(.object(let object)) = reached {
             try chargeName(name)
             return object.value(for: name).map(Reached.value)
         }
-        let key = try key(of: segment)
+        switch segment {
+        case .key(let key): return try step(reached, key: .string(key.text), commands: false)
+        case .command(let key): return try step(reached, key: .string(key.text), commands: true)
+        case .index(let index): return try step(reached, key: .int(index), commands: false)
+        case .expression: return nil
+        }
+    }
+
+    private mutating func step(_ reached: Reached, key: LiquidValue, commands: Bool) throws -> Reached? {
         if let text = key.stringValue {
             try chargeName(text)
         }
         switch reached {
         case .loop(let index): return lookup(key, inLoop: index)
-        case .value(let value): return try lookup(key, in: value, commands: segment.isCommand)
+        case .value(let value): return try lookup(key, in: value, commands: commands)
         }
     }
 
@@ -222,15 +231,5 @@ extension Renderer {
             case .expression: "[…]"
             }
         }.joined()
-    }
-}
-
-extension PathSegment {
-    /// Whether this is `.size`, `.first` or `.last`, which fall back to the command of that name.
-    fileprivate var isCommand: Bool {
-        guard case .command = self else {
-            return false
-        }
-        return true
     }
 }
