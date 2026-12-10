@@ -49,7 +49,7 @@ enum HTMLEscaping {
 
     /// Whether `byte` is one of the five escaped. All five are below `@`, so one comparison rules out letters and
     /// every byte of a longer UTF-8 sequence.
-    private static func needsEscaping(_ byte: UInt8) -> Bool {
+    static func needsEscaping(_ byte: UInt8) -> Bool {
         byte < 0x40 && escapedLength(of: byte) != 1
     }
 }

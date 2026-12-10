@@ -30,6 +30,9 @@ public struct OutputBuffer: Sendable {
     private static let keptPieceCapacity = 16_384
     /// The longest piece, in bytes, escaped without copying its bytes out: what a string holds inline.
     private static let shortPiece = 15
+    /// The most bytes escaping one character adds: `"` becomes `&quot;`. A piece that grows by no more has one
+    /// character to escape.
+    private static let longestEscapeGrowth = 5
 
     /// Creates an empty buffer.
     public init() {
@@ -84,9 +87,35 @@ public struct OutputBuffer: Sendable {
         guard escapedCount <= limit - byteCount else {
             return false
         }
-        text += escapedCount == pieceBytes.count ? piece : HTMLEscaping.escaped(pieceBytes, length: escapedCount)
         byteCount += escapedCount
+        guard escapedCount != pieceBytes.count else {
+            text += piece
+            return true
+        }
+        guard escapedCount - pieceBytes.count > Self.longestEscapeGrowth else {
+            appendEscapedRuns(of: piece)
+            return true
+        }
+        text += HTMLEscaping.escaped(pieceBytes, length: escapedCount)
         return true
+    }
+
+    /// Appends `piece`, whose bytes are in ``pieceBytes``, a run of unescaped text at a time, so that nothing is
+    /// built on the way to the buffer: cheaper than building the escaped text first when one character is escaped,
+    /// dearer when several are. The bytes say where each run ends; an index that many bytes into the string takes
+    /// constant time.
+    private mutating func appendEscapedRuns(of piece: String) {
+        let utf8 = piece.utf8
+        var runStart = utf8.startIndex
+        var consumed = 0
+        for (offset, byte) in pieceBytes.enumerated() where HTMLEscaping.needsEscaping(byte) {
+            let runEnd = utf8.index(runStart, offsetBy: offset - consumed)
+            text += piece[runStart..<runEnd]
+            text += HTMLEscaping.replacement(for: byte)
+            runStart = utf8.index(after: runEnd)
+            consumed = offset + 1
+        }
+        text += piece[runStart...]
     }
 
     /// ``appendEscapingHTML(_:)`` for a piece of a few bytes, read from the string itself.
