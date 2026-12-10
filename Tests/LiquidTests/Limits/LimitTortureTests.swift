@@ -11,22 +11,25 @@ struct LimitTortureTests {
 
     /// The error `body` throws, after checking it took less than the timing budget.
     private func timedError(
-        sourceLocation: SourceLocation = #_sourceLocation, _ body: () throws -> Void
+        within budget: Double = LimitTiming.budget, sourceLocation: SourceLocation = #_sourceLocation,
+        _ body: () throws -> Void
     ) -> LiquidError? {
         let clock = ContinuousClock()
         var error: LiquidError?
         let elapsed = clock.measure {
             error = thrownLiquidError(sourceLocation: sourceLocation) { try body() }
         }
-        #expect(elapsed < .seconds(LimitTiming.budget), "took \(elapsed)", sourceLocation: sourceLocation)
+        #expect(elapsed < .seconds(budget), "took \(elapsed)", sourceLocation: sourceLocation)
         return error
     }
 
     private func timedRenderError(
         _ source: String, _ globals: [String: LiquidValue] = [:], in environment: Environment = Rendering.environment(),
-        sourceLocation: SourceLocation = #_sourceLocation
+        within budget: Double = LimitTiming.budget, sourceLocation: SourceLocation = #_sourceLocation
     ) -> LiquidError? {
-        timedError(sourceLocation: sourceLocation) { _ = try Rendering.render(source, globals, in: environment) }
+        timedError(within: budget, sourceLocation: sourceLocation) {
+            _ = try Rendering.render(source, globals, in: environment)
+        }
     }
 
     // MARK: Each default, met and passed by one
@@ -71,14 +74,23 @@ struct LimitTortureTests {
         #expect(error.location?.templateName == "p\(limit - 1)")
     }
 
+    /// A node that scores one point.
+    private static let onePoint = "{% if true %}{% endif %}"
+    /// The points measuring a string of 32,000 bytes in an `if` scores: one per 32 bytes, and 3 for the loop
+    /// iteration, the `if` and the lookup.
+    private static let pointsPerMeasure = 1_003
+
     @Test func renderScoreMetAndPassedByOne() throws {
-        let source = "{% for i in (1..1000) %}{{ i }}{% endfor %}"
-        let score = try #require(Scoring.score(of: source, upperBound: LiquidLimits.default.maxRenderScore))
-        #expect(throws: Never.self) {
-            try Rendering.render(source, in: Rendering.environment(limits: LiquidLimits(maxRenderScore: score)))
-        }
-        let tight = Rendering.environment(limits: LiquidLimits(maxRenderScore: score - 1))
-        #expect(timedRenderError(source, in: tight)?.kind == .limitExceeded(.renderScore))
+        let limit = LiquidLimits.default.maxRenderScore
+        let measures = limit / Self.pointsPerMeasure
+        // The loop itself scores a point; nodes of one point each make up the rest of the limit.
+        let padding = String(repeating: Self.onePoint, count: limit - measures * Self.pointsPerMeasure - 1)
+        let loop = "{% for i in (1..\(measures)) %}{% if s.size %}{% endif %}{% endfor %}"
+        let globals: [String: LiquidValue] = ["s": .string(String(repeating: "x", count: 32_000))]
+        #expect(throws: Never.self) { try Rendering.render(padding + loop, globals) }
+        let passed = Self.onePoint + padding + loop
+        let error = try #require(timedRenderError(passed, globals, within: LimitTiming.textBudget))
+        #expect(error.kind == .limitExceeded(.renderScore))
     }
 
     @Test func defaultSourceBytes() throws {
@@ -119,7 +131,7 @@ struct LimitTortureTests {
             "{% for a in (1..1000) %}{% for b in (1..1000) %}{% for c in (1..1000) %}{% endfor %}"
             + "{% endfor %}{% endfor %}"
         let error = try #require(timedRenderError(source))
-        #expect(error.kind == .limitExceeded(.loopIterations) || error.kind == .limitExceeded(.renderScore))
+        #expect(error.kind == .limitExceeded(.loopIterations))
         #expect(error.location != nil)
     }
 
@@ -130,7 +142,7 @@ struct LimitTortureTests {
                 "p": fanOut.replacingOccurrences(of: "render", with: tag)
             ])
             let error = try #require(timedRenderError("{% \(tag) 'p' %}", in: environment))
-            #expect(error.kind == .limitExceeded(.renderScore) || error.kind == .limitExceeded(.partialDepth))
+            #expect(error.kind == .limitExceeded(.partialDepth))
             #expect(error.location?.templateName == "p")
         }
     }
@@ -151,21 +163,22 @@ struct LimitTortureTests {
     }
 
     @Test(arguments: [
-        "{{ s | replace: 'x', big }}",
-        "{{ s | split: '' | join: big }}",
-        "{% assign parts = s | split: '' %}{{ parts | join: big }}",
-        "{{ s | prepend: big | replace: 'x', big }}",
-        "{% for i in (1..100000) %}{{ big }}{% endfor %}",
-        "{{ s | split: 'x' | size }}{{ big | truncatewords: 1000000 }}{{ s | replace: 'x', big }}",
+        ("{{ s | replace: 'x', big }}", LiquidError.Kind.limitExceeded(.assignBytes)),
+        ("{{ s | split: '' | join: big }}", .limitExceeded(.assignBytes)),
+        ("{% assign parts = s | split: '' %}{{ parts | join: big }}", .limitExceeded(.assignBytes)),
+        ("{{ s | prepend: big | replace: 'x', big }}", .limitExceeded(.assignBytes)),
+        ("{% for i in (1..100000) %}{{ big }}{% endfor %}", .limitExceeded(.outputBytes)),
+        (
+            "{{ s | split: 'x' | size }}{{ big | truncatewords: 1000000 }}{{ s | replace: 'x', big }}",
+            .limitExceeded(.assignBytes)
+        ),
     ])
-    func stringFiltersThatGrowOutput(source: String) throws {
+    func stringFiltersThatGrowOutput(source: String, kind: LiquidError.Kind) throws {
         let globals: [String: LiquidValue] = [
             "s": .string(String(repeating: "x", count: 100_000)), "big": .string(String(repeating: "y", count: 1_000)),
         ]
         let error = try #require(timedRenderError(source, globals))
-        #expect(
-            [.limitExceeded(.assignBytes), .limitExceeded(.outputBytes), .limitExceeded(.renderScore)]
-                .contains(error.kind), "\(error)")
+        #expect(error.kind == kind, "\(error)")
         #expect(error.location != nil)
     }
 
@@ -178,23 +191,33 @@ struct LimitTortureTests {
         #expect(loop.kind == .limitExceeded(.loopIterations))
         let path = String(repeating: ".self", count: 10_000)
         let walk = try #require(timedRenderError("{% for i in (1..1000) %}{{ d\(path) }}{% endfor %}", ["d": cyclic]))
-        #expect([.render, .limitExceeded(.renderScore)].contains(walk.kind))
+        #expect(walk.kind == .render)
     }
 
+    /// Values in a `cycle` and attributes on a `tablerow`: enough that a render that did not score them would take
+    /// seconds, few enough that parsing them does not.
+    private static let hugeArgumentCount = 20_000
+
     @Test func cycleAndTablerowWithHugeArgumentLists() throws {
-        let values = (0..<50_000).map { "'v\($0)'" }.joined(separator: ", ")
-        for group in ["", "'g': "] {
-            let source = "{% for i in (1..2000000) %}{% cycle \(group)\(values) %}{% endfor %}"
-            let cycle = try #require(timedRenderError(source))
-            #expect([.limitExceeded(.renderScore), .limitExceeded(.loopIterations)].contains(cycle.kind))
-            #expect(cycle.location != nil)
-        }
-        let attributes = (0..<50_000).map { "a\($0): 1" }.joined(separator: ", ")
+        let values = (0..<Self.hugeArgumentCount).map { "'v\($0)'" }.joined(separator: ", ")
+        let loop = "{% for i in (1..2000000) %}{% cycle VALUES %}{% endfor %}"
+        // An unnamed cycle keeps its position under its values, which scores their text on every run.
+        let unnamed = try #require(timedRenderError(loop.replacingOccurrences(of: "VALUES", with: values)))
+        #expect(unnamed.kind == .limitExceeded(.renderScore))
+        #expect(unnamed.location != nil)
+        // A named one scores a few points a run, so the loop limit stops it; a lower one keeps the test quick.
+        var fewerLoops = LiquidLimits.untimed
+        fewerLoops.maxLoopIterations = 100_000
+        let named = try #require(
+            timedRenderError(
+                loop.replacingOccurrences(of: "VALUES", with: "'g': " + values),
+                in: Rendering.environment(limits: fewerLoops)))
+        #expect(named.kind == .limitExceeded(.loopIterations))
+        #expect(named.location != nil)
+        let attributes = (0..<Self.hugeArgumentCount).map { "a\($0): 1" }.joined(separator: ", ")
         let source = "{% for i in (1..1000) %}{% tablerow x in (1..1000) \(attributes) %}{% endtablerow %}{% endfor %}"
         let tablerow = try #require(timedRenderError(source))
-        #expect(
-            [.limitExceeded(.renderScore), .limitExceeded(.loopIterations), .limitExceeded(.outputBytes)]
-                .contains(tablerow.kind))
+        #expect(tablerow.kind == .limitExceeded(.outputBytes))
     }
 
     // MARK: Every filter with a million elements

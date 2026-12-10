@@ -72,10 +72,11 @@ struct RenderStackDepthTests {
         #expect(error?.message.hasPrefix("Nesting too deep") == true, "\(String(describing: error))")
     }
 
+    /// `tablerow` keeps the largest frames on the stack of the standard blocks.
     @Test func recursionThroughOnePartialStopsAtTheNestingLimit() async throws {
         let partial =
-            String(repeating: "{% if true %}", count: 100) + "{% render 'self' %}"
-            + String(repeating: "{% endif %}", count: 100)
+            String(repeating: "{% tablerow i in (1..1) %}", count: 100) + "{% render 'self' %}"
+            + String(repeating: "{% endtablerow %}", count: 100)
         let environment = Environment(
             limits: LiquidLimits(maxParseDepth: Self.depth, maxPartialDepth: 1_000),
             partials: SelfPartial(source: partial))
