@@ -104,27 +104,105 @@ final class Renderer {
             "Nesting too deep: partials and their blocks nest more than \(Self.maxNesting) levels")
     }
 
+    /// Renders one node. It binds no payload itself: in a debug build every binding of a switch takes its own stack
+    /// slot, and this frame stays on the stack while a block's body renders, so it dispatches to a helper per kind
+    /// of node and binds the payload there, where only that kind's frames are on the stack. Each helper's `default`
+    /// is never reached.
     private func render(_ node: Node) throws -> RenderSignal {
+        switch node {
+        case .if, .unless: return try renderConditionalNode(node)
+        case .for: return try renderForNode(node)
+        case .case: return try renderCaseNode(node)
+        case .tablerow: return try renderTablerowNode(node)
+        case .capture: return try renderCaptureNode(node)
+        case .liquid, .ifchanged: return try renderInlineBody(node)
+        case .include, .render: return try renderPartialNode(node)
+        case .custom: return try renderCustomNode(node)
+        default: return try renderLeaf(node)
+        }
+    }
+
+    @inline(never)
+    private func renderConditionalNode(_ node: Node) throws -> RenderSignal {
+        switch node {
+        case .if(let conditional): return try renderConditional(conditional, negatingFirst: false)
+        case .unless(let conditional): return try renderConditional(conditional, negatingFirst: true)
+        default: return .normal
+        }
+    }
+
+    @inline(never)
+    private func renderForNode(_ node: Node) throws -> RenderSignal {
+        guard case .for(let loop) = node else {
+            return .normal
+        }
+        return try renderFor(loop)
+    }
+
+    @inline(never)
+    private func renderCaseNode(_ node: Node) throws -> RenderSignal {
+        guard case .case(let caseNode) = node else {
+            return .normal
+        }
+        return try renderCase(caseNode)
+    }
+
+    @inline(never)
+    private func renderTablerowNode(_ node: Node) throws -> RenderSignal {
+        if case .tablerow(let tablerow) = node {
+            try renderTablerow(tablerow)
+        }
+        return .normal
+    }
+
+    @inline(never)
+    private func renderCaptureNode(_ node: Node) throws -> RenderSignal {
+        guard case .capture(let capture) = node else {
+            return .normal
+        }
+        return try renderCapture(capture)
+    }
+
+    @inline(never)
+    private func renderInlineBody(_ node: Node) throws -> RenderSignal {
+        switch node {
+        case .liquid(let body, let offset): return try renderLiquid(body, at: offset)
+        case .ifchanged(let body, let offset): return try renderIfchanged(body, at: offset)
+        default: return .normal
+        }
+    }
+
+    @inline(never)
+    private func renderPartialNode(_ node: Node) throws -> RenderSignal {
+        switch node {
+        case .include(let include): return try renderInclude(include)
+        case .render(let partial): try renderPartial(partial)
+        default: break
+        }
+        return .normal
+    }
+
+    @inline(never)
+    private func renderCustomNode(_ node: Node) throws -> RenderSignal {
+        guard case .custom(let custom) = node else {
+            return .normal
+        }
+        return try renderCustom(custom)
+    }
+
+    /// The nodes that render no body.
+    @inline(never)
+    private func renderLeaf(_ node: Node) throws -> RenderSignal {
         switch node {
         case .text(let text, let offset), .raw(let text, let offset): try renderText(text, at: offset)
         case .output(let output), .echo(let output): try renderOutput(output)
         case .break(let offset): return try renderInterrupt(.break, at: offset)
         case .continue(let offset): return try renderInterrupt(.continue, at: offset)
-        case .if(let conditional): return try renderConditional(conditional, negatingFirst: false)
-        case .unless(let conditional): return try renderConditional(conditional, negatingFirst: true)
-        case .for(let loop): return try renderFor(loop)
-        case .case(let node): return try renderCase(node)
-        case .capture(let node): return try renderCapture(node)
-        case .include(let node): return try renderInclude(node)
-        case .liquid(let body, let offset): return try renderLiquid(body, at: offset)
-        case .ifchanged(let body, let offset): return try renderIfchanged(body, at: offset)
-        case .tablerow(let node): try renderTablerow(node)
-        case .render(let node): try renderPartial(node)
         case .increment(let counter): try renderCounter(counter, increments: true)
         case .decrement(let counter): try renderCounter(counter, increments: false)
         case .assign(let assign): try renderAssign(assign)
         case .cycle(let cycle): try renderCycle(cycle)
-        case .custom(let custom): return try renderCustom(custom)
+        default: break
         }
         return .normal
     }
