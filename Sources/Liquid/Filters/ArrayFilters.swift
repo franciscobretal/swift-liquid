@@ -3,6 +3,9 @@
 enum ArrayFilters {
     static let all: [Filter] = [size, join, first, last, concat, reverse, compact, uniq, map, sum]
 
+    /// How many elements `join` writes between readings of the clock: writing them is scored when the call returns.
+    private static let elementsPerDeadlineCheck = 4_096
+
     /// Counting the characters of a string reads all of it, so the string's bytes are charged as text read.
     static let size = FilterBuilder.make("size") { input, run in
         let value = input.resolvedForOutput
@@ -21,6 +24,9 @@ enum ArrayFilters {
         for (index, element) in elements.enumerated() {
             if index > 0 {
                 try assembly.append(separator, to: &builder)
+            }
+            if index % Self.elementsPerDeadlineCheck == 0 {
+                try run.budget.checkDeadline()
             }
             try assembly.append(element, to: &builder)
         }

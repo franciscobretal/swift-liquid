@@ -100,6 +100,9 @@ extension LiquidValue {
         case .safe(let text): try body(text, true)
         case .string(let text): try body(text, false)
         case .object: try RubyInspection.write(self, visit: visit) { try body($0, false) }
+        case .double:
+            try RubyInspection.visitFloat(visit)
+            try body(scalarText, false)
         default: try body(scalarText, false)
         }
     }

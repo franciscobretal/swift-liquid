@@ -28,8 +28,9 @@ struct FilterTextReadTests {
         #expect(error.message == "'\(name)' read past the render score")
     }
 
+    /// `upcase` scores reading ASCII text and mapping it, a point per 32 bytes each.
     @Test func textTheScoreCanPayForIsRead() throws {
-        let upcased = try apply("upcase", [], remainingScore: (8 << 20) / LiquidValue.textBytesPerPoint)
+        let upcased = try apply("upcase", [], remainingScore: 2 * (8 << 20) / LiquidValue.textBytesPerPoint)
         #expect(upcased == .string(String(repeating: "X", count: 8 << 20)))
     }
 }

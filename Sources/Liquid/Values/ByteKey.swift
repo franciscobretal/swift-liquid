@@ -3,18 +3,22 @@
 /// Swift's `String` compares and hashes by canonical equivalence, under which a precomposed `"é"` equals `"e"`
 /// followed by a combining accent; Shopify Liquid tells them apart. Canonical equivalence also costs time that grows
 /// with the square of a run of combining marks, which a template or its data can make as long as it likes, so every
-/// key the renderer hashes is a `ByteKey`: equality and hashing read each byte once.
+/// key the renderer hashes is a `ByteKey`: equality reads each byte once, and so does hashing, past a short length.
 struct ByteKey: Hashable, Sendable {
+    /// Text this short is hashed as `String` hashes it, whatever it holds: normalising it costs little, and two
+    /// strings with the same bytes hash alike either way.
+    private static let shortText = 64
+
     let text: String
 
     static func == (lhs: ByteKey, rhs: ByteKey) -> Bool {
         lhs.text.hasSameBytes(as: rhs.text)
     }
 
-    /// Hashes the UTF-8 bytes: ASCII text as `String` hashes it, which is byte for byte and fastest, and any other
-    /// text eight bytes at a time, with its count. Equal keys hold the same bytes, so they take the same branch.
+    /// Short or ASCII text as `String` hashes it, which is fastest and, for ASCII, byte for byte; any other text
+    /// eight bytes at a time, with its count. Keys with the same bytes take the same branch.
     func hash(into hasher: inout Hasher) {
-        guard !text.isASCII else {
+        guard text.utf8.count > Self.shortText, !text.isASCII else {
             hasher.combine(text)
             return
         }

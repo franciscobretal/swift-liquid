@@ -39,7 +39,17 @@ enum RubyInspection {
         case .string(let string), .safe(let string): try writeQuoted(string, append)
         case .array(let elements): try writeArray(elements, visit, append, depth: depth)
         case .object(let object): try writeObject(object, visit, append, depth: depth)
+        case .double(let number):
+            try visitFloat(visit)
+            try append(RubyFloat.text(number))
         case let scalar: try append(scalar.outputText)
+        }
+    }
+
+    /// Visits a float ``RubyFloat/writingPoints`` more times, so that writing it is counted as it costs.
+    static func visitFloat(_ visit: () throws -> Void) throws {
+        for _ in 0..<RubyFloat.writingPoints {
+            try visit()
         }
     }
 

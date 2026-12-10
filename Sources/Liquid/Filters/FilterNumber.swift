@@ -43,7 +43,10 @@ enum FilterNumber: Equatable {
     private static func parse(_ text: String) throws -> FilterNumber {
         let bytes = Array(RubyInteger.numericText(text).utf8)
         let trimmed = TextScanning.trimmed(bytes[...], ASCII.isWhitespace)
-        if isDecimal(trimmed), let number = Double(String(decoding: trimmed, as: UTF8.self)) {
+        // Whether the whole string is a decimal depends on bytes past the prefix, which are not read; a longer string
+        // is read as its leading integer.
+        let isWhole = text.utf8.count <= RubyInteger.maxNumericBytes
+        if isWhole, isDecimal(trimmed), let number = Double(String(decoding: trimmed, as: UTF8.self)) {
             return .float(number)
         }
         return .integer(try leadingInteger(bytes))

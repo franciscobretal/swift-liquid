@@ -54,7 +54,7 @@ extension LiquidValue {
             return false
         }
         budget -= textCost(left.utf8.count)
-        return budget >= 0 && left.utf8.elementsEqual(right.utf8)
+        return budget >= 0 && left.hasSameBytes(as: right)
     }
 
     private static func elementsEqual(

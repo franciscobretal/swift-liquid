@@ -20,6 +20,8 @@ enum CaseMapping {
         guard let first = text.unicodeScalars.first else {
             return text
         }
+        // Splitting off the first character copies the rest.
+        try run.chargeWork(bytes: text.utf8.count, bytesPerPoint: 8)
         let rest = try lowercased(String(String.UnicodeScalarView(text.unicodeScalars.dropFirst())), run)
         let title = first.properties.titlecaseMapping
         _ = try run.total(title.utf8.count, rest.utf8.count)
@@ -30,10 +32,14 @@ enum CaseMapping {
         _ scalars: Substring.UnicodeScalarView, _ run: FilterRun, ascii: (UInt8) -> UInt8,
         _ mapping: (Unicode.Scalar) -> String
     ) throws -> String {
+        let count = scalars.count
         guard scalars.allSatisfy(\.isASCII) else {
+            // Looking a scalar's mapping up costs about a node for every four.
+            try run.chargeWork(bytes: count, bytesPerPoint: 4)
             return try mappedMixed(scalars, run, ascii: ascii, mapping)
         }
-        try run.check(bytes: scalars.count)
+        try run.chargeWork(bytes: count, bytesPerPoint: LiquidValue.textBytesPerPoint)
+        try run.check(bytes: count)
         return String(decoding: scalars.map { ascii(UInt8(truncatingIfNeeded: $0.value)) }, as: UTF8.self)
     }
 

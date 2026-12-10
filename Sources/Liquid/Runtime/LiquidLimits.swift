@@ -52,7 +52,7 @@ public struct LiquidLimits: Sendable, Hashable {
     /// within seconds. Set a shorter one, per environment or with ``RenderOptions/deadline``, when a response must
     /// arrive sooner.
     ///
-    /// The clock is checked each time the render score crosses a multiple of 1,024, on every loop iteration, after
+    /// The clock is checked each time the render score crosses a multiple of 1,024, every 64 loop iterations, after
     /// each call to the ``PartialSource``, and while a standard filter reads many elements, so a render stops soon
     /// after its time runs out.
     public var maxRenderDuration: Duration?

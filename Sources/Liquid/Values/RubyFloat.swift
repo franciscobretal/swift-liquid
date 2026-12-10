@@ -1,5 +1,9 @@
 /// A double as Ruby prints it, which is how Shopify Liquid writes floats.
 enum RubyFloat {
+    /// The points writing a float as text scores, beyond the point of the value: finding its shortest digits takes
+    /// about as long as several nodes. Wherever a float is written, inspected or read as text, it scores these.
+    static let writingPoints = 6
+
     /// The largest exponent, writing the value as `0.digits × 10^exponent`, that Ruby prints without an exponent.
     private static let largestPlainExponent = 15
     /// The smallest such exponent Ruby prints without an exponent.

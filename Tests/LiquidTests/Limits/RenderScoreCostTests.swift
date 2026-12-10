@@ -11,6 +11,9 @@ struct RenderScoreCostTests {
             + String(repeating: "{% endfor %}", count: count)
     }
 
+    /// How many times a test coerces a long string to a number.
+    private static let coercions = LimitTiming.checksDefaultLimitTime ? 100_000 : 1_000
+
     /// A tenth of the default render score, for work a debug build does much more slowly than a release build: the
     /// default score stops it within the budget in a release build.
     private static let tenthOfTheScore = LiquidLimits(maxRenderScore: 1_000_000, maxRenderDuration: nil)
@@ -24,7 +27,9 @@ struct RenderScoreCostTests {
         var error: LiquidError?
         let elapsed = clock.measure { error = Rendering.error(source, globals, in: environment) }
         #expect(error?.kind == .limitExceeded(.renderScore), sourceLocation: sourceLocation)
-        #expect(elapsed < .seconds(budget), "took \(elapsed)", sourceLocation: sourceLocation)
+        if LimitTiming.checksDefaultLimitTime {
+            #expect(elapsed < .seconds(budget), "took \(elapsed)", sourceLocation: sourceLocation)
+        }
     }
 
     @Test func aReadScoresEachScopeItSearchesPastTheFirstTwo() throws {
@@ -94,6 +99,49 @@ struct RenderScoreCostTests {
         expectStopsAtTheScore(
             "{% for i in (1..1000) %}{% assign t = a | split: 'x' %}{% endfor %}", ["a": million],
             within: LimitTiming.textBudget)
+    }
+
+    /// The extra points `template` scores over `baseline`, with the same globals.
+    private func extra(_ template: String, over baseline: String, _ globals: [String: LiquidValue] = [:]) throws -> Int
+    {
+        try #require(Scoring.score(of: template, globals)) - #require(Scoring.score(of: baseline, globals))
+    }
+
+    /// `date` expands each directive by building strings: `%x` repeated over a long format took 5 s at the default
+    /// limits in a release build, and padding of thousands of bytes was charged nothing.
+    @Test func eachDateDirectiveAndItsPaddingScore() throws {
+        let hundred = String(repeating: "%Y", count: 100)
+        #expect(try extra("{% assign r = 0 | date: '\(hundred)' %}", over: "{% assign r = 0 | date: 'Y' %}") >= 600)
+        // A composite scores for itself and each directive it stands for.
+        #expect(try extra("{% assign r = 0 | date: '%x' %}", over: "{% assign r = 0 | date: '%Y' %}") >= 18)
+        #expect(try extra("{% assign r = 0 | date: '%8000Y' %}", over: "{% assign r = 0 | date: '%Y' %}") >= 1_000)
+    }
+
+    /// Arithmetic on floats is done on exact decimals of up to 128 digits: a loop of it took 11 s with no deadline.
+    @Test func arithmeticOnFloatsScoresEachFloat() throws {
+        #expect(try extra("{% assign r = 1.5 | times: 2.5 %}", over: "{% assign r = 1 | times: 2 %}") == 20)
+        #expect(try extra("{% assign r = 1.5 | round: 1 %}", over: "{% assign r = 1 | round: 1 %}") == 10)
+    }
+
+    /// Finding a float's shortest digits costs several nodes' time, wherever the float is written as text.
+    @Test func writingAFloatAsTextScores() throws {
+        #expect(try extra("{{ 1.5 }}", over: "{{ 1 }}") == 6)
+        #expect(try extra("{{ a }}", over: "{{ b }}", ["a": [1.5, 2.5], "b": [1, 2]]) >= 12)
+        #expect(try extra("{% assign r = 1.5 | append: 'x' %}", over: "{% assign r = 1 | append: 'x' %}") >= 6)
+        #expect(
+            try extra("{% assign r = a | join %}", over: "{% assign r = b | join %}", ["a": [[1.5]], "b": [[1]]]) >= 6)
+    }
+
+    /// Case mapping, Base64 decoding and removing HTML cost several times what reading text does.
+    @Test func textFiltersScoreTheirWork() throws {
+        let accents: LiquidValue = .string(String(repeating: "é", count: 4_000))
+        let ascii: LiquidValue = .string(String(repeating: "e", count: 8_000))
+        #expect(try extra("{% assign r = s | upcase %}", over: "{% assign r = s %}", ["s": accents]) >= 1_000)
+        #expect(
+            try extra("{% assign r = s | capitalize %}", over: "{% assign r = s | downcase %}", ["s": ascii]) >= 990)
+        let base64: LiquidValue = .string(String(repeating: "QUJD", count: 2_000))
+        #expect(try extra("{% assign r = s | base64_decode %}", over: "{% assign r = s %}", ["s": base64]) >= 1_000)
+        #expect(try extra("{% assign r = '' | strip_html %}", over: "{% assign r = '' | strip %}") >= 4)
     }
 
     /// A `cycle` without a group finds its position by the text of its literal values, hashed on every run: with
@@ -232,11 +280,14 @@ struct RenderScoreCostTests {
         "{% for x in (s..1) %}{% endfor %}", "{% tablerow x in (1..1) cols: s %}{% endtablerow %}",
     ])
     func numbersAreReadFromTheStartOfAString(template: String) throws {
+        // As many coercions as the default limits allow in a release build, which times them; fewer in a debug build.
         let huge = LiquidValue.string("1" + String(repeating: " ", count: 4 << 20))
         let elapsed = try ContinuousClock().measure {
-            _ = try Rendering.render("{% for i in (1..100000) %}\(template){% endfor %}", ["s": huge])
+            _ = try Rendering.render("{% for i in (1..\(Self.coercions)) %}\(template){% endfor %}", ["s": huge])
         }
-        #expect(elapsed < .seconds(LimitTiming.budget), "took \(elapsed)")
+        if LimitTiming.checksDefaultLimitTime {
+            #expect(elapsed < .seconds(LimitTiming.budget), "took \(elapsed)")
+        }
     }
 
     /// A partial's parsed template holds 20 to 30 times its source in memory, so each byte parsed scores a point.

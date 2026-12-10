@@ -142,7 +142,7 @@ let environment = Environment(limits: limits)
 | `maxRenderScore` | 10,000,000 | work: nodes, iterations, comparisons, filter calls, path steps, and each 32 bytes of text scanned or hashed; about 1.5 s of a release build at most | when rendering, before the work |
 | `maxOutputBytes` | 8 MiB | UTF-8 bytes of output | when rendering, before each write |
 | `maxAssignBytes` | 8 MiB | all `assign` and `capture` values of one render, added up; each filter result | when rendering, before the value is stored |
-| `maxRenderDuration` | 5 seconds | wall-clock time of one render, and of one analysis | when rendering, as the render score grows, on each loop iteration, after loading a partial, and within long filter calls |
+| `maxRenderDuration` | 5 seconds | wall-clock time of one render, and of one analysis | when rendering, as the render score grows, every 64 loop iterations, after loading a partial, and within long filter calls |
 
 `maxParseDepth` is clamped to `LiquidLimits.maxSafeParseDepth` (128), the depth at which parsing and freeing a template fit in a 512 KiB thread stack; rendering bounds how deeply partials and their blocks nest in the same way. Rendering at that bound fits 512 KiB in release builds; a debug build needs a 1 MiB stack. Going over a limit throws a `LiquidError` whose kind is `.limitExceeded(_:)`, naming the limit, located where the template reached it.
 

@@ -25,7 +25,9 @@ enum MathFilters {
 
     static let round = FilterBuilder.make("round", optional: 1) { input, run in
         let places = try FilterNumber(run.argument(0) ?? .int(0)).truncatedPlaces
-        switch try FilterNumber(input) {
+        let number = try FilterNumber(input)
+        try chargeFloat(number, run)
+        switch number {
         case .integer(let number): return .int(try Rounding.integer(number, toPlaces: places))
         case .float(let number) where places < 1: return .int(try Rounding.wholeNumber(number, toPlaces: places))
         case .float(let number): return .double(Rounding.float(number, toPlaces: places))
@@ -52,8 +54,23 @@ enum MathFilters {
         _ name: String, _ operation: @escaping @Sendable (FilterNumber, FilterNumber) throws -> FilterNumber
     ) -> Filter {
         FilterBuilder.make(name, required: 1) { input, run in
-            try operation(FilterNumber(input), FilterNumber(run.argument(0) ?? .null)).value
+            let (left, right) = (try FilterNumber(input), try FilterNumber(run.argument(0) ?? .null))
+            try chargeFloat(left, run)
+            try chargeFloat(right, run)
+            return try operation(left, right).value
         }
+    }
+
+    /// The points an operation on a float scores, for each float operand: it is computed as an exact decimal, of up
+    /// to 128 digits read from a string, which takes about as long as ten nodes.
+    static let pointsPerFloat = 10
+
+    /// Scores the work of computing with `number` when it is a float.
+    private static func chargeFloat(_ number: FilterNumber, _ run: FilterRun) throws {
+        guard case .float = number else {
+            return
+        }
+        try run.budget.step(reading: pointsPerFloat * LiquidValue.textBytesPerPoint)
     }
 
     /// The input, or the argument when it compares to the input as `order`.

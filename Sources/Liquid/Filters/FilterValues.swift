@@ -5,11 +5,20 @@ enum FilterValues {
     /// as Ruby inspects them. Built within the limit of `run`.
     static func text(_ value: LiquidValue, _ run: FilterRun) throws -> String {
         guard isCollection(value) else {
+            try chargeFloat(value, run.budget)
             return value.outputText
         }
         var builder = run.textBuilder()
         try appendText(value, to: &builder)
         return builder.string
+    }
+
+    /// Scores writing `value` as text when it is a float, at ``RubyFloat/writingPoints``.
+    private static func chargeFloat(_ value: LiquidValue, _ budget: WorkBudget) throws {
+        guard case .double = value.resolvedForOutput else {
+            return
+        }
+        try budget.step(reading: RubyFloat.writingPoints * LiquidValue.textBytesPerPoint)
     }
 
     /// Appends the text of `value`, as ``text(_:_:)`` gives it, to `builder`.
@@ -18,13 +27,14 @@ enum FilterValues {
     /// is charged to the call's budget at ``LiquidValue/inspectionCost(_:)``, and a point for every value it visits.
     static func appendText(_ value: LiquidValue, to builder: inout FilterTextBuilder) throws {
         guard isCollection(value) else {
+            try chargeFloat(value, builder.run.budget)
             try builder.append(value.outputText)
             return
         }
         let budget = builder.run.budget
         let start = builder.bytes.count
         try traversing {
-            try RubyInspection.write(value, visit: { budget.record(LiquidValue.textBytesPerPoint) }) {
+            try RubyInspection.write(value, visit: { try budget.step(reading: LiquidValue.textBytesPerPoint) }) {
                 try builder.append($0)
             }
         }

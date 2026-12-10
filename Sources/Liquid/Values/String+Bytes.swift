@@ -8,8 +8,11 @@ extension String {
         guard utf8.count == other.utf8.count else {
             return false
         }
-        // ASCII text compares byte for byte through `String`'s own comparison, which is fastest.
-        return isASCII && other.isASCII ? self == other : utf8.elementsEqual(other.utf8)
+        // Long ASCII text compares byte for byte through `String`'s own comparison, which is fastest.
+        guard utf8.count > Self.longestKeyword, isASCII, other.isASCII else {
+            return utf8.elementsEqual(other.utf8)
+        }
+        return self == other
     }
 
     /// The string, to match against the library's own names, such as `size` or a loop field: itself when it is short

@@ -43,6 +43,17 @@ final class WorkBudget {
             throw LiquidError(
                 kind: .limitExceeded(.renderScore), message: "'\(name)' read past the render score", location: nil)
         }
+        try checkDeadline(before: before, after: after)
+    }
+
+    /// Throws when the render is past its deadline, for a loop whose steps are not scored as they happen.
+    func checkDeadline() throws {
+        try checkDeadline(before: 0, after: RenderState.deadlineCheckInterval)
+    }
+
+    /// Throws when the render is past its deadline, reading the clock only when the points spent, from `before` to
+    /// `after`, cross a multiple of ``RenderState/deadlineCheckInterval``.
+    private func checkDeadline(before: Int, after: Int) throws {
         guard before / RenderState.deadlineCheckInterval != after / RenderState.deadlineCheckInterval,
             let deadline = allowance.deadline, ContinuousClock.now >= deadline
         else {
@@ -64,7 +75,9 @@ final class WorkBudget {
             throw Self.exhausted(name, limit: limit)
         }
         remaining -= bytes
+        let before = LiquidValue.textCost(spent)
         record(bytes)
+        try checkDeadline(before: before, after: LiquidValue.textCost(spent))
     }
 
     /// The error of a call whose per-element work passed ``LiquidLimits/maxAssignBytes``.

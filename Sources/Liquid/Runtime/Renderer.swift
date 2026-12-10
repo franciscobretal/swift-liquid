@@ -30,7 +30,7 @@ final class Renderer {
     /// compares ASCII byte for byte; any other name in a table keyed by bytes, so a name the data spells with a long
     /// run of combining marks is hashed in one pass rather than normalised first.
     func global(_ name: String) -> LiquidValue? {
-        name.isASCII ? globals[name] : globalsByBytes[ByteKey(text: name)]
+        name.asKeyword.isEmpty && !name.isASCII ? globalsByBytes[ByteKey(text: name)] : globals[name]
     }
 
     private init(environment: Environment, globals: [String: LiquidValue], state: RenderState) {
@@ -279,8 +279,9 @@ final class Renderer {
         try charge(budget < 0 ? start + 1 : start - budget)
     }
 
-    /// Counts one loop iteration, which also scores one point, and checks the deadline, so that a render stops within
-    /// an iteration of its time running out.
+    /// Counts one loop iteration, which also scores one point, and checks the deadline every
+    /// ``iterationsPerDeadlineCheck`` iterations, so that a render of cheap iterations stops soon after its time runs
+    /// out.
     @inline(never)
     func countIteration() throws {
         guard state.loopIterations < state.limits.maxLoopIterations else {
@@ -290,8 +291,15 @@ final class Renderer {
         }
         state.loopIterations += 1
         try countNode()
-        try checkDeadline()
+        if state.loopIterations % Self.iterationsPerDeadlineCheck == 0 {
+            try checkDeadline()
+        }
     }
+
+    /// How many loop iterations pass between readings of the clock: an iteration whose body is slow scores, and the
+    /// score reads the clock every ``RenderState/deadlineCheckInterval`` points, so this only bounds how long cheap
+    /// iterations run past the deadline, to well under a millisecond, while sparing them a clock reading each.
+    static let iterationsPerDeadlineCheck = 64
 
     /// Throws when the render is past its deadline. Called as the score grows, and before work whose cost is not
     /// scored as it happens: a loop starting, a partial loaded.
@@ -314,6 +322,9 @@ final class Renderer {
     /// output limit, the render score or the deadline instead of being built in full.
     func writeValue(_ value: LiquidValue) throws {
         if let piece = value.outputPiece {
+            if case .double = value.resolvedForOutput {
+                try charge(RubyFloat.writingPoints)
+            }
             try write(piece.text, escaping: state.escapesHTML && !piece.isSafe)
             return
         }
