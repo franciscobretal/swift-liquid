@@ -103,7 +103,7 @@ extension Renderer {
         let iterates = node.binding?.isFor == true && value.isCollection
         return PartialCall(
             partial: partial, name: name, alias: node.alias ?? Self.lastComponent(of: name), value: value,
-            arguments: try evaluate(node.arguments),
+            binding: node.binding, arguments: try evaluate(node.arguments),
             elements: iterates ? LoopSegment(value, from: 0, to: nil) : nil)
     }
 
@@ -117,10 +117,15 @@ extension Renderer {
     @inline(never)
     private func isolate(_ call: PartialCall, value: LiquidValue, loop: Int?) -> IsolatedScope {
         var frame = Frame(loop: loop.map { ("forloop", $0) })
+        if loop == nil, call.binding?.isFor == true {
+            // `for` over a value that is not a collection renders once, with no loop: `forloop` is nil, as in Shopify.
+            frame.variables["forloop"] = .null
+        }
         for (name, argument) in call.arguments {
             frame.variables[name] = argument
         }
-        if value != .null {
+        if call.binding != nil {
+            // Bound even when nil, so that the partial reads nil rather than a global of the same name.
             frame.variables[call.alias] = value
         }
         let saved = IsolatedScope(
@@ -170,7 +175,7 @@ extension Renderer {
         }
         return PartialCall(
             partial: partial, name: name, alias: node.alias ?? Self.lastComponent(of: name), value: value,
-            arguments: [], elements: nil)
+            binding: node.binding, arguments: [], elements: nil)
     }
 
     @inline(never)
@@ -268,7 +273,7 @@ extension Renderer {
     static let sourceBytesPerPoint = 4
 
     /// The name a partial's value is passed under by default: the last part of its path.
-    private static func lastComponent(of name: String) -> String {
+    static func lastComponent(of name: String) -> String {
         name.split(separator: "/", omittingEmptySubsequences: false).last.map(String.init) ?? name
     }
 }

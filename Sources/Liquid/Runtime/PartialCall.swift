@@ -8,6 +8,8 @@ struct PartialCall {
     let alias: String
     /// The value of `with` or `for`, or for `include` without one, the variable named like the partial.
     let value: LiquidValue
+    /// `with value` or `for collection`, as the tag wrote it.
+    let binding: PartialBinding?
     /// The keyword arguments, evaluated in the caller's scope.
     let arguments: [(String, LiquidValue)]
     /// The elements `render … for` renders the partial once for, or `nil` to render it once.
