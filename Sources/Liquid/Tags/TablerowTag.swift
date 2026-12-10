@@ -64,7 +64,7 @@ extension ExpressionParser {
         let value = try parseExpression()
         guard header.set(name, to: value, in: context) else {
             let message =
-                "Invalid attribute '\(context.text(name))' in tablerow. Valid attributes are cols, limit and offset"
+                "Invalid attribute '\(context.text(name))' in tablerow. Valid attributes are cols, limit, offset and range"
             try context.tolerate(ParseFailure.syntax(message, at: name.lowerBound))
             return
         }

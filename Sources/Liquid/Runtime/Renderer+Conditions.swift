@@ -25,6 +25,7 @@ extension Renderer {
         case .equal: return try equal(left, right)
         case .notEqual: return try !equal(left, right)
         case .contains: return try contains(left, right)
+        case .unknown(let spelling): throw failure(.argument, "Unknown operator \(spelling)")
         default: return try order(left, right).map { comparison.accepts($0) } ?? false
         }
     }

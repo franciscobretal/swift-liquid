@@ -14,10 +14,23 @@ struct TablerowTagTests {
         let source = "{% tablerow p in products rows: 2 %}{% endtablerow %}"
         #expect(
             TestEnvironments.parseError(source)?.message
-                == "Invalid attribute 'rows' in tablerow. Valid attributes are cols, limit and offset")
+                == "Invalid attribute 'rows' in tablerow. Valid attributes are cols, limit, offset and range")
         #expect(try TestEnvironments.dump(source, .lax) == "tablerow(p in products){}")
         let template = try TestEnvironments.environment(.warn).parse(source)
         #expect(template.warnings.count == 1)
+    }
+
+    /// Shopify accepts a `range` attribute in every mode and ignores it.
+    @Test func theRangeAttributeIsAcceptedAndIgnored() throws {
+        let source = "{% tablerow i in (1..2) range: (1..10) %}{{ i }}{% endtablerow %}"
+        let expected = "<tr class=\"row1\">\n<td class=\"col1\">1</td><td class=\"col2\">2</td></tr>\n"
+        #expect(try TestEnvironments.dump(source) == "tablerow(i in (1..2)){{{i}}}")
+        #expect(
+            try TestEnvironments.dump("{% tablerow i in c range: 1, cols: 2 %}{% endtablerow %}")
+                == "tablerow(i in c cols: 2){}")
+        #expect(try TestEnvironments.environment(.strict).parse(source).render() == expected)
+        #expect(try TestEnvironments.environment(.lax).parse(source).render() == expected)
+        #expect(TestEnvironments.parseError("{% tablerow i in c range %}{% endtablerow %}") != nil)
     }
 
     @Test(arguments: [

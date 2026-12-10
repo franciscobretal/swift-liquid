@@ -16,7 +16,7 @@ The conformance runner renders every case through the public API, with Shopify's
 - A case where Shopify raises an error must fail with a ``LiquidError``, either when it is parsed or when it is rendered. A breached limit does not count: the error must be one Shopify would raise.
 - Cases for a stricter mode Shopify added after version 5.10 are not run, because this library does not have that mode.
 
-Of the suite's 1,134 cases, 1,132 run and **all 1,132 pass**: 1,005 render Shopify's output, and 127 fail where Shopify fails, 30 when parsed and 97 when rendered. The other 2 are for the stricter mode. None is skipped.
+Of the suite's 1,134 cases, 1,132 run and **all 1,132 pass**: 1,005 render Shopify's output, and 127 fail where Shopify fails, 25 when parsed and 102 when rendered. The other 2 are for the stricter mode. None is skipped.
 
 Shopify's own [liquid-spec](https://github.com/Shopify/liquid-spec) suite is not run yet. Its cases are written in YAML, which the conformance tests cannot read without a dependency, and many of them render Ruby test objects that would first need Swift equivalents.
 

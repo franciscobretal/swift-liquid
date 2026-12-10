@@ -14,6 +14,9 @@ package enum ComparisonOperator: Sendable, Hashable {
     case greaterThanOrEqual
     /// `contains`: a substring of a string, or an element of an array.
     case contains
+    /// An operator Liquid does not have, as lax parsing reads it, such as `=` in `a = b`. Comparing with it is an
+    /// argument error when the comparison is evaluated, as in Shopify, so a branch never reached renders.
+    case unknown(String)
 }
 
 extension ComparisonOperator {

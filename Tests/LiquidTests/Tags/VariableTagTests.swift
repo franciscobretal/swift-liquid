@@ -80,9 +80,18 @@ struct VariableTagTests {
         #expect(try TestEnvironments.dump("{% cycle 'one' %}") == #"cycle("one")"#)
     }
 
+    /// Shopify accepts one trailing comma in every mode; the values are the same as without it.
+    @Test func cycleAcceptsATrailingComma() throws {
+        #expect(try TestEnvironments.dump("{% cycle 'a', %}") == #"cycle("a")"#)
+        #expect(try TestEnvironments.dump("{% cycle g: 1, 2, %}") == "cycle(g: 1, 2)")
+        #expect(TestEnvironments.parseError("{% cycle 'a',, %}")?.kind == .syntax)
+        #expect(TestEnvironments.parseError("{% cycle 'a', , 'b' %}")?.kind == .syntax)
+        let source = #"{%- cycle "1", "2", -%}{%- cycle "1", "2" -%}{%- cycle "1", "2", -%}{%- cycle "1", -%}"#
+        #expect(try TestEnvironments.environment().parse(source).render() == "1211")
+    }
+
     @Test(arguments: [
         ("{% cycle 'a' 'b' %}", #"cycle("a")"#),
-        ("{% cycle 'a', %}", #"cycle("a")"#),
         ("{% cycle g: %}", "cycle(g: )"),
         ("{% cycle 'a' b, c d, , e %}", #"cycle("a", c, e)"#),
         ("{% cycle 'x,y' z %}", "cycle(x, y)"),

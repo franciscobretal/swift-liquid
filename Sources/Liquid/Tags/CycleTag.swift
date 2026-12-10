@@ -29,7 +29,7 @@ extension Parser {
 }
 
 extension ExpressionParser {
-    /// Shopify's strict `cycle`: `(expression :)? expression (, expression)*`.
+    /// Shopify's strict `cycle`: `(expression :)? expression (, expression)* ,?`; a trailing comma is allowed.
     mutating func parseCycle(_ head: TagHead) throws -> (group: Expression?, values: [Expression]) {
         guard current.kind != .end else {
             let message = "Syntax Error in 'cycle' - Valid syntax: cycle [name :] var [, var2, var3 ...]"
@@ -45,6 +45,9 @@ extension ExpressionParser {
         }
         while current.kind == .comma {
             advance()
+            guard current.kind != .end else {
+                break
+            }
             values.append(try parseExpression())
         }
         try expectEnd()

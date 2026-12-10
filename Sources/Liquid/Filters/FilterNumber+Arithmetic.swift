@@ -16,12 +16,16 @@ extension FilterNumber {
             other, integer: { $0.multipliedReportingOverflow(by: $1) }, decimal: { $0 * $1 }, double: { $0 * $1 })
     }
 
-    /// `self / other`, rounded down for two integers as Ruby divides them.
+    /// `self / other`, rounded down for two integers as Ruby divides them. A float divided by zero, or anything
+    /// divided by a float zero, is an infinity, or NaN for zero by zero, as Ruby's `BigDecimal` division gives.
     ///
-    /// - Throws: ``FilterError/divisionByZero`` when `other` is zero, ``FilterError/integerOverflow`` for
-    ///   `Int.min / -1`.
+    /// - Throws: ``FilterError/divisionByZero`` when both are integers and `other` is zero,
+    ///   ``FilterError/integerOverflow`` for `Int.min / -1`.
     func divided(by other: FilterNumber) throws -> FilterNumber {
         guard other.double != 0 else {
+            guard case .integer = self, case .integer = other else {
+                return .float(double / other.double)
+            }
             throw FilterError.divisionByZero
         }
         guard case .integer(let left) = self, case .integer(let right) = other else {

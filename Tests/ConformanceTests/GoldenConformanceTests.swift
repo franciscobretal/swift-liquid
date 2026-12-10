@@ -33,8 +33,8 @@ struct GoldenConformanceTests {
         #expect(tests.count == 1_134)
         #expect(run.count == 1_132)
         #expect(outcomes.filter { $0.failedStage == nil }.count == 1_005)
-        #expect(outcomes.filter { $0.failedStage == .parse }.count == 30)
-        #expect(outcomes.filter { $0.failedStage == .render }.count == 97)
+        #expect(outcomes.filter { $0.failedStage == .parse }.count == 25)
+        #expect(outcomes.filter { $0.failedStage == .render }.count == 102)
         #expect(try Self.skipped.get().isEmpty)
     }
 

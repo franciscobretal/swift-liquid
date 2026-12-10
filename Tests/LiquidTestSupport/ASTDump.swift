@@ -120,6 +120,7 @@ package enum ASTDump {
         case .lessThanOrEqual: "<="
         case .greaterThanOrEqual: ">="
         case .contains: "contains"
+        case .unknown(let spelling): "?\(spelling)"
         }
     }
 

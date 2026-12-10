@@ -14,6 +14,9 @@ struct SyntaxModeTests {
         ("{{ a | default: key: 1 ! }}", "{{a | default: key: 1}}"),
         ("{{ a | | upcase }}", "{{a | upcase}}"),
         ("{{ a | 'q' }}", "{{a | !q}}"),
+        (#"{{ 'hi' | split:"t"" | remove:"i" | first }}"#, #"{{"hi" | split: "t" | first}}"#),
+        (#"{{ a | append: "x }}"#, "{{a | append | !x}}"),
+        ("{{ a | append: 'x', }}", #"{{a | append: "x"}}"#),
         ("{{ a.b..c }}", "{{a.b.c}}"),
         ("{{ a[b[c] }}", "{{a.b[c]}}"),
         ("{{ ['x'].y z }}", "{{x.y}}"),
@@ -59,12 +62,35 @@ struct SyntaxModeTests {
     }
 
     @Test(arguments: [
-        "{% if %}{% endif %}", "{% if a and %}{% endif %}", "{% if a foo b %}{% endif %}", "{% if , %}{% endif %}",
-        "{% if a or and b %}{% endif %}", "{% if a==b junk %}{% endif %}", "{% if a b == c %}{% endif %}",
-        "{% if a = %}{% endif %}", "{% unless a junk %}{% endunless %}",
+        "{% if %}{% endif %}", "{% if a and %}{% endif %}", "{% if , %}{% endif %}", "{% if a or and b %}{% endif %}",
     ])
     func unrecoverableConditionsFailEvenInLaxMode(source: String) {
         #expect(TestEnvironments.parseError(source, .lax)?.kind == .syntax)
+    }
+
+    /// Shopify reads any run of `[=!<>a-z_]` after the left operand as the operator, and an operator Liquid does not
+    /// have is an error only when the comparison is evaluated.
+    @Test(arguments: [
+        ("{% if a foo b %}{% endif %}", "if(a ?foo b){}", "foo"),
+        ("{% if a==b junk %}{% endif %}", "if(a.b ?junk nil){}", "junk"),
+        ("{% if a b == c %}{% endif %}", "if(a ?b nil){}", "b"),
+        ("{% if a = %}{% endif %}", "if(a ?= nil){}", "="),
+        ("{% unless a junk %}{% endunless %}", "unless(a ?junk nil){}", "junk"),
+    ])
+    func unknownOperatorsParseInLaxModeAndFailWhenEvaluated(source: String, tree: String, spelling: String) throws {
+        #expect(try TestEnvironments.dump(source, .lax) == tree)
+        let error = try #require(Rendering.error(source, in: Rendering.environment(.lax)))
+        #expect(error.kind == .argument)
+        #expect(error.message == "Unknown operator \(spelling)")
+        #expect(TestEnvironments.parseError(source)?.kind == .syntax)
+    }
+
+    @Test func anUnknownOperatorIsNotEvaluatedWhenTheConditionStopsBeforeIt() throws {
+        let source = "{% if true %}a{% elsif true true %}b{% endif %}|{% if x and 1 2 %}c{% else %}d{% endif %}"
+        #expect(try Rendering.render(source, in: Rendering.environment(.lax)) == "a|d")
+        #expect(
+            Rendering.error("{% if false %}{% elsif 1 = 1 %}{% endif %}", in: Rendering.environment(.lax))?.message
+                == "Unknown operator =")
     }
 
     @Test(arguments: [

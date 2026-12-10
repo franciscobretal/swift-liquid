@@ -6,8 +6,8 @@ struct TablerowHeader {
     var limit: Expression?
     var offset: Expression?
 
-    /// Records `name: value` and returns whether `name` is an attribute `tablerow` knows: `cols`, `limit` or
-    /// `offset`.
+    /// Records `name: value` and returns whether `name` is an attribute `tablerow` knows: `cols`, `limit`, `offset`
+    /// or `range`, which Shopify accepts and ignores.
     mutating func set(_ name: Range<Int>, to value: Expression, in context: ParseContext) -> Bool {
         if context.matches(name, Keyword.cols) {
             columns = value
@@ -15,7 +15,7 @@ struct TablerowHeader {
             limit = value
         } else if context.matches(name, Keyword.offset) {
             offset = value
-        } else {
+        } else if !context.matches(name, Keyword.range) {
             return false
         }
         return true

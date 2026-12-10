@@ -79,7 +79,7 @@ extension LaxParser {
         guard operatorEnd > operatorStart else {
             return .value(leftExpression)
         }
-        let comparisonOperator = try self.comparisonOperator(operatorStart..<operatorEnd)
+        let comparisonOperator = self.comparisonOperator(operatorStart..<operatorEnd)
         let rightStart = scanner.skipWhitespace(from: operatorEnd, to: chunk.upperBound)
         let right = scanner.fragmentEnd(at: rightStart, end: chunk.upperBound).map { rightStart..<$0 }
         let rightExpression = try right.map { try expression($0, depth: 0) } ?? .literal(.null)
@@ -91,11 +91,10 @@ extension LaxParser {
             || byte == ASCII.lessThan || byte == ASCII.greaterThan
     }
 
-    private func comparisonOperator(_ range: Range<Int>) throws -> ComparisonOperator {
-        guard let match = ComparisonOperator.spellings.first(where: { context.matches(range, $0.bytes) }) else {
-            throw ParseFailure.syntax("Unknown operator \(context.text(range))", at: range.lowerBound)
-        }
-        return match.comparison
+    /// The operator `range` spells; an unknown one is only an error when it is evaluated, as in Shopify.
+    private func comparisonOperator(_ range: Range<Int>) -> ComparisonOperator {
+        let match = ComparisonOperator.spellings.first { context.matches(range, $0.bytes) }
+        return match?.comparison ?? .unknown(context.text(range))
     }
 
     // MARK: for

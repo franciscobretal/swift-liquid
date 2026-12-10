@@ -158,8 +158,14 @@ struct Lexer {
             }
         }
         return variableTokenEnd(from: open + 2).map {
-            MarkupToken(start: open, end: $0.end, opensWithTag: false, endsWithTagEnd: $0.becameTag)
+            MarkupToken(start: open, end: $0.end, opensWithTag: false, endsWithTagEnd: endsWithTagEnd($0))
         }
+    }
+
+    /// Whether a `{{` token ends with `%}`: one that met a `{%` before its `}` does, and so does one cut at a single
+    /// `}` right after a `%`, such as `{{% endraw %}`, because Shopify's tokenizer looks for `{%` only after the `{{`.
+    private func endsWithTagEnd(_ variable: VariableTokenEnd) -> Bool {
+        variable.becameTag || (!variable.closesOutput && byte(at: variable.end - 2) == ASCII.percent)
     }
 
     /// Where the `{{` token whose content starts at `start` ends: after its first `}` and a second `}` right after

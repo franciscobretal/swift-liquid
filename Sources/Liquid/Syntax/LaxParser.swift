@@ -38,23 +38,33 @@ struct LaxParser {
         return FilteredExpression(expression: expression, filters: filters)
     }
 
+    /// Shopify's `FilterParser` scan: each run of whitespace, commas and quoted fragments is one filter. A pipe ends a
+    /// run, and so does a quote that never closes, which is skipped.
     private func filterSegments(in range: Range<Int>) -> [Range<Int>] {
         var segments: [Range<Int>] = []
-        var start = range.lowerBound
         var index = range.lowerBound
         while index < range.upperBound {
-            if ASCII.isQuote(source[index]), let end = scanner.quotedEnd(at: index, end: range.upperBound) {
-                index = end
-                continue
+            let end = filterRunEnd(from: index, end: range.upperBound)
+            if end > index {
+                segments.append(index..<end)
             }
-            if source[index] == ASCII.pipe {
-                segments.append(start..<index)
-                start = index + 1
-            }
-            index += 1
+            index = max(end, index + 1)
         }
-        segments.append(start..<range.upperBound)
         return segments
+    }
+
+    private func filterRunEnd(from start: Int, end: Int) -> Int {
+        var index = start
+        while index < end {
+            if ASCII.isWhitespace(source[index]) || source[index] == ASCII.comma {
+                index += 1
+            } else if let next = scanner.fragmentEnd(at: index, end: end) {
+                index = next
+            } else {
+                break
+            }
+        }
+        return index
     }
 
     private func filterCall(_ segment: Range<Int>) throws -> FilterCall? {

@@ -11,7 +11,7 @@ extension LiquidValue {
     /// from the end when it is negative. With `commands`, as for a dot lookup but not for `["size"]`, as in Shopify,
     /// `size`, `first` and `last` also work on arrays, objects (`first` is the first key-value pair), ranges and
     /// strings (counting and taking Unicode scalars, as Ruby counts characters), unless an object holds a key of that
-    /// name. A drop answers with ``LiquidDrop/value(for:)``, then with its size and elements, then with the value its
+    /// name; `size` also works on an integer, which is Ruby's eight bytes, as the `size` filter reports. A drop answers with ``LiquidDrop/value(for:)``, then with its size and elements, then with the value its
     /// `toLiquid()` stands for, which is never followed to another drop.
     package func lookup(_ key: LiquidValue, commands: Bool) -> LiquidValue? {
         switch self {
@@ -19,6 +19,7 @@ extension LiquidValue {
         case .array(let elements): Self.lookup(key, in: elements, commands: commands)
         case .string(let text), .safe(let text): commands ? Self.lookup(key, in: text) : nil
         case .range(let range): commands ? range.lookup(key) : nil
+        case .int: commands && key.stringValue == "size" ? .int(MemoryLayout<Int>.size) : nil
         case .drop(let drop): Self.lookup(key, in: drop.base, commands: commands)
         default: nil
         }
