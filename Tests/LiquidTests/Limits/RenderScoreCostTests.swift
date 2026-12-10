@@ -212,6 +212,18 @@ struct RenderScoreCostTests {
         #expect(many - one >= 1_000)
     }
 
+    /// A filter that reads more text than the score has left fails the render: `FilterTextReadTests` checks it fails
+    /// before it scans the text.
+    @Test(arguments: ["split: 'zz'", "replace: 'zz', 'y'", "upcase", "strip_html", "escape"])
+    func filtersStopBeforeScanningTextTheScoreCannotPay(filter: String) throws {
+        var limits = LiquidLimits.untimed
+        limits.maxRenderScore = 2_000
+        let text = LiquidValue.string(String(repeating: "x", count: 8 << 20))
+        let error = try #require(
+            Rendering.error("{% assign r = s | \(filter) %}", ["s": text], in: Rendering.environment(limits: limits)))
+        #expect(error.kind == .limitExceeded(.renderScore))
+    }
+
     /// A string read as a number is read no further than its first 128 bytes: a million coercions of a 4 MiB
     /// string took 2 to 13 ms each in a release build.
     @Test(arguments: [
