@@ -129,4 +129,19 @@ struct RenderAPITests {
             #expect(try output == template.render(["n": .int(n)]))
         }
     }
+
+    /// Nothing a render changes outlives it: counters, `cycle` positions, `ifchanged`, assignments and the limits'
+    /// counts all start afresh, so one render can neither observe nor exhaust another.
+    @Test func nothingLeaksFromOneRenderToTheNext() throws {
+        let partials = ["p": "{% increment n %}"]
+        let source = """
+            {% cycle 'a', 'b' %}{% increment n %}{% decrement d %}{% ifchanged %}x{% endifchanged %}\
+            {{ seen }}{% assign seen = 'yes' %}{% render 'p' %}{% for i in (1..6) %}{% endfor %}
+            """
+        let environment = Rendering.environment(limits: LiquidLimits(maxLoopIterations: 6), partials: partials)
+        let template = try environment.parse(source)
+        let first = try template.render([:], options: RenderOptions(now: 0))
+        #expect(first == "a0-1x0")
+        #expect(try template.render([:], options: RenderOptions(now: 0)) == first)
+    }
 }
