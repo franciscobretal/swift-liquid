@@ -238,12 +238,12 @@ Drops are host code that templates call, so they are bounded as everything else 
 
 ### Not supported yet
 
-These are not part of the extension API yet, and have issues open:
+These are not part of the extension API yet, and each has an issue open:
 
-- A block whose body is kept as it is written, without being parsed, as `raw` keeps its body.
-- Rendering a partial from a custom tag.
-- Reading a variable whose name is computed during the render, beyond what ``RenderContext/evaluate(_:)`` of a parsed expression reads.
-- One tag type registered under several names: a type has one ``LiquidTag/name``.
+- A block whose body is kept as it is written, without being parsed, as `raw` keeps its body (#22).
+- Rendering a partial from a custom tag (#23).
+- Reading a variable whose name is computed during the render, beyond what ``RenderContext/evaluate(_:)`` of a parsed expression reads (#20).
+- One tag type registered under several names: a type has one ``LiquidTag/name`` (#24).
 
 ### Partial sources
 

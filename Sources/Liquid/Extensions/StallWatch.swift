@@ -2,7 +2,7 @@
 /// read, is told it is not, and reads nothing, again and again.
 final class StallWatch {
     /// How many times in a row `isAtEnd` may answer `false` at one position before it answers `true`.
-    static let maxStalls = 1_000
+    static let maxStalls = 16
 
     private var position = -1
     private var stalls = 0

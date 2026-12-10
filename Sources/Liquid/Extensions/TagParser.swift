@@ -78,7 +78,7 @@ public struct TagParser {
     /// Whether the cursor has read the whole markup, apart from whitespace.
     ///
     /// A loop such as `while !parser.isAtEnd { … }` must read something on every turn or throw. One that does not,
-    /// because each read it tries finds something else and reads nothing, is ended: after 1,000 answers in a row at
+    /// because each read it tries finds something else and reads nothing, is ended: after 16 answers in a row at
     /// the same place, this answers `true`, and ``expectEnd()`` then reports the markup left.
     public var isAtEnd: Bool {
         cursor.current.kind == .end || stallWatch.hasStalled(at: cursor.current.start)
