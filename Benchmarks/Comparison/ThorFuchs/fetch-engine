@@ -1,0 +1,17 @@
+#!/bin/sh
+# Clones the engine at the version the comparison was written against. SwiftPM cannot fetch it by URL: its package
+# is also called `swift-liquid`, the same identity as this repository.
+set -eu
+cd "$(dirname "$0")"
+# The commit tag 2.0.0 pointed to when the comparison was written; a moved tag is refused.
+commit=390016a96a64a558bdc7844a0a456bf601156307
+mkdir -p .engines
+if [ ! -d .engines/thorfuchs-swift-liquid ]; then
+    git -c advice.detachedHead=false clone --quiet --depth 1 --branch 2.0.0 https://github.com/ThorFuchs/Swift-Liquid.git .engines/thorfuchs-swift-liquid
+fi
+head=$(git -C .engines/thorfuchs-swift-liquid rev-parse HEAD)
+if [ "$head" != "$commit" ]; then
+    echo "fetch-engine: .engines/thorfuchs-swift-liquid is at $head, not $commit; remove it and run again" >&2
+    exit 1
+fi
+echo "thorfuchs-swift-liquid at $commit"
