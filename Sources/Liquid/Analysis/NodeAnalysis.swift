@@ -99,10 +99,10 @@ public struct NodeAnalysis {
     }
 
     private func owns(_ expression: LiquidExpression) -> Bool {
-        expression.owner == custom.sourceOffset && custom.expressions.indices.contains(expression.index)
+        expression.owner === custom.owner && custom.expressions.indices.contains(expression.index)
     }
 
     private func owns(_ body: LiquidBody) -> Bool {
-        body.owner == custom.sourceOffset && custom.bodies.indices.contains(body.index)
+        body.owner === custom.owner && custom.bodies.indices.contains(body.index)
     }
 }

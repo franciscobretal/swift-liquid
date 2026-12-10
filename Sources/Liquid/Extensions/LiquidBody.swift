@@ -8,10 +8,10 @@ public struct LiquidBody: Sendable {
     /// The body's position in its block: 0 for the first body, then one per clause. Analysis uses it to tell which
     /// bodies a node's ``LiquidNode/analyze(into:)`` analyzed.
     let index: Int
-    /// The offset of the block's tag, which tells analysis the body belongs to the node.
-    let owner: Int
+    /// The identity of the block's tag, which tells analysis the body belongs to the node; `nil` for no block.
+    let owner: PartOwner?
 
-    init(nodes: [Node] = [], index: Int = 0, owner: Int = -1) {
+    init(nodes: [Node] = [], index: Int = 0, owner: PartOwner? = nil) {
         self.nodes = nodes
         self.index = index
         self.owner = owner

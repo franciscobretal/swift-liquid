@@ -40,14 +40,14 @@ struct CustomBlockBuilder: BlockBuilder {
 
     func build(parser: Parser) throws -> ParsedNode {
         let context = parser.context
-        let parts = CustomParts(owner: opening.offset)
+        let parts = CustomParts()
         let blockClauses = clauses.enumerated().map { position, clause in
             BlockClause(
                 parser: TagParser(context: context, head: clause.head, parts: parts),
-                body: LiquidBody(nodes: clause.body, index: position + 1, owner: opening.offset))
+                body: LiquidBody(nodes: clause.body, index: position + 1, owner: parts.owner))
         }
         var tagParser = TagParser(
-            context: context, head: opening, parts: parts, body: LiquidBody(nodes: body, owner: opening.offset),
+            context: context, head: opening, parts: parts, body: LiquidBody(nodes: body, owner: parts.owner),
             clauses: blockClauses)
         let firstWarning = context.storedWarningCount
         let node = try parser.parseCustom(tag, &tagParser, at: opening.offset, isBlank: isBlank)
