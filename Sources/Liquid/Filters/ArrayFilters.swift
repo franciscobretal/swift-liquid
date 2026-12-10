@@ -96,7 +96,7 @@ enum ArrayFilters {
     static let map = FilterBuilder.make("map", required: 1) { input, run in
         let property = run.argument(0) ?? .null
         let elements = try FilterValues.elements(input, run)
-        guard property != "to_liquid" else {
+        if case .string(let name) = property, name.hasSameBytes(as: "to_liquid") {
             return .array(elements)
         }
         return .array(try elements.map { try PropertyLookup.value(of: $0, at: property, run) ?? .null })

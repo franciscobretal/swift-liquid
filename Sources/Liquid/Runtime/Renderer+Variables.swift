@@ -52,22 +52,23 @@ extension Renderer {
     private func find(_ name: String) throws -> Reached? {
         try chargeName(name, times: state.frames.count + Self.tablesPastScopes)
         var searched = 0
+        let key = ByteKey(text: name)
         for frame in state.frames.reversed() {
-            if let value = frame.variables[name] {
+            if let value = frame.variables[key] {
                 try chargeSearch(of: searched)
                 return .value(value)
             }
-            if let loop = frame.loop, loop.name == name {
+            if let loop = frame.loop, loop.name.hasSameBytes(as: name) {
                 try chargeSearch(of: searched)
                 return .loop(loop.index)
             }
             searched += 1
         }
         try chargeSearch(of: searched)
-        if let counter = state.counters[name] {
+        if let counter = state.counters[key] {
             return .value(.int(counter))
         }
-        return globals[name].map(Reached.value)
+        return global(name).map(Reached.value)
     }
 
     /// Scores the hashing of a name from the template `times` over, as text read: a name is hashed whole each time
@@ -127,7 +128,7 @@ extension Renderer {
 
     /// Counting a string's characters for `size` reads all of it, so it is charged for its bytes.
     private func chargeLookup(of key: LiquidValue, in value: LiquidValue, commands: Bool) throws {
-        guard commands, let text = value.stringValue, key.stringValue == "size" else {
+        guard commands, let text = value.stringValue, key.stringValue?.asKeyword == "size" else {
             return
         }
         try charge(LiquidValue.textCost(text.utf8.count))
@@ -136,8 +137,8 @@ extension Renderer {
     /// A field of a loop object, or its `parentloop`.
     private func lookup(_ key: LiquidValue, inLoop index: Int) -> Reached? {
         let loop = state.loops[index]
-        guard key.stringValue == "parentloop", case .forLoop = loop.kind else {
-            return key.stringValue.flatMap(loop.field).map(Reached.value)
+        guard key.stringValue?.asKeyword == "parentloop", case .forLoop = loop.kind else {
+            return key.stringValue.flatMap { loop.field($0.asKeyword) }.map(Reached.value)
         }
         return loop.parent.map(Reached.loop) ?? .value(.null)
     }

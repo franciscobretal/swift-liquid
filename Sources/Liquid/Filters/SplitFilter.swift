@@ -11,7 +11,7 @@ enum SplitFilter {
         }
         var pieces = PieceCollector(run)
         let bytes = Array(text.utf8)
-        if separator == " " {
+        if separator.hasSameBytes(as: " ") {
             try forEachWord(in: bytes) { try pieces.append($0) }
         } else {
             try forEachPiece(of: bytes, separatedBy: BytePattern(separator)) { try pieces.append($0) }

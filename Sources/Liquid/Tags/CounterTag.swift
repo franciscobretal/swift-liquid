@@ -5,13 +5,13 @@ extension Renderer {
     func renderCounter(_ node: CounterNode, increments: Bool) throws {
         try enter(node.sourceOffset)
         try chargeName(node.name, times: Self.counterNameUses)
-        let current = state.counters[node.name] ?? initialCounter(node.name)
+        let current = state.counters[ByteKey(text: node.name)] ?? initialCounter(node.name)
         let (next, overflow) =
             increments ? current.addingReportingOverflow(1) : current.subtractingReportingOverflow(1)
         guard !overflow else {
             throw failure(.render, "The counter '\(node.name)' overflows")
         }
-        state.counters[node.name] = next
+        state.counters[ByteKey(text: node.name)] = next
         try write(String(increments ? current : next))
     }
 
@@ -20,7 +20,7 @@ extension Renderer {
     static let counterNameUses = 3
 
     private func initialCounter(_ name: String) -> Int {
-        guard case .int(let value)? = globals[name] else {
+        guard case .int(let value)? = global(name) else {
             return 0
         }
         return value

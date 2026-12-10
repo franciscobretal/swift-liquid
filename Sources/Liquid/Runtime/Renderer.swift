@@ -22,6 +22,16 @@ final class Renderer {
     var output: OutputBuffer
     /// The buffers set aside while a body renders into another, innermost last.
     private var setAside: [OutputBuffer] = []
+    /// The globals by their bytes, built the first time a name that is not ASCII is looked up.
+    private lazy var globalsByBytes: [ByteKey: LiquidValue] = Dictionary(
+        globals.map { (ByteKey(text: $0.key), $0.value) }, uniquingKeysWith: { first, _ in first })
+
+    /// The global named `name`, matched by its bytes. An ASCII name is looked up as it is, since `String` hashes and
+    /// compares ASCII byte for byte; any other name in a table keyed by bytes, so a name the data spells with a long
+    /// run of combining marks is hashed in one pass rather than normalised first.
+    func global(_ name: String) -> LiquidValue? {
+        name.isASCII ? globals[name] : globalsByBytes[ByteKey(text: name)]
+    }
 
     private init(environment: Environment, globals: [String: LiquidValue], state: RenderState) {
         self.environment = environment

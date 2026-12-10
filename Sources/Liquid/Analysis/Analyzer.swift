@@ -22,7 +22,7 @@ struct Analyzer {
     var activePartials: [(name: String, isRender: Bool)] = []
     /// For each `render` and `include` entered and not yet left, the partial followed there, if any.
     var openPartials: [FollowedPartial?] = []
-    var loadedPartials: [String: LoadedPartial] = [:]
+    var loadedPartials: [ByteKey: LoadedPartial] = [:]
     var renderedScopes: Set<RenderedScope> = []
     var variables = UniqueList<VariableReference>()
     var filters = UniqueList<FilterReference>()

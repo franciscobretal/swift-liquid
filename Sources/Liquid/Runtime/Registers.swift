@@ -4,7 +4,7 @@
 /// context starts with fresh registers layered over its caller's.
 struct Registers {
     var cycles: [CycleKey: Int] = [:]
-    var forOffsets: [String: Int] = [:]
+    var forOffsets: [ByteKey: Int] = [:]
     var lastIfchanged: String?
     /// The registers of ``RenderOptions/registers`` and what custom tags set.
     var custom: [String: any Sendable] = [:]

@@ -7,7 +7,7 @@
 /// a new chain of equal hashes.
 enum UniquenessKey: Hashable {
     case string(ByteKey)
-    case text(String)
+    case text(ByteKey)
     case drop(LiquidValue)
 
     /// The key of `element`, or of its property when the call has one, or `nil` when the property cannot be read.
@@ -26,7 +26,7 @@ enum UniquenessKey: Hashable {
         case let other:
             var builder = run.textBuilder()
             try FilterValues.appendText(other, to: &builder)
-            self = .text(builder.string)
+            self = .text(ByteKey(text: builder.string))
         }
     }
 }

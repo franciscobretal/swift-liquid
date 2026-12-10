@@ -47,6 +47,6 @@ extension Renderer {
         state.offset = node.sourceOffset
         try chargeAssignment(text.utf8.count)
         try chargeName(node.name)
-        state.frames[0].variables[node.name] = state.escapesHTML ? .safe(text) : .string(text)
+        state.frames[0].variables[ByteKey(text: node.name)] = state.escapesHTML ? .safe(text) : .string(text)
     }
 }

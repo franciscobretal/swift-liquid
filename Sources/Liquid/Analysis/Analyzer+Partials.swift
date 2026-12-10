@@ -87,7 +87,7 @@ extension Analyzer {
             return nil
         }
         let names = partial.boundNames(kind: kind, name: name)
-        let rendered = RenderedScope(name: name, names: names)
+        let rendered = RenderedScope(name: ByteKey(text: name), names: names)
         guard kind == .include || !renderedScopes.contains(rendered) else {
             return nil
         }
@@ -112,7 +112,7 @@ extension Analyzer {
             report(.limitExceeded(limit), name, at: location)
             return nil
         }
-        switch loadedPartials[name] ?? load(name, at: location) {
+        switch loadedPartials[ByteKey(text: name)] ?? load(name, at: location) {
         case .template(let template):
             let cost = 1 + walker.sourceBytes(of: template) / Renderer.sourceBytesPerPoint
             guard budget.allows(cost) else {
@@ -167,7 +167,7 @@ extension Analyzer {
     /// Asks the environment's ``PartialSource`` for the partial once, and parses it as a render would.
     private mutating func load(_ name: String, at location: TemplateLocation) -> LoadedPartial {
         let loaded = fetch(name, at: location)
-        loadedPartials[name] = loaded
+        loadedPartials[ByteKey(text: name)] = loaded
         return loaded
     }
 

@@ -63,30 +63,38 @@ extension Renderer {
         try enter(node.sourceOffset)
         let key = try cycleKey(node)
         try chargeHashing(of: key)
-        let position = state.registers.cycles[key] ?? 0
+        // Found once and updated in place, so a run hashes its key once, as it is charged; writing the value does not
+        // change the positions, so the index stays valid.
+        let index = state.registers.cycles.index(forKey: key)
+        let position = index.map { state.registers.cycles.values[$0] } ?? 0
         if node.values.indices.contains(position) {
             try writeValue(try evaluate(node.values[position]))
         }
-        state.registers.cycles[key] = position + 1 < node.values.count ? position + 1 : 0
+        let next = position + 1 < node.values.count ? position + 1 : 0
+        guard let index else {
+            state.registers.cycles[key] = next
+            return
+        }
+        state.registers.cycles.values[index] = next
     }
 
     /// Finding and storing a position hashes its key, which is text as long as the group, the literal values or the
     /// name of the template the tag is in: 50,000 literal values made each run of the tag take almost a millisecond.
     private func chargeHashing(of key: CycleKey) throws {
         switch key {
-        case .group(_, let text), .literals(let text), .tag(let text, _): try chargeName(text)
+        case .group(_, let key), .literals(let key), .tag(let key, _): try chargeName(key.text)
         }
     }
 
     private func cycleKey(_ node: CycleNode) throws -> CycleKey {
         if let group = node.group {
             let value = try evaluate(group).resolvedForOutput
-            return .group(kind: value.kindNumber, text: try rubyString(value))
+            return .group(kind: value.kindNumber, text: ByteKey(text: try rubyString(value)))
         }
         if let literals = node.literalKey {
-            return .literals(literals)
+            return .literals(ByteKey(text: literals))
         }
-        return .tag(template: state.template.name, offset: node.sourceOffset)
+        return .tag(template: ByteKey(text: state.template.name), offset: node.sourceOffset)
     }
 }
 

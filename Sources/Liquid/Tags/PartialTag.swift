@@ -127,16 +127,16 @@ extension Renderer {
         var frame = Frame(loop: loop.map { ("forloop", $0) })
         if loop == nil, call.binding?.isFor == true {
             // `for` over a value that is not a collection renders once, with no loop: `forloop` is nil, as in Shopify.
-            frame.variables["forloop"] = .null
+            frame.variables[ByteKey(text: "forloop")] = .null
         }
         for (name, argument) in call.arguments {
-            frame.variables[name] = argument
+            frame.variables[ByteKey(text: name)] = argument
         }
         if call.binding != nil {
             // A nil value leaves an argument of the same name in place, as in Shopify; otherwise the alias is bound
             // to nil, so that the partial reads nil rather than a global of the same name.
-            if value != .null || frame.variables[call.alias] == nil {
-                frame.variables[call.alias] = value
+            if value != .null || frame.variables[ByteKey(text: call.alias)] == nil {
+                frame.variables[ByteKey(text: call.alias)] = value
             }
         }
         let saved = IsolatedScope(
@@ -186,7 +186,7 @@ extension Renderer {
         try charge(node.arguments.count)
         for argument in node.arguments {
             try chargeName(argument.name)
-            state.frames[state.frames.count - 1].variables[argument.name] = try evaluate(argument.value)
+            state.frames[state.frames.count - 1].variables[ByteKey(text: argument.name)] = try evaluate(argument.value)
         }
         let alias = node.alias ?? Self.lastComponent(of: name)
         return PartialCall(
@@ -201,7 +201,7 @@ extension Renderer {
             try countIteration()
         }
         try charge(call.scopeCost)
-        state.frames[state.frames.count - 1].variables[call.alias] = element
+        state.frames[state.frames.count - 1].variables[ByteKey(text: call.alias)] = element
     }
 
     private func evaluate(_ arguments: [KeywordArgument]) throws -> [(String, LiquidValue)] {
@@ -261,7 +261,7 @@ extension Renderer {
     /// is checked, and parsed within the render's limits, its bytes counted towards the render score.
     private func loadPartial(_ name: String) throws -> Template {
         try checkPartialDepth()
-        if let loaded = state.loadedPartials[name] {
+        if let loaded = state.loadedPartials[ByteKey(text: name)] {
             return loaded
         }
         guard let source = environment.partials else {
@@ -275,7 +275,7 @@ extension Renderer {
         }
         try checkDeadline()
         let partial = try template(from: content, name: name)
-        state.loadedPartials[name] = partial
+        state.loadedPartials[ByteKey(text: name)] = partial
         return partial
     }
 

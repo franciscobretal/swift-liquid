@@ -7,8 +7,8 @@
 /// ```
 ///
 /// Values are immutable and `Sendable`, so one set of globals can be shared by any number of concurrent renders.
-/// The synthesized `==` compares cases and payloads exactly; a template's `==`, which treats `1` and `1.0` as equal,
-/// follows Liquid's rules instead.
+/// `==` compares cases and payloads exactly, strings by their UTF-8 bytes as Ruby does; a template's `==`, which
+/// also treats `1` and `1.0` as equal, follows Liquid's rules instead.
 ///
 /// New cases may be added in 0.x releases: a `switch` over this enum outside the library needs a `default` branch.
 public enum LiquidValue: Sendable, Hashable {

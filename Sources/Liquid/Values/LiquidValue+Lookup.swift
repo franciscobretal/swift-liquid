@@ -34,7 +34,7 @@ extension LiquidValue {
         guard commands else {
             return nil
         }
-        switch key.stringValue {
+        switch key.stringValue?.asKeyword {
         case "size": return .int(elements.count)
         case "first": return elements.first
         case "last": return elements.last
@@ -49,7 +49,7 @@ extension LiquidValue {
     }
 
     private static func lookup(_ key: LiquidValue, in text: String) -> LiquidValue? {
-        switch key.stringValue {
+        switch key.stringValue?.asKeyword {
         case "size": return .int(scalarCount(text))
         case "first": return .string(text.unicodeScalars.first.map { String($0) } ?? "")
         case "last": return .string(text.unicodeScalars.last.map { String($0) } ?? "")
@@ -64,7 +64,7 @@ extension LiquidValue {
         if let value = drop.value(for: name) {
             return value
         }
-        switch name {
+        switch name.asKeyword {
         case "size" where commands: return drop.liquidSize.map(LiquidValue.int)
         case "first" where commands: return drop.liquidElements?.first
         case "last" where commands: return drop.liquidElements?.last
@@ -91,7 +91,7 @@ extension LiquidObject {
         guard commands else {
             return nil
         }
-        switch name {
+        switch name.asKeyword {
         case "size": return .int(count)
         case "first": return pair(at: 0).map { .array([.string($0.key), $0.value]) }
         default: return nil
@@ -101,7 +101,7 @@ extension LiquidObject {
 
 extension LiquidRange {
     fileprivate func lookup(_ key: LiquidValue) -> LiquidValue? {
-        switch key.stringValue {
+        switch key.stringValue?.asKeyword {
         case "size": return count.map(LiquidValue.int)
         case "first": return .int(lowerBound)
         case "last": return .int(upperBound)
