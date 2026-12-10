@@ -10,35 +10,31 @@ The target is Shopify Liquid 5, the Ruby implementation. A template that Shopify
 
 Compatibility is measured by the [Golden Liquid](https://github.com/jg-rp/golden-liquid) suite, a language-independent set of Liquid test cases checked against Shopify's implementation. The suite is vendored in the package's conformance tests at a pinned version, with its license.
 
-The conformance runner is **parse-only** for now; rendering every case and comparing its output is the next step:
+The conformance runner renders every case through the public API, with Shopify's behaviour: ``SyntaxMode/lax`` unless the case is marked strict, in which case ``SyntaxMode/strict``; ``OutputEscaping/none``; the case's data as globals, and its partials served by a ``PartialSource``.
 
-- A case Shopify renders must parse, in ``SyntaxMode/lax`` unless the case is marked strict, in which case in ``SyntaxMode/strict``.
-- A case where Shopify raises an error must fail to parse.
+- A case Shopify renders must parse, and render exactly Shopify's output.
+- A case where Shopify raises an error must fail, either when it is parsed or when it is rendered.
 - Cases for a stricter mode Shopify added after version 5.10 are not run, because this library does not have that mode.
 
-More than a thousand cases run, and every one outside the skip list passes.
+Of the suite's 1,134 cases, 1,132 run and **all 1,132 pass**: 1,005 render Shopify's output, and 127 fail where Shopify fails, 30 when parsed and 97 when rendered. The other 2 are for the stricter mode. None is skipped.
 
-Every filter case, more than six hundred of them, is also rendered, with ``OutputEscaping/none``: each must give Shopify's output, or fail where Shopify fails.
+Shopify's own [liquid-spec](https://github.com/Shopify/liquid-spec) suite is not run yet. Its cases are written in YAML, which the conformance tests cannot read without a dependency, and many of them render Ruby test objects that would first need Swift equivalents.
 
 ### The skip list
 
-A case that does not pass is listed in `Tests/ConformanceTests/Resources/skip-list.json`, with a reason:
+A case that does not pass is listed in `Tests/ConformanceTests/Resources/skip-list.json`, with the stage at which it fails here and the reason. An entry has this shape (the case named is an illustration; the suite has none like it):
 
 ```json
 {
-  "name": "filters, append, missing argument",
-  "reason": "Render time: filter arguments and input types are checked when the filter runs, not when the template is parsed."
+  "name": "filters, plus, integer overflow",
+  "fails": "render",
+  "reason": "Deliberate difference: integer arithmetic that overflows Int is a render error; Ruby integers grow without bound."
 }
 ```
 
-Every entry today is a case whose error Shopify raises while *rendering*: a filter given the wrong number of arguments, a `for` loop whose `limit` is not a number, a range whose bounds are not integers, a comparison between a string and a number. A parse-only run cannot fail on those, so they wait for the rendering runner.
+`fails` is `"parse"` or `"render"` for a case that throws at that stage, and is left out for one that renders, but not what Shopify renders. A case is listed only for a *deliberate difference*: a behaviour this library chooses not to copy, from the table under *Deliberate differences* below or from the filters' own differences in <doc:Filters>, and the reason names it. Anything else that fails is a bug to fix, not to list.
 
-Read an entry's reason as the category of difference:
-
-- **Render time**: the behaviour is the same as Shopify's; it just cannot be observed before rendering. These entries leave the list when the rendering runner lands.
-- **A deliberate difference**: a behaviour this library chooses not to copy, with the reason it does not. They are listed below, under *Deliberate differences*. None is exercised by a case the parse-only runner checks, so none is in the list yet; each joins it when the rendering runner meets a case that shows it. The filters' own differences are listed in <doc:Filters>.
-
-A test fails when a listed case starts passing, so the list cannot outlive what it excuses.
+The list is empty today: no Golden Liquid case exercises a deliberate difference. A test fails when a listed case starts passing, or fails at another stage than its entry says, so the list cannot outlive what it excuses.
 
 ### Defaults that differ from Shopify
 
