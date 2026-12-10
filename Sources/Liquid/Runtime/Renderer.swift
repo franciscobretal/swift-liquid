@@ -40,7 +40,9 @@ final class Renderer {
                 message: "The UTC offset \(options.utcOffset) is beyond ±\(RenderOptions.maxUTCOffset) seconds",
                 location: nil)
         }
-        let context = FilterContext(limits: limits, now: options.now ?? WallClock.now(), utcOffset: options.utcOffset)
+        let context = FilterContext(
+            limits: limits, now: options.now ?? WallClock.now(), utcOffset: options.utcOffset,
+            outputEscaping: template.environment.outputEscaping)
         let deadline = effectiveDeadline(options.deadline, maxDuration: limits.maxRenderDuration)
         let renderer = Renderer(
             environment: template.environment, globals: globals,

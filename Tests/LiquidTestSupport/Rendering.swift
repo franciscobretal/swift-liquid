@@ -27,7 +27,7 @@ public enum Rendering {
     ) -> Environment {
         Environment(
             limits: limits, syntax: mode, undefined: undefined, outputEscaping: escaping,
-            filters: TestEnvironments.filters + filters, partials: Partials(partials), allowsInclude: allowsInclude)
+            filters: filters, partials: Partials(partials), allowsInclude: allowsInclude)
     }
 
     /// The output of `source` rendered with `globals` in `environment`.

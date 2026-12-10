@@ -57,7 +57,7 @@ See <doc:ErrorsAndLocations> for every kind of error and how locations are count
 
 ### Add a filter
 
-The standard filters are not built yet, so ``Environment/init(limits:syntax:undefined:outputEscaping:filters:partials:allowsInclude:)`` starts with none, and in ``SyntaxMode/strict`` a template that uses one fails with ``LiquidError/Kind/undefinedFilter``. A ``Filter`` you pass to the environment is resolved when a template is parsed:
+Every environment has the standard filters, from `abs` to `where`, which <doc:Filters> describes. Add your own by passing them to ``Environment/init(limits:syntax:undefined:outputEscaping:filters:partials:allowsInclude:)``; one with a standard filter's name replaces it. Filters are resolved when a template is parsed, so in ``SyntaxMode/strict`` a template that uses a filter the environment does not define fails with ``LiquidError/Kind/undefinedFilter``:
 
 ```swift
 let slugify = Filter(name: "slugify") { input, _ in

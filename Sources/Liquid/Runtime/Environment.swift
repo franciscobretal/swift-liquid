@@ -16,7 +16,8 @@
 /// ``OutputEscaping/html``. The last two differ from Shopify; `Environment(syntax: .lax, outputEscaping: .none)`
 /// behaves as Shopify does.
 ///
-/// The standard filters are not built yet, so an environment defines only the filters passed to it.
+/// Every environment defines the standard filters, which <doc:Filters> describes; a filter passed to it with a
+/// standard filter's name replaces that filter.
 public struct Environment: Sendable {
     /// The bounds every parse and render runs within.
     public private(set) var limits: LiquidLimits

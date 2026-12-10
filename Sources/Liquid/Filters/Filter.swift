@@ -44,6 +44,16 @@ public struct Filter: Sendable {
     /// Whether this stands for a filter the environment does not define, kept in lax mode and returning its input.
     package let isUndefined: Bool
 
+    /// The function of a filter that reports the work it does: it adds to `work` the bytes it reads, before it
+    /// returns and before it throws, and the renderer charges them to the render's score.
+    package typealias MeteredFunction =
+        @Sendable (
+            _ input: LiquidValue, _ arguments: FilterArguments, _ context: FilterContext, _ work: inout Int
+        ) throws -> LiquidValue
+
+    /// The metered function of a standard filter; `nil` for a host's filter, charged by what it returns alone.
+    package let metered: MeteredFunction?
+
     /// Creates a filter that reads the render's ``FilterContext``.
     ///
     /// - Parameters:
@@ -62,10 +72,23 @@ public struct Filter: Sendable {
         self.init(name: name, isUndefined: false) { input, arguments, _ in try function(input, arguments) }
     }
 
+    /// Creates a filter that reports the work it does, for the standard filters. ``function`` runs it without the
+    /// report.
+    package init(name: String, metered: @escaping MeteredFunction) {
+        self.name = name
+        self.function = { input, arguments, context in
+            var work = 0
+            return try metered(input, arguments, context, &work)
+        }
+        self.isUndefined = false
+        self.metered = metered
+    }
+
     private init(name: String, isUndefined: Bool, function: @escaping Function) {
         self.name = name
         self.function = function
         self.isUndefined = isUndefined
+        self.metered = nil
     }
 
     static func undefined(named name: String) -> Filter {

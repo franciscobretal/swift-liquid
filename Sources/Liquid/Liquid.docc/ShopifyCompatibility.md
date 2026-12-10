@@ -18,6 +18,8 @@ The conformance runner is **parse-only** for now; rendering every case and compa
 
 More than a thousand cases run, and every one outside the skip list passes.
 
+Every filter case, more than six hundred of them, is also rendered, with ``OutputEscaping/none``: each must give Shopify's output, or fail where Shopify fails.
+
 ### The skip list
 
 A case that does not pass is listed in `Tests/ConformanceTests/Resources/skip-list.json`, with a reason:
@@ -29,12 +31,12 @@ A case that does not pass is listed in `Tests/ConformanceTests/Resources/skip-li
 }
 ```
 
-Every entry today is a case whose error Shopify raises while *rendering*: a filter given the wrong number of arguments, a `for` loop whose `limit` is not a number, a range whose bounds are not integers, a comparison between a string and a number. A parse-only run cannot fail on those, so they wait for the rendering runner and the standard filters.
+Every entry today is a case whose error Shopify raises while *rendering*: a filter given the wrong number of arguments, a `for` loop whose `limit` is not a number, a range whose bounds are not integers, a comparison between a string and a number. A parse-only run cannot fail on those, so they wait for the rendering runner.
 
 Read an entry's reason as the category of difference:
 
-- **Render time**: the behaviour is the same as Shopify's; it just cannot be observed before rendering. These entries leave the list as the rendering runner and the standard filters land.
-- **A deliberate difference**: a behaviour this library chooses not to copy, with the reason it does not. They are listed below, under *Deliberate differences*. None is exercised by a case the parse-only runner checks, so none is in the list yet; each joins it when the rendering runner meets a case that shows it.
+- **Render time**: the behaviour is the same as Shopify's; it just cannot be observed before rendering. These entries leave the list when the rendering runner lands.
+- **A deliberate difference**: a behaviour this library chooses not to copy, with the reason it does not. They are listed below, under *Deliberate differences*. None is exercised by a case the parse-only runner checks, so none is in the list yet; each joins it when the rendering runner meets a case that shows it. The filters' own differences are listed in <doc:Filters>.
 
 A test fails when a listed case starts passing, so the list cannot outlive what it excuses.
 

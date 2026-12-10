@@ -2,15 +2,9 @@ import Liquid
 
 /// Environments and helpers the test targets share.
 public enum TestEnvironments {
-    /// Filters the tests use, standing in for the standard set until it exists.
-    public static let filters: [Filter] = [
-        "upcase", "downcase", "append", "default", "truncate", "date", "size", "join", "escape", "plus",
-    ]
-    .map { name in Filter(name: name) { input, _ in input } }
-
-    /// An environment in `mode` with the test filters.
+    /// An environment in `mode`, with the standard filters.
     public static func environment(_ mode: SyntaxMode = .strict, limits: LiquidLimits = .default) -> Environment {
-        Environment(limits: limits, syntax: mode, filters: filters)
+        Environment(limits: limits, syntax: mode)
     }
 
     /// Parses `source` in `mode` and dumps its tree.

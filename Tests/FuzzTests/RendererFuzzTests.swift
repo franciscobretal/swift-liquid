@@ -73,7 +73,7 @@ struct RendererFuzzTests {
     @Test(arguments: [SyntaxMode.lax, .strict], [OutputEscaping.none, .html])
     func randomTemplatesWithRandomData(mode: SyntaxMode, escaping: OutputEscaping) {
         let environment = Environment(
-            limits: Self.limits, syntax: mode, outputEscaping: escaping, filters: TestEnvironments.filters,
+            limits: Self.limits, syntax: mode, outputEscaping: escaping,
             partials: Self.partials)
         var generator = SplitMix64(seed: 0xF00D)
         for _ in 0..<1_500 {
@@ -89,7 +89,7 @@ struct RendererFuzzTests {
 
     @Test func mutatedRealisticTemplates() {
         let environment = Environment(
-            limits: Self.limits, syntax: .lax, filters: TestEnvironments.filters, partials: Self.partials)
+            limits: Self.limits, syntax: .lax, partials: Self.partials)
         let seeds = [
             "{% for a in b limit: 2 %}{% if a.x == 1 and a.y %}{{ a }}{% else %}{% cycle 'x', 'y' %}{% endif %}{% endfor %}",
             "{% case a %}{% when 1, 2 or 3 %}{% render 'p' with a as y, k: 1 %}{% else %}{{ b[0] }}{% endcase %}",

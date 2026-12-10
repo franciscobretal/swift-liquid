@@ -1,0 +1,109 @@
+/// The work one filter call does reading values, in bytes.
+///
+/// Two kinds of reading are counted, and both are reported to the renderer, which charges them to the render's score
+/// at its rate for text (``LiquidValue/textCost(_:)``), so a template that calls a filter many times pays for what each
+/// call reads:
+///
+/// - Reading the input and the arguments as text is recorded as it happens, with no limit of its own: the values
+///   were within the limits when they were built.
+/// - Work done per element, in comparing, hashing or searching, is also limited to ``LiquidLimits/maxAssignBytes``
+///   per call. An array can hold many references to one large value at no cost to the limit, so a filter that reads
+///   10,000 references to a 1 MiB string reads 10 GiB, and fails instead.
+final class WorkBudget {
+    private let name: String
+    private let limit: Int
+    private var remaining: Int
+    /// The bytes read so far, of both kinds.
+    private(set) var spent = 0
+
+    init(name: String, limit: Int) {
+        self.name = name
+        self.limit = limit
+        self.remaining = limit
+    }
+
+    /// Records `bytes` read as text, without a limit of their own.
+    func record(_ bytes: Int) {
+        spent = spent.addingReportingOverflow(bytes).overflow ? Int.max : spent + bytes
+    }
+
+    /// Charges `bytes` of per-element work, throwing the limit error when the budget is spent.
+    func charge(_ bytes: Int) throws {
+        guard bytes <= remaining else {
+            record(remaining)
+            remaining = 0
+            throw Self.exhausted(name, limit: limit)
+        }
+        remaining -= bytes
+        record(bytes)
+    }
+
+    /// The error of a call whose per-element work passed ``LiquidLimits/maxAssignBytes``.
+    static func exhausted(_ filter: String, limit: Int) -> LiquidError {
+        LiquidError(
+            kind: .limitExceeded(.assignBytes),
+            message: "'\(filter)' read more than the limit of \(limit) bytes from its values", location: nil)
+    }
+
+    /// Charges the work of reading all of `value`: the bytes of its strings and keys, and the memory of every value
+    /// in it, nested arrays, objects and drops included, as each is put aside to be read.
+    ///
+    /// The walk is iterative and bounded three ways: by the budget, which every value put aside is charged to before
+    /// it is stored; by ``LiquidValue/maxTraversalDepth``, past which it fails as inspection does; and by expanding
+    /// each drop once, so a drop that stands for references to itself is read once.
+    func charge(reading value: LiquidValue) throws {
+        var walk = Walk(budget: self)
+        try walk.read(value)
+    }
+
+    /// One walk over a value: the values still to read, with their depth, and the drops already expanded.
+    private struct Walk {
+        let budget: WorkBudget
+        var pending: [(value: LiquidValue, depth: Int)] = []
+        var expanded = Set<AnyLiquidDrop>()
+
+        mutating func read(_ value: LiquidValue) throws {
+            try put(value, depth: 0)
+            while let (next, depth) = pending.popLast() {
+                switch next {
+                case .string(let text), .safe(let text): try budget.charge(text.utf8.count)
+                case .array(let elements): try put(elements, depth: depth + 1)
+                case .object(let object): try put(object, depth: depth + 1)
+                case .drop(let drop): try expand(drop, depth: depth)
+                default: continue
+                }
+            }
+        }
+
+        private mutating func put(_ value: LiquidValue, depth: Int) throws {
+            guard depth <= LiquidValue.maxTraversalDepth else {
+                throw FilterError.render(ValueTraversalFailure.tooDeep.message)
+            }
+            try budget.charge(MemoryLayout<LiquidValue>.stride)
+            pending.append((value, depth))
+        }
+
+        private mutating func put(_ elements: [LiquidValue], depth: Int) throws {
+            for element in elements {
+                try put(element, depth: depth)
+            }
+        }
+
+        private mutating func put(_ object: LiquidObject, depth: Int) throws {
+            for pair in object {
+                try budget.charge(pair.key.utf8.count)
+                try put(pair.value, depth: depth)
+            }
+        }
+
+        private mutating func expand(_ drop: AnyLiquidDrop, depth: Int) throws {
+            guard expanded.insert(drop).inserted, let standIn = drop.base.toLiquid() else {
+                return
+            }
+            if case .drop = standIn {
+                return
+            }
+            try put(standIn, depth: depth + 1)
+        }
+    }
+}

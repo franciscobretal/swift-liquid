@@ -19,7 +19,7 @@ Both ``Environment`` and ``Template`` are `Sendable` values that never change af
 
 The library is built for templates that come from somewhere other than your own code: written by the people who use your application, stored in a database, or loaded from a repository you do not control. Two defaults follow from that and differ from Shopify: parsing is ``SyntaxMode/strict``, and output is ``OutputEscaping/html``. <doc:ShopifyCompatibility> explains both.
 
-> Note: This is a release before 0.1. Parsing, rendering with every standard tag, partials, escaping, values, limits, errors and syntax modes are complete. The standard filters, the rest of the extension API and template analysis are not built yet; their articles are added as they land.
+> Note: This is a release before 0.1. Parsing, rendering with every standard tag, partials, escaping, values, limits, errors, syntax modes and the standard filters are complete. The rest of the extension API and template analysis are not built yet; their articles are added as they land.
 
 ## Topics
 
@@ -63,11 +63,15 @@ The library is built for templates that come from somewhere other than your own 
 - ``UndefinedMode``
 - ``OutputEscaping``
 
-### Extending
+### Filtering values
 
+- <doc:Filters>
 - ``Filter``
 - ``FilterArguments``
 - ``FilterContext``
+
+### Extending
+
 - ``LiquidTag``
 - ``LiquidNode``
 - ``PartialSource``

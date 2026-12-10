@@ -6,13 +6,15 @@ extension LiquidValue {
     package var assignCost: Int {
         switch self {
         case .string(let text), .safe(let text): text.utf8.count
-        case .array(let elements): Self.cost(ofElements: elements.count)
-        case .object(let object): Self.cost(ofElements: object.count)
+        case .array(let elements): Self.assignCost(ofElements: elements.count)
+        case .object(let object): Self.assignCost(ofElements: object.count)
         default: 0
         }
     }
 
-    private static func cost(ofElements count: Int) -> Int {
+    /// What an array or object of `count` elements counts against ``LiquidLimits/maxAssignBytes``: the memory of
+    /// its elements, each counted as one value, or `Int.max` when that does not fit an `Int`.
+    package static func assignCost(ofElements count: Int) -> Int {
         let (bytes, overflow) = count.multipliedReportingOverflow(by: MemoryLayout<LiquidValue>.stride)
         return overflow ? Int.max : bytes
     }
