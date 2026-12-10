@@ -12,7 +12,7 @@
 </div>
 
 > [!IMPORTANT]
-> **Status: before 0.1.** Parsing and rendering work: every standard tag and expression, partials, HTML escaping, the three syntax modes, errors and warnings with line and column, every limit, `LiquidValue` and JSON read in document order. The standard filters and the extension API (custom filters, tags, blocks, drops and partial sources) are complete. Template analysis is being built ([roadmap](#roadmap)). The API may change until 0.1.
+> **Status: before 0.1.** Parsing and rendering work: every standard tag and expression, partials, HTML escaping, the three syntax modes, errors and warnings with line and column, every limit, `LiquidValue` and JSON read in document order. The standard filters, the extension API (custom filters, tags, blocks, drops and partial sources) and template analysis are complete ([roadmap](#roadmap)). The API may change until 0.1.
 
 ## Contents
 
@@ -26,6 +26,7 @@
 - [Data](#data)
 - [Filters](#filters)
 - [Extending](#extending)
+- [Analysis](#analysis)
 - [Compatibility](#compatibility)
 - [Performance](#performance)
 - [Requirements](#requirements) · [Documentation](#documentation) · [Roadmap](#roadmap) · [Contributing](#contributing) · [Security](#security) · [License](#license)
@@ -54,6 +55,7 @@ Parsing checks the whole template and reports every problem with its location, s
 | **Shopify-compatible** | The target is Shopify Liquid 5, measured by the [Golden Liquid](https://github.com/jg-rp/golden-liquid) suite and Shopify's [liquid-spec](https://github.com/Shopify/liquid-spec). Every case that does not pass is listed with its reason. |
 | **Safe output** | HTML escaping of every `{{ }}` is the default, with a `.safe` value for HTML you have already sanitized. |
 | **Extensible** | Custom filters, tags, blocks, drops and partial sources, with names checked when the environment is built, and every custom tag held to the same limits as the standard ones. |
+| **Inspectable** | `analyze` lists the variables, filters, tags and partials a template uses, following its partials, before it ever renders, and a visitor walks the syntax tree for checks of your own. |
 | **Built for concurrency** | `Environment` and `Template` are immutable and `Sendable`. Parse once, share the template, use it from any task. |
 | **No dependencies** | One module, Swift 6 language mode, strict concurrency, Linux and Apple platforms. |
 
@@ -297,18 +299,33 @@ let output = try template.render(["product": ["title": "Hat"]])
 
 A `LiquidBlock` is a tag with a body, `{% repeat 3 %}…{% else %}…{% endrepeat %}`, whose node renders its bodies as often as it needs. Everything a node does through its context counts against the render's limits: the output size, the render score, the deadline, loop iterations, assignments and nesting, so a template cannot use your tags to escape them. A tag whose name is taken, by a standard tag or another of yours, is an error when the environment is built. Drops (`LiquidDrop`) and partial sources (`PartialSource`) complete the extension points; the *Extending* article of the documentation covers all five.
 
-<details>
-<summary>Planned for 0.1: checking a template before accepting it</summary>
+## Analysis
 
-<!-- untested: planned for 0.1, analysis is milestone 7 -->
+`analyze` reads a template without rendering it: the variables it reads, split into globals the host must pass and locals the template sets itself (with Shopify's scoping for `assign`, loops, `render` and `include`), the filters and tags it uses, and every partial with its arguments. Following partials loads them from the partial source and analyses them where they render, within the environment's limits:
+
 ```swift
-let report = template.analyze(followingPartials: true)
-report.globals      // ["post.title", "post.tags", …]
-report.partials     // [render "byline" (author: post.author), …]
-report.filters      // ["excerpt", …]
+struct Snippets: PartialSource {
+    let sources: [String: String]
+
+    func partial(named name: String) throws -> PartialContent? {
+        sources[name].map(PartialContent.source)
+    }
+}
+
+let environment = Environment(partials: Snippets(sources: ["byline": "By {{ author.name }}"]))
+let post = try environment.parse(
+    "<h1>{{ post.title | escape }}</h1>{% for tag in post.tags %}{{ tag }}{% endfor %}{% render 'byline', author: post.author %}",
+    name: "post")
+let report = post.analyze(followingPartials: true)
+let globals = report.globals.map(\.lookup.description)
+// globals == ["post.title", "post.tags", "post.author"]
+let arguments = report.partials.map { "\($0.name ?? "?")(\($0.arguments.map(\.name).joined(separator: ", ")))" }
+// arguments == ["byline(author)"]
+let filters = report.filters.map(\.name)
+// filters == ["escape"]
 ```
 
-</details>
+A partial that cannot be followed is listed in `report.problems` rather than thrown. Custom tags take part with no extra code, and a `TemplateVisitor` walks the syntax tree for checks of your own; the *Analysis* article of the documentation covers both.
 
 ## Compatibility
 
@@ -360,7 +377,7 @@ Every pull request is checked against a regression: allocation counts must stay 
 | [4. Standard filters](https://github.com/franciscobretal/swift-liquid/issues/3) | done |
 | [5. Conformance](https://github.com/franciscobretal/swift-liquid/issues/4) | done: Golden Liquid and liquid-spec |
 | [6. Extension API](https://github.com/franciscobretal/swift-liquid/issues/5) | done |
-| [7. Static analysis](https://github.com/franciscobretal/swift-liquid/issues/6) | planned |
+| [7. Static analysis](https://github.com/franciscobretal/swift-liquid/issues/6) | done |
 | [8. Hardening](https://github.com/franciscobretal/swift-liquid/issues/7) | planned |
 | [9. Performance](https://github.com/franciscobretal/swift-liquid/issues/8) | benchmarks and the regression guard done; the profiling pass is next |
 | [10. 0.1 release](https://github.com/franciscobretal/swift-liquid/issues/9) | planned |

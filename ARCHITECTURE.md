@@ -29,12 +29,12 @@ One SwiftPM product, `Liquid`, one module, **no dependencies**. A single module 
 | Folder | Holds |
 |---|---|
 | `Values/` | `LiquidValue`, `LiquidDrop`, truthiness, equality, comparison, conversion to output |
-| `Syntax/` | `TemplateLocation`, `Token`, `Lexer`, `Parser`, `Expression`, `Node` (the AST, internal until the visitor) |
+| `Syntax/` | `TemplateLocation`, `Token`, `Lexer`, `Parser`, `Expression`, `Node` (the AST, internal; analysis shows it through `SyntaxNode`) |
 | `Runtime/` | `Environment`, `Template`, `Renderer`, `RenderState` (scopes, counters), `OutputBuffer`, `LiquidLimits`, `LiquidError` |
 | `Tags/` | Each standard tag: its parsing and its rendering, one file per tag |
 | `Filters/` | Standard filters by group: `StringFilters`, `ArrayFilters`, `MathFilters`, `HTMLFilters`, `URLFilters`, `DateFilters` |
 | `Extensions/` | The public protocols for custom tags, blocks, filters and partial sources |
-| `Analysis/` | `TemplateAnalysis`, the analyzer and the public AST visitor |
+| `Analysis/` | `TemplateAnalysis`, the analyzer, the syntax walker and the public visitor (`TemplateVisitor`, `SyntaxNode`) |
 
 Tests: `Tests/LiquidTests` (unit, per component) and `Tests/ConformanceTests` (Golden Liquid and Shopify's liquid-spec, vendored at pinned commits with their licences, liquid-spec converted to JSON by `scripts/convert-liquid-spec`, and a `skip-list.json` of named cases and reasons). Benchmarks live in a separate package under `Benchmarks/` so the library itself never gains a dependency.
 
@@ -100,7 +100,7 @@ public enum LiquidValue: Sendable, Hashable {
 - A filter is a function `(input, FilterArguments, FilterContext) throws -> LiquidValue`. A standard filter that reads drops, as `map` and `where` do, charges each read as it happens against the score and deadline the renderer hands it, so it stops mid-call. The `FilterContext` carries the render's effective limits, so a filter checks a value sized by its input against `maxAssignBytes` before it allocates, and the render's `now` and UTC offset, so date filters never read the system clock or a time zone database. A filter that needs none of it is written with the two-parameter initialiser.
 - The AST is a tree of `Node` values: an enum with one case per standard tag and `.custom(CustomNode)` for extension tags and blocks, which holds the host's `any LiquidNode` and the tag's offset. Standard tags are enum cases rather than protocol conformances because the switch is cheaper on the hot path; cases with large payloads are `indirect`, so a node is at most 64 bytes. Comments and `doc` leave no node.
 - Extension tags read their markup with the public `TagParser`, a cursor over the same expression grammar, lax recovery and filter resolution the standard tags use: `parseExpression`, `parseFilteredExpressionToEnd`, `parseConditionToEnd`, `parseKeywordArgument`, `parseWord`, `consume`, `expectEnd` and `warn`. The `parse…ToEnd` reads and `parseExpression` move the cursor forward or throw; `consume`, `parseWord` and `parseKeywordArgument` read nothing when what they look for is not next, so a host loop must read or throw on each turn. One that does not is ended: `isAtEnd` answers `true` after 16 answers in a row at one position, and `expectEnd` reports what is left. Outside strict mode, `parseExpression` remembers where the strict grammar last failed and reads up to there the lax way at once, so a markup of many expressions is read in linear time. What it returns (`LiquidExpression`, `LiquidBody`) is opaque, so the AST stays internal. A custom block (`LiquidBlock`) is pushed on the parser's stack like a standard block, its body divided at the clauses it declares, and the host's `parse` runs when the end tag is reached, with the opening markup, the body and the clauses. The `CustomNode` also keeps every expression the tag's parsers handed out and its bodies, so analysis can see inside a node whose type it does not know. A custom block is blank, letting an enclosing block drop whitespace, when all its bodies are, as Ruby's `Block#blank?`; a custom tag never is.
-- The AST is **internal** (`package` access, for the library's own test targets) until the public visitor lands with analysis, so its shape can still change without a breaking release.
+- The AST stays **internal** (`package` access, for the library's own test targets), so its shape can change without a breaking release. Hosts see it through analysis's public view, `SyntaxNode`, whose enumerations may gain cases.
 
 ## Rendering
 
@@ -135,13 +135,20 @@ Shopify Liquid never escapes output, because a merchant's own data is trusted. A
 
 ## Analysis
 
-`template.analyze(followingPartials:)` returns a `TemplateAnalysis`:
+`template.analyze(followingPartials:)` returns a `TemplateAnalysis`, without rendering and without throwing:
 
-- **variables**: every path read (`article.title`, `settings.colors.primary`), with locations, split into **globals** (roots not assigned inside the template) and **locals**;
-- **filters** and **tags** used, with locations;
-- **partials**: every `render`/`include`, with its kind, its name (a literal, or marked dynamic), and **its arguments** as expression summaries, so a host can check them against a declared schema.
+- **variables**: every path read (`article.title`, `settings.colors.primary`, `pages[…].title`), as a `VariableLookup` of `PathComponent`s (`.key`, `.index`, `.dynamic` for a key computed when rendering, whose own reads are listed separately), each located at the tag, clause or output that reads it and marked **global** (the host passes it) or **local** (the template set it before the read). The scoping is the renderer's: `assign` and `capture` write the outermost scope, so a variable assigned anywhere before a read, in any branch, is local, and a read before the assignment is global; `for` and `tablerow` make their variable and loop object local in their body only; the first `increment` or `decrement` of a name reads the global it starts from; `render` starts an isolated scope of its arguments and bound value (and `forloop` for `for`); `include` pushes a scope of its arguments and bound value onto the caller's, sees the caller's variables, assigns into them, and without `with` or `for` reads the variable named like the partial; a lookup whose variable is computed counts as global;
+- **filters** and **tags** used, with locations (custom ones included; clauses and comments are not tags);
+- **partials**: every `render`/`include`, with its kind, its name (a literal, or `nil` when computed), its `with`/`for` binding, its `as` alias and **its arguments** as `ExpressionSummary` values (kind, filter names, variables read), so a host can check them against a declared schema;
+- **problems**: the partials analysis could not follow when following them (not found, the source threw or the partial does not parse, a computed name, a limit), each an `AnalysisProblem` located at the tag. An empty list means the analysis is complete.
 
-It is built on a public visitor over the AST (`ASTVisitor`), which custom nodes take part in through `LiquidNode.children` and `LiquidNode.analyze(into:)`.
+Each entry is listed once, in the order the template reaches it. Following a partial loads it once per analysis through the environment's `PartialSource`, parses source with the environment, and analyses it where it renders, in the scope it renders in, its entries located under the name it was loaded by. A partial being analysed is not entered again (cycles end), a `render` partial reached again with the same argument names is not analysed again, and an `include` is analysed each time, since its scope differs. Following is bounded by the environment's limits: partials nest at most `maxPartialDepth` deep, and every walk step, 32 bytes of text, partial-source call and 4 bytes of partial source parsed scores a point, no partial being followed once the score reaches `maxRenderScore`. The template itself is always analysed whole; its size is bounded when it is parsed.
+
+The analyzer drives `SyntaxWalker`, which walks the tree on an explicit stack of frames, partials included, so analysis takes constant native stack whatever the nesting; only the conversion of one expression recurses, within `maxParseDepth`. Scope changes are actions placed among a node's children (push the loop scope before a `for` body, pop it before `else`, assign after a `capture` body), which the public walk skips. Locations are resolved as the walk reaches them, with one `LocationResolver` per template.
+
+The public visitor, `template.walk(&visitor)` with a `TemplateVisitor` (`visit` returning `.visitChildren` or `.skipChildren`, then `leave`), shows each node as a `SyntaxNode`: its kind (text, output, tag, clause), name, location, the `ExpressionSummary`s it evaluates, the variable it names (`variableName`), and for a custom tag the host's `LiquidNode` (`customNode`). A block's clauses (`elsif`, `else`, `when`, a custom block's own) are child nodes holding their branch. A walk covers one template and knows no scopes.
+
+Custom nodes take part through `LiquidNode.analyze(into: inout NodeAnalysis)`, whose default reads every expression the tag's parsers returned and analyses every body (`analyzeRecordedParts()`), from what the `CustomNode` recorded. A node overrides it to add meaning, `read`, `assign` and `analyze(body, with: names)` in render order; whatever the override leaves out is analysed after it, so it cannot hide part of a template. There is no `LiquidNode.children`: a node's bodies all come from its parser and are recorded, so the visitor knows them without the host.
 
 ## Rules for the code
 
