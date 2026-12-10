@@ -46,6 +46,7 @@ extension Renderer {
         let text = endAside()
         state.offset = node.sourceOffset
         try chargeAssignment(text.utf8.count)
+        try chargeName(node.name)
         state.frames[0].variables[node.name] = state.escapesHTML ? .safe(text) : .string(text)
     }
 }

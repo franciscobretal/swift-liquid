@@ -62,11 +62,21 @@ extension Renderer {
     func renderCycle(_ node: CycleNode) throws {
         try enter(node.sourceOffset)
         let key = try cycleKey(node)
+        try chargeHashing(of: key)
         let position = state.registers.cycles[key] ?? 0
         if node.values.indices.contains(position) {
             try writeValue(try evaluate(node.values[position]))
         }
         state.registers.cycles[key] = position + 1 < node.values.count ? position + 1 : 0
+    }
+
+    /// Finding and storing a position hashes its key, which for a group or literal values is text as long as they
+    /// are: 50,000 literal values made each run of the tag take almost a millisecond.
+    private func chargeHashing(of key: CycleKey) throws {
+        switch key {
+        case .group(_, let text), .literals(let text): try charge(LiquidValue.textCost(text.utf8.count))
+        case .tag: return
+        }
     }
 
     private func cycleKey(_ node: CycleNode) throws -> CycleKey {

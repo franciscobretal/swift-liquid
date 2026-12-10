@@ -35,6 +35,7 @@ extension Renderer {
     func assignCustom(_ value: LiquidValue, to name: String) throws {
         try countNode()
         try chargeAssignment(value.assignCost)
+        try chargeName(name)
         state.frames[0].variables[name] = value
     }
 

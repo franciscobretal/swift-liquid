@@ -98,6 +98,7 @@ extension Renderer {
     private func startRender(_ node: PartialNode) throws -> PartialCall {
         try enter(node.sourceOffset)
         let name = try partialName(node.name, tag: "render")
+        try chargeName(name, times: Self.nameUses)
         let partial = try loadPartial(name)
         let value = try node.binding.map { try evaluate($0.expression) } ?? .null
         let iterates = node.binding?.isFor == true && value.isCollection
@@ -170,10 +171,12 @@ extension Renderer {
             throw failure(.render, "include usage is not allowed in this context")
         }
         let name = try partialName(node.name, tag: "include")
+        try chargeName(name, times: Self.nameUses)
         let partial = try loadPartial(name)
         let value = try node.binding.map { try evaluate($0.expression) } ?? (try variable(named: name))
         state.frames.append(Frame())
         for argument in node.arguments {
+            try chargeName(argument.name)
             state.frames[state.frames.count - 1].variables[argument.name] = try evaluate(argument.value)
         }
         return PartialCall(
@@ -191,7 +194,10 @@ extension Renderer {
     }
 
     private func evaluate(_ arguments: [KeywordArgument]) throws -> [(String, LiquidValue)] {
-        try arguments.map { ($0.name, try evaluate($0.value)) }
+        try arguments.map { argument in
+            try chargeName(argument.name)
+            return (argument.name, try evaluate(argument.value))
+        }
     }
 
     /// The partial's name: a literal, or for `include`, a variable holding a string, safe or not, since a name
@@ -217,9 +223,8 @@ extension Renderer {
         return signal
     }
 
-    /// Enters the partial, scoring a point per ``sourceBytesPerPoint`` bytes of its source each time: setting up
-    /// its scope and walking its nodes cost in proportion to its size, however few of them render, so a template
-    /// that renders small partials many times over is bounded by the score as one that renders large ones.
+    /// Enters the partial, scoring ``partialEntryCost`` points each time for setting up its scope, so a template
+    /// that renders a partial many times over is bounded by the score however little each entry renders.
     @inline(never)
     private func enterPartial(_ partial: Template, name: String) throws -> (Template, Int) {
         try checkPartialDepth()
@@ -284,8 +289,15 @@ extension Renderer {
     static let sourceBytesPerPoint = 4
 
     /// The name a partial's value is passed under by default: the last part of its path.
+    /// How many times a call reads its partial's name whole: to find the loaded partial, to find and bind the
+    /// alias it is bound to, and to record it on the stack of partials.
+    static let nameUses = 4
+
     static func lastComponent(of name: String) -> String {
-        name.split(separator: "/", omittingEmptySubsequences: false).last.map(String.init) ?? name
+        guard let slash = name.utf8.lastIndex(of: UInt8(ascii: "/")) else {
+            return name
+        }
+        return String(name[name.utf8.index(after: slash)...])
     }
 }
 

@@ -4,6 +4,7 @@ extension Renderer {
     /// counters live beside the globals. Assigned variables of the same name are separate.
     func renderCounter(_ node: CounterNode, increments: Bool) throws {
         try enter(node.sourceOffset)
+        try chargeName(node.name, times: 3)
         let current = state.counters[node.name] ?? initialCounter(node.name)
         let (next, overflow) =
             increments ? current.addingReportingOverflow(1) : current.subtractingReportingOverflow(1)

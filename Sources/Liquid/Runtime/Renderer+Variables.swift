@@ -46,6 +46,7 @@ extension Renderer {
     /// Each scope searched is a hash lookup, so a read deep inside nested loops and partials costs in proportion to
     /// their depth, and scores so past ``freeScopes``.
     private func find(_ name: String) throws -> Reached? {
+        try chargeName(name, times: state.frames.count + 2)
         var searched = 0
         for frame in state.frames.reversed() {
             if let value = frame.variables[name] {
@@ -63,6 +64,17 @@ extension Renderer {
             return .value(.int(counter))
         }
         return globals[name].map(Reached.value)
+    }
+
+    /// Scores the hashing of a name from the template `times` over, as text read: a name is hashed whole each time
+    /// it is looked up or stored, and a template may name a variable, counter, loop variable or partial with up to
+    /// ``LiquidLimits/maxSourceBytes`` of text. A name shorter than ``LiquidValue/textBytesPerPoint`` costs nothing.
+    func chargeName(_ name: String, times: Int = 1) throws {
+        let cost = LiquidValue.textCost(name.utf8.count)
+        guard cost > 0 else {
+            return
+        }
+        try charge(cost.multipliedReportingOverflow(by: times).overflow ? Int.max : cost * times)
     }
 
     /// How many scopes a variable lookup searches before the rest score: a read inside a loop, or a loop and an

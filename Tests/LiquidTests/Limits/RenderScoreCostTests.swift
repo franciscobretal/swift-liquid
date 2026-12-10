@@ -79,7 +79,7 @@ struct RenderScoreCostTests {
             error = Rendering.error("{% for i in (1..1000) %}{% assign n = s | size %}{% endfor %}", ["s": big])
         }
         #expect(error?.kind == .limitExceeded(.renderScore))
-        #expect(elapsed < .seconds(LimitTiming.budget), "took \(elapsed)")
+        #expect(elapsed < .seconds(LimitTiming.textBudget), "took \(elapsed)")
     }
 
     /// A filter that reads a collection as text writes its inspection a character at a time; calls on an array of
@@ -97,6 +97,67 @@ struct RenderScoreCostTests {
                 "{% for i in (1..1000) %}{% assign t = a | split: 'x' %}{% endfor %}", ["a": million])
         }
         #expect(error?.kind == .limitExceeded(.renderScore))
-        #expect(elapsed < .seconds(LimitTiming.budget * 2), "took \(elapsed)")
+        #expect(elapsed < .seconds(LimitTiming.textBudget), "took \(elapsed)")
+    }
+
+    /// A `cycle` without a group finds its position by the text of its literal values, hashed on every run: with
+    /// 50,000 values, 100,000 runs took 88 s in a release build with no limit reached.
+    @Test func aCycleScoresTheTextOfItsKey() throws {
+        let short = try #require(Scoring.score(of: "{% cycle 'a', 'b' %}"))
+        let values = (0..<1_000).map { "'v\($0)'" }.joined(separator: ", ")
+        let long = try #require(Scoring.score(of: "{% cycle \(values) %}"))
+        #expect(long - short >= values.utf8.count / 32 - 1)
+        let huge = (0..<50_000).map { "'v\($0)'" }.joined(separator: ", ")
+        let clock = ContinuousClock()
+        var error: LiquidError?
+        let elapsed = clock.measure {
+            error = Rendering.error("{% for i in (1..100000) %}{% cycle \(huge) %}{% endfor %}")
+        }
+        #expect(error?.kind == .limitExceeded(.renderScore))
+        #expect(elapsed < .seconds(LimitTiming.budget), "took \(elapsed)")
+    }
+
+    /// Every `for` loop records where it ended under the text of its variable and collection, hashed each time it
+    /// starts: a loop over a 500 KB literal, started 400,000 times, took two minutes in a release build.
+    @Test func aLoopScoresTheTextItIsRecordedUnder() throws {
+        let literal = String(repeating: "a", count: 3_200)
+        let short = try #require(Scoring.score(of: "{% for x in 'a' %}{% endfor %}"))
+        let long = try #require(Scoring.score(of: "{% for x in '\(literal)' %}{% endfor %}"))
+        #expect(long - short == 100)
+        let huge = String(repeating: "a", count: 500_000)
+        let clock = ContinuousClock()
+        var error: LiquidError?
+        let elapsed = clock.measure {
+            error = Rendering.error("{% for i in (1..400000) %}{% for x in '\(huge)' %}{% endfor %}{% endfor %}")
+        }
+        #expect(error?.kind == .limitExceeded(.renderScore))
+        #expect(elapsed < .seconds(LimitTiming.budget), "took \(elapsed)")
+    }
+
+    /// A name from the template is hashed whole each time it is looked up or stored. With a 500 KB name, 4,000 reads
+    /// took 2.5 s in a release build, 4,000 `render` calls 28 s, and 4,000 `increment`s 2.7 s, with no limit near.
+    @Test(arguments: [
+        "{{ NAME }}", "{% assign NAME = 1 %}", "{% capture NAME %}{% endcapture %}", "{% increment NAME %}",
+        "{% render 'NAME' %}", "{% render 'p', NAME: 1 %}", "{% include 'NAME' %}",
+        "{% for NAME in (1..2) %}{% endfor %}",
+    ])
+    func longNamesScoreTheirText(template: String) throws {
+        let partials = ["p": "", "a": "", String(repeating: "a", count: 3_200): ""]
+        let short = try #require(
+            Scoring.score(of: template.replacingOccurrences(of: "NAME", with: "a"), partials: partials))
+        let long = try #require(
+            Scoring.score(
+                of: template.replacingOccurrences(of: "NAME", with: String(repeating: "a", count: 3_200)),
+                partials: partials))
+        #expect(long - short >= 100)
+        let huge = String(repeating: "a", count: 500_000)
+        let environment = Rendering.environment(partials: ["p": "", huge: ""])
+        let source =
+            "{% for i in (1..400000) %}" + template.replacingOccurrences(of: "NAME", with: huge) + "{% endfor %}"
+        let clock = ContinuousClock()
+        var error: LiquidError?
+        let elapsed = clock.measure { error = Rendering.error(source, in: environment) }
+        #expect(error?.kind == .limitExceeded(.renderScore))
+        #expect(elapsed < .seconds(LimitTiming.textBudget), "took \(elapsed)")
     }
 }
