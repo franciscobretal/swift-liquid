@@ -47,6 +47,7 @@ extension FilterValues {
     }
 
     private static func dropElements(_ drop: AnyLiquidDrop, _ run: FilterRun) throws -> [LiquidValue] {
+        try run.readDrop()
         if let elements = drop.base.liquidElements {
             try run.check(elements: elements.count)
             return elements

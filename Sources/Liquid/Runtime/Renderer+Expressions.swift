@@ -78,6 +78,7 @@ extension Renderer {
             result = try run(call.filter, input, arguments, work: &work)
         } catch {
             try charge(LiquidValue.textCost(work))
+            try checkDeadline()
             throw located(error, at: call.sourceOffset)
         }
         try charge(LiquidValue.textCost(work))
@@ -92,7 +93,9 @@ extension Renderer {
         guard let metered = filter.metered else {
             return try filter.function(input, arguments, state.filterContext)
         }
-        return try metered(input, arguments, state.filterContext, &work)
+        var context = state.filterContext
+        context.allowance = ScoreAllowance(remainingScore: state.remainingScore, deadline: state.deadline)
+        return try metered(input, arguments, context, &work)
     }
 
     private func arguments(of call: FilterCall) throws -> FilterArguments {

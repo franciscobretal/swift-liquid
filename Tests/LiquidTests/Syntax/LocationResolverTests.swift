@@ -18,6 +18,13 @@ struct LocationResolverTests {
         #expect(resolved.allSatisfy { $0.templateName == "page" })
     }
 
+    @Test func columnsOnOneLineAreCountedFromTheNearestKnownPlace() {
+        var locations = resolver("é" + String(repeating: "ab", count: 50))
+        let offsets = [90, 80, 85, 3, 2, 100, 0, 101, 60]
+        let columns = offsets.map { locations.location(at: $0).column }
+        #expect(columns == offsets.map { $0 == 0 ? 1 : $0 })
+    }
+
     @Test func offsetsOutsideTheSourceAreClamped() {
         var locations = resolver("ab")
         #expect(locations.location(at: -4).offset == 0)

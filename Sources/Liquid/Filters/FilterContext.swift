@@ -25,6 +25,8 @@ public struct FilterContext: Sendable {
     /// The host's values for this render, from ``RenderOptions/registers``, for filters that need more than their
     /// input and arguments, such as the request's locale.
     public let registers: [String: any Sendable]
+    /// The render's score and time left, which the renderer sets before it calls a standard filter.
+    var allowance = ScoreAllowance()
 
     /// Creates a context.
     ///

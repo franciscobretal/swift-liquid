@@ -2,8 +2,8 @@
 ///
 /// The table of line starts is built the first time a location is asked for, so a parse that reports nothing never
 /// builds it. Lines are found by binary search. Columns are counted from the start of the line, or from the last
-/// location resolved on the same line when that is earlier, so resolving locations in source order costs one pass
-/// over the source in total, however long its lines.
+/// location resolved on the same line when that is nearer, before or after it, so resolving locations in source
+/// order, or each near the one before, costs one pass over the source in total, however long its lines.
 struct LocationResolver {
     private let source: [UInt8]
     private let templateName: String
@@ -40,12 +40,25 @@ struct LocationResolver {
         return low
     }
 
+    /// The column of `offset`, counted from the last location resolved when it is on the same line, forwards or
+    /// backwards, and from the start of the line otherwise or when that is nearer. The work is proportional to the
+    /// distance from the nearer of the two, so a parse that resolves each location near the one before, as a block
+    /// resolves its opening tag at its end tag, stays linear however long the line.
     private mutating func column(at offset: Int, lineStart: Int) -> Int {
-        let resumes = last.lineStart == lineStart && last.offset <= offset
-        let start = resumes ? last.offset : lineStart
-        let column =
-            (resumes ? last.column : 1) + source[start..<offset].lazy.filter { !ASCII.isContinuation($0) }.count
+        let column: Int
+        if last.lineStart != lineStart || offset - lineStart <= abs(offset - last.offset) {
+            column = 1 + characters(in: lineStart..<offset)
+        } else if last.offset <= offset {
+            column = last.column + characters(in: last.offset..<offset)
+        } else {
+            column = last.column - characters(in: offset..<last.offset)
+        }
         last = (offset, column, lineStart)
         return column
+    }
+
+    /// The number of characters that start in `range`, counted as Unicode scalars start.
+    private func characters(in range: Range<Int>) -> Int {
+        source[range].lazy.filter { !ASCII.isContinuation($0) }.count
     }
 }

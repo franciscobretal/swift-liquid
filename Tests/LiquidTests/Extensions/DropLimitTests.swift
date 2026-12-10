@@ -36,6 +36,16 @@ private final class SelfDrop: LiquidDrop {
     }
 }
 
+/// A drop that counts the keys it is asked for. A render reads it from one thread at a time.
+private final class CountingDrop: LiquidDrop, @unchecked Sendable {
+    private(set) var reads = 0
+
+    func value(for key: String) -> LiquidValue? {
+        reads += 1
+        return .int(reads)
+    }
+}
+
 /// Drops are host code that templates call: what they return is bounded like any other value, and each call counts.
 @Suite("Drop limits")
 struct DropLimitTests {
@@ -57,6 +67,36 @@ struct DropLimitTests {
         #expect(try render(source, ["d": object], limits: limits) == "123")
         #expect(error(source, ["d": drop], limits: limits)?.kind == .limitExceeded(.renderScore))
         #expect(try render(source, ["d": drop], limits: LiquidLimits(maxRenderScore: 6)) == "111")
+    }
+
+    @Test(arguments: ["map: 'a'", "where: 'a'", "sort: 'a'", "sum: 'a'", "uniq: 'a'"])
+    func aFilterReadingManyDropsStopsAtTheScoreAsItReads(filter: String) {
+        let drop = CountingDrop()
+        let items = LiquidValue.array(Array(repeating: .drop(AnyLiquidDrop(drop)), count: 100_000))
+        let error = self.error(
+            "{{ items | \(filter) | size }}", ["items": items], limits: LiquidLimits(maxRenderScore: 1_000))
+        #expect(error?.kind == .limitExceeded(.renderScore))
+        #expect(drop.reads <= 1_000)
+    }
+
+    @Test func aFilterReadingManyDropsStopsAtTheDeadlineAsItReads() throws {
+        let drop = CountingDrop()
+        let items = LiquidValue.array(Array(repeating: .drop(AnyLiquidDrop(drop)), count: 100_000))
+        let template = try Rendering.environment().parse("{{ items | map: 'a' | size }}")
+        let options = RenderOptions(deadline: .now - .seconds(1))
+        let error = thrownLiquidError { try template.render(["items": items], options: options) }
+        #expect(error?.kind == .limitExceeded(.deadline))
+        #expect(drop.reads <= 2_048)
+    }
+
+    @Test func dropReadsInAFilterAddToTheScore() throws {
+        let items = LiquidValue.array(Array(repeating: .drop(AnyLiquidDrop(CountingDrop())), count: 50))
+        let source = "{{ items | map: 'a' | size }}"
+        let objects = LiquidValue.array(Array(repeating: ["a": 1], count: 50))
+        let limits = LiquidLimits(maxRenderScore: 60)
+        #expect(try render(source, ["items": objects], limits: limits) == "50")
+        #expect(error(source, ["items": items], limits: limits)?.kind == .limitExceeded(.renderScore))
+        #expect(try render(source, ["items": items], limits: LiquidLimits(maxRenderScore: 120)) == "50")
     }
 
     @Test func aHugeStringFromADropStopsAtTheOutputLimit() {

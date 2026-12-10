@@ -13,13 +13,36 @@ final class WorkBudget {
     private let name: String
     private let limit: Int
     private var remaining: Int
-    /// The bytes read so far, of both kinds.
+    private let allowance: ScoreAllowance
+    private var dropReads = 0
+    /// The bytes read so far, of both kinds, and the drop reads, each counted as ``LiquidValue/textBytesPerPoint``.
     private(set) var spent = 0
 
-    init(name: String, limit: Int) {
+    init(name: String, limit: Int, allowance: ScoreAllowance = ScoreAllowance()) {
         self.name = name
         self.limit = limit
         self.remaining = limit
+        self.allowance = allowance
+    }
+
+    /// Records that the call asks a drop for a value, at a point of render score, as the renderer charges a drop read
+    /// in a template. It throws as soon as the call has spent more than the render's score has left, and checks the
+    /// render's deadline every ``RenderState/deadlineCheckInterval`` reads, so a filter over many drops is stopped
+    /// while it reads them. The renderer charges the points when the call returns or throws, and fails the render
+    /// with its own error.
+    func readDrop() throws {
+        record(LiquidValue.textBytesPerPoint)
+        dropReads += 1
+        guard LiquidValue.textCost(spent) <= allowance.remainingScore else {
+            throw LiquidError(
+                kind: .limitExceeded(.renderScore), message: "'\(name)' read past the render score", location: nil)
+        }
+        guard dropReads % RenderState.deadlineCheckInterval == 0, let deadline = allowance.deadline,
+            ContinuousClock.now >= deadline
+        else {
+            return
+        }
+        throw LiquidError(kind: .limitExceeded(.deadline), message: "The render ran past its deadline", location: nil)
     }
 
     /// Records `bytes` read as text, without a limit of their own.
@@ -97,7 +120,11 @@ final class WorkBudget {
         }
 
         private mutating func expand(_ drop: AnyLiquidDrop, depth: Int) throws {
-            guard expanded.insert(drop).inserted, let standIn = drop.base.toLiquid() else {
+            guard expanded.insert(drop).inserted else {
+                return
+            }
+            try budget.readDrop()
+            guard let standIn = drop.base.toLiquid() else {
                 return
             }
             if case .drop = standIn {

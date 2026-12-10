@@ -15,12 +15,17 @@ struct FilterRun {
         self.name = name
         self.arguments = arguments
         self.context = context
-        self.budget = WorkBudget(name: name, limit: context.limits.maxAssignBytes)
+        self.budget = WorkBudget(name: name, limit: context.limits.maxAssignBytes, allowance: context.allowance)
     }
 
     /// The largest value the filter may build, in bytes.
     var limit: Int {
         context.limits.maxAssignBytes
+    }
+
+    /// Records that the call asks a drop for a value, which runs the host's code, before it asks.
+    func readDrop() throws {
+        try budget.readDrop()
     }
 
     /// The argument at `index`, or `nil` when the call has fewer.
