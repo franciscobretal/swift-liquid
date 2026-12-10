@@ -125,8 +125,11 @@ extension Renderer {
             frame.variables[name] = argument
         }
         if call.binding != nil {
-            // Bound even when nil, so that the partial reads nil rather than a global of the same name.
-            frame.variables[call.alias] = value
+            // A nil value leaves an argument of the same name in place, as in Shopify; otherwise the alias is bound
+            // to nil, so that the partial reads nil rather than a global of the same name.
+            if value != .null || frame.variables[call.alias] == nil {
+                frame.variables[call.alias] = value
+            }
         }
         let saved = IsolatedScope(
             frames: state.frames, counters: state.counters, registers: state.registers,
