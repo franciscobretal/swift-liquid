@@ -80,12 +80,14 @@ struct VariableTagTests {
         #expect(try TestEnvironments.dump("{% cycle 'one' %}") == #"cycle("one")"#)
     }
 
-    /// Shopify accepts one trailing comma in every mode; the values are the same as without it.
+    /// Shopify's lax regexes skip empty values, so a trailing comma changes nothing; the strict grammar accepts one
+    /// trailing comma, so warn mode records nothing for it.
     @Test func cycleAcceptsATrailingComma() throws {
         #expect(try TestEnvironments.dump("{% cycle 'a', %}") == #"cycle("a")"#)
         #expect(try TestEnvironments.dump("{% cycle g: 1, 2, %}") == "cycle(g: 1, 2)")
-        #expect(TestEnvironments.parseError("{% cycle 'a',, %}")?.kind == .syntax)
-        #expect(TestEnvironments.parseError("{% cycle 'a', , 'b' %}")?.kind == .syntax)
+        #expect(try TestEnvironments.environment(.warn).parse("{% cycle 'a', %}").warnings.isEmpty)
+        #expect(try TestEnvironments.dump("{% cycle 'a',, %}") == #"cycle("a")"#)
+        #expect(try TestEnvironments.environment(.warn).parse("{% cycle 'a',, %}").warnings.count == 1)
         let source = #"{%- cycle "1", "2", -%}{%- cycle "1", "2" -%}{%- cycle "1", "2", -%}{%- cycle "1", -%}"#
         #expect(try TestEnvironments.environment().parse(source).render() == "1211")
     }
@@ -97,8 +99,8 @@ struct VariableTagTests {
         ("{% cycle 'x,y' z %}", "cycle(x, y)"),
         ("{% cycle a:b:c, d %}", "cycle(a.b: c, d)"),
     ])
-    func cycleRecoversInLaxModes(source: String, expected: String) throws {
-        #expect(TestEnvironments.parseError(source)?.kind == .syntax)
+    func cycleIsReadWithShopifysLaxRegexesInEveryMode(source: String, expected: String) throws {
+        #expect(try TestEnvironments.dump(source) == expected)
         #expect(try TestEnvironments.dump(source, .lax) == expected)
         let template = try TestEnvironments.environment(.warn).parse(source)
         #expect(template.warnings.count == 1)

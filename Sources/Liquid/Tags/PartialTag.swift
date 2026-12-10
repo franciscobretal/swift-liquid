@@ -1,9 +1,10 @@
 extension Parser {
     /// `render 'name'` or `include name`, then optionally `with value` or `for collection`, `as alias`, and keyword
-    /// arguments, each optionally preceded by a comma. Lax and warn modes fall back to Shopify's lax regexes.
+    /// arguments. Shopify reads both tags with its lax regexes in strict mode too, so every mode does; warn mode
+    /// records what the strict grammar rejects.
     func parsePartial(_ head: TagHead, isRender: Bool) throws -> PartialNode {
         var strict = expressionParser(head)
-        return try context.withLaxFallback(
+        return try context.withShopifyLaxReading(
             strict: { try strict.parsePartial(head, isRender: isRender) },
             lax: { isRender ? try laxParser(head).render() : try laxParser(head).include() })
     }

@@ -76,5 +76,5 @@ Recovery has the same limits as Shopify's:
 
 - Markup the lax expressions cannot read either is still an error in every mode, such as an `if` whose condition ends in `and`, or a `render` whose partial name is not quoted.
 - Unknown tags, unclosed blocks and unterminated `{{` or `{%` are errors in every mode.
-- Shopify reads `case`, `when`, `assign` and `capture` with its lax expressions even in strict mode, so this library does too; ``SyntaxMode/warn`` still records what the strict grammar would have rejected.
+- Shopify reads `case`, `when`, `assign`, `capture`, `cycle`, `tablerow`, `include` and `render` with its lax expressions even in strict mode, so this library does too; ``SyntaxMode/warn`` still records what the strict grammar would have rejected. A `render` whose partial name is not quoted is still an error, because the lax expression rejects it too.
 - A breached limit is never recovered from.

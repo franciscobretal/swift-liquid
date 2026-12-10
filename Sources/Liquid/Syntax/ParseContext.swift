@@ -84,13 +84,27 @@ final class ParseContext {
         }
     }
 
-    /// For the tags Shopify reads with its lax regexes in every mode: runs `lax`, except in warn mode, where it runs
-    /// `strict` first so that markup the strict grammar rejects is recorded as a warning.
+    /// For the tags Shopify reads with its lax regexes in every mode: runs `lax`. Warn mode first runs `strict`, only
+    /// for the warnings of the strict grammar, and keeps what `lax` reads, as lax mode does: the strict attempt's
+    /// warnings when it succeeds, or its error as a warning, and then the lax reading's, when it fails.
     func withShopifyLaxReading<Result>(strict: () throws -> Result, lax: () throws -> Result) throws -> Result {
         guard environment.syntax == .warn else {
             return try lax()
         }
-        return try withLaxFallback(strict: strict, lax: lax)
+        let saved = (stored: storedWarnings.count, omitted: omittedWarningCount)
+        do {
+            _ = try strict()
+        } catch let failure as ParseFailure where failure.kind == .syntax {
+            storedWarnings.removeSubrange(saved.stored...)
+            omittedWarningCount = saved.omitted
+            warn { failure }
+            return try lax()
+        }
+        let strictWarnings = (stored: storedWarnings.count, omitted: omittedWarningCount)
+        let result = try lax()
+        storedWarnings.removeSubrange(strictWarnings.stored...)
+        omittedWarningCount = strictWarnings.omitted
+        return result
     }
 
     /// Records a problem lax and warn modes accept, throwing it in strict mode.

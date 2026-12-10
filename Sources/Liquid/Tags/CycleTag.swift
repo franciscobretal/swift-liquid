@@ -1,9 +1,9 @@
 extension Parser {
-    /// `cycle value, value` or `cycle group: value, value`, read by Shopify's lax regexes in lax and warn modes when
-    /// the strict grammar rejects it.
+    /// `cycle value, value` or `cycle group: value, value`, read in every mode by Shopify's lax regexes, as Shopify
+    /// reads it in strict mode too; warn mode records what the strict grammar rejects.
     func parseCycle(_ head: TagHead) throws -> ParsedNode {
         var strict = expressionParser(head)
-        let cycle = try context.withLaxFallback(
+        let cycle = try context.withShopifyLaxReading(
             strict: { try strict.parseCycle(head) }, lax: { try laxParser(head).cycle() })
         return ParsedNode(
             node: .cycle(
@@ -29,7 +29,8 @@ extension Parser {
 }
 
 extension ExpressionParser {
-    /// Shopify's strict `cycle`: `(expression :)? expression (, expression)* ,?`; a trailing comma is allowed.
+    /// The strict grammar of `cycle`, Shopify's strict2 one, which only warn mode applies, for its warnings:
+    /// `(expression :)? expression (, expression)* ,?`.
     mutating func parseCycle(_ head: TagHead) throws -> (group: Expression?, values: [Expression]) {
         guard current.kind != .end else {
             let message = "Syntax Error in 'cycle' - Valid syntax: cycle [name :] var [, var2, var3 ...]"
