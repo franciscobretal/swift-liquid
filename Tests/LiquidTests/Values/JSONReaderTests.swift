@@ -74,7 +74,8 @@ struct JSONReaderTests {
         ("100000000000000000000", .double(1e20)), ("1.0", .double(1)), ("1e2", .double(100)), ("1E2", .double(100)),
         ("1e+2", .double(100)), ("1e-2", .double(0.01)), ("-1.5", .double(-1.5)), ("0.1", .double(0.1)),
         ("123.456e-7", .double(123.456e-7)), ("1e308", .double(1e308)), ("1e-400", .double(0)),
-        ("4.9406564584124654e-324", .double(5e-324)), ("1.7976931348623157e308", .double(.greatestFiniteMagnitude)),
+        ("4.9406564584124654e-324", .double(.leastNonzeroMagnitude)),
+        ("1.7976931348623157e308", .double(.greatestFiniteMagnitude)),
         ("0.30000000000000004", .double(0.30000000000000004)), ("9007199254740993.0", .double(9_007_199_254_740_992)),
         ("1e0000000000000000000000000001", .double(10)), ("0e99999", .double(0)), ("1e-0", .double(1)),
         ("0.000000000000000000000000000001", .double(1e-30)),
@@ -119,7 +120,7 @@ struct JSONReaderTests {
         #expect(try LiquidValue(json: below) == .double(9_007_199_254_740_992))
         #expect(try LiquidValue(json: "1.7976931348623158e308") == .double(.greatestFiniteMagnitude))
         #expect(JSONHarness.error("1.7976931348623159e308")?.kind == .numberOutOfRange)
-        #expect(try LiquidValue(json: "2.4703282292062328e-324") == .double(5e-324))
+        #expect(try LiquidValue(json: "2.4703282292062328e-324") == .double(.leastNonzeroMagnitude))
         #expect(try LiquidValue(json: "2.4703282292062327e-324") == .double(0))
     }
 
