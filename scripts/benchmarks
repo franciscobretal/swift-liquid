@@ -1,0 +1,183 @@
+#!/usr/bin/env bash
+# Runs the benchmarks in Benchmarks/ (a package of their own, so the library has no dependencies) in release mode.
+#
+# Usage:
+#   scripts/benchmarks run [benchmark flags]   every workload: time, CPU, instructions where the OS counts them,
+#                                              allocations and peak memory
+#   scripts/benchmarks check                   allocation counts against the stored baseline in
+#                                              Benchmarks/Thresholds; fails when any moved by more than 1 %
+#   scripts/benchmarks update-baseline         records the allocation counts as the new baseline
+#   scripts/benchmarks compare [<git-ref>]     wall time of this checkout against <git-ref> (default main), both
+#                                              measured with this checkout's benchmarks; fails when a median is
+#                                              more than 25 % slower (or instructions 2 % more, when measured)
+#
+# check and update-baseline run in the CI container (CONTAINER below), through Docker, on a machine that is not
+# Linux: allocation counts differ between platforms and Swift versions, though not between runs.
+# Pass --filter '<regex>' to run, check or compare to select benchmarks, such as --filter 'product-listing.*'.
+# BENCHMARK_METRICS sets the metrics compare measures (default: wallClock); on macOS, 'instructions' is a steadier
+# measure of a small change.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+root=$PWD
+
+# The CI image, by the digest of its multi-platform index, so x86-64 runners and arm64 machines get the same toolchain.
+CONTAINER=swift:6.4.3-noble@sha256:2bc2056cd84d930f86b8a292858f7696b0e469e95d06cd74f4a542666dd32222
+# Markdown for the CI job summary; nowhere when run by hand.
+summary=${GITHUB_STEP_SUMMARY:-/dev/null}
+
+# Thresholds are read from and written to Thresholds/ in the working directory, so it runs in the package.
+benchmark() {
+    (cd "$1" && swift package --allow-writing-to-package-directory benchmark "${@:2}")
+}
+
+# package-benchmark checks only the benchmarks that have a threshold file, so a new benchmark without one, or a file
+# left by a renamed one, would never be gated. Fails on either.
+check_every_benchmark_has_a_baseline() {
+    local registered recorded
+    registered=$(benchmark Benchmarks list 2>/dev/null | sed -n '/available benchmarks:/,$p' | sed '1d' |
+        grep -E '^[a-z0-9.-]+$' | sed 's/^/LiquidBenchmarks./; s/$/.p90.json/' | sort)
+    recorded=$(ls Benchmarks/Thresholds | sort)
+    if [ -z "$registered" ]; then
+        echo "::error::Could not list the benchmarks."
+        return 1
+    fi
+    if [ "$registered" != "$recorded" ]; then
+        echo "::error::The benchmarks and Benchmarks/Thresholds do not match; record the baseline with" \
+            "'scripts/benchmarks update-baseline'."
+        diff <(echo "$registered") <(echo "$recorded") | sed -n 's/^< /  no baseline: /p; s/^> /  no benchmark: /p'
+        return 1
+    fi
+}
+
+run_check() {
+    if [ $# -eq 0 ]; then
+        check_every_benchmark_has_a_baseline
+    fi
+    local output status=0
+    output=$(benchmark Benchmarks thresholds check --metric mallocCountTotal --no-progress "$@" 2>&1) || status=$?
+    echo "$output"
+    if [ "$status" -eq 0 ]; then
+        echo "benchmarks: allocation counts match the baseline"
+        return 0
+    fi
+    if grep -q "No benchmarks matching" <<<"$output"; then
+        echo "::error::No benchmark matches the filter. Filters match whole names, such as 'product-listing.*'."
+    elif grep -q "is BETTER than" <<<"$output" && ! grep -q "is WORSE than" <<<"$output"; then
+        echo "::error::Allocation counts dropped below the baseline. Record the improvement with" \
+            "'scripts/benchmarks update-baseline' and commit Benchmarks/Thresholds."
+    else
+        echo "::error::Allocation counts rose above the baseline (see the tables above). If the increase is" \
+            "intended, record it with 'scripts/benchmarks update-baseline' and say why in the pull request."
+    fi
+    return 1
+}
+
+update_baseline() {
+    rm -rf Benchmarks/Thresholds
+    benchmark Benchmarks thresholds update --metric mallocCountTotal --no-progress "$@"
+}
+
+# Runs this script in the CI container on a copy of the checkout, and copies the thresholds back when it records them.
+in_container() {
+    echo "benchmarks: allocation counts are recorded on Linux; running '$1' in $CONTAINER"
+    # shellcheck disable=SC2016 # expanded by the container's shell
+    docker run --rm -v "$root":/src -w /src "$CONTAINER" bash -c '
+        set -euo pipefail
+        mkdir /tmp/swift-liquid
+        tar -C /src --exclude=.build --exclude=.engines -cf - . | tar -C /tmp/swift-liquid -xf -
+        cd /tmp/swift-liquid
+        scripts/benchmarks "$@"
+        if [ "$1" = update-baseline ]; then
+            rm -rf /src/Benchmarks/Thresholds
+            cp -R Benchmarks/Thresholds /src/Benchmarks/Thresholds
+        fi' _ "$@"
+}
+
+copy_benchmarks() {
+    rm -rf "$2/Benchmarks"
+    mkdir -p "$2/Benchmarks"
+    tar -C "$1/Benchmarks" --exclude ./.build --exclude ./.benchmarkBaselines --exclude ./Comparison -cf - . |
+        tar -C "$2/Benchmarks" -xf -
+}
+
+scratch=""
+base=""
+remove_base() {
+    if [ -n "$base" ] && [ -e "$base" ]; then
+        git -C "$root" worktree remove --force "$base"
+    fi
+    if [ -n "$scratch" ]; then
+        rm -rf "$scratch"
+    fi
+}
+
+# Names the metrics in the tables of deviations worse than their tolerance.
+worse_metrics() {
+    sed -n '/Deviations worse/,$p' <<<"$1" | grep -oE 'Time \(wall clock\)|Instructions|Malloc \(total\)|Time \(total CPU\)' |
+        sort -u | sed 's/Time (wall clock)/median wall time (25 %)/; s/Instructions/instructions (2 %)/;
+            s/Malloc (total)/allocations (1 %)/; s/Time (total CPU)/CPU time/' | paste -sd ',' - | sed 's/,/, /g'
+}
+
+compare() {
+    local ref=${1:-main}
+    shift || true
+    local metrics=() metric
+    for metric in ${BENCHMARK_METRICS:-wallClock}; do
+        metrics+=(--metric "$metric")
+    done
+    trap remove_base EXIT
+    scratch=$(mktemp -d)
+    base=$scratch/swift-liquid
+    git worktree add --detach --quiet "$base" "$ref"
+    # The base is measured with this checkout's workloads, so both sides do the same work.
+    copy_benchmarks "$root" "$base"
+    rm -rf Benchmarks/.benchmarkBaselines/LiquidBenchmarks/{base,current}
+    if ! benchmark "$base/Benchmarks" baseline update base "${metrics[@]}" --no-progress --quiet "$@"; then
+        local message="The benchmarks do not build against $ref (a new or changed API?), so time was not compared."
+        echo "::warning::$message"
+        printf '> [!WARNING]\n> **%s**\n' "$message" >>"$summary"
+        return 0
+    fi
+    mkdir -p Benchmarks/.benchmarkBaselines/LiquidBenchmarks
+    cp -R "$base/Benchmarks/.benchmarkBaselines/LiquidBenchmarks/base" Benchmarks/.benchmarkBaselines/LiquidBenchmarks/
+    benchmark Benchmarks baseline update current "${metrics[@]}" --no-progress --quiet "$@"
+    local table
+    table=$(benchmark Benchmarks baseline compare base current --no-progress --format markdown "$@" 2>&1)
+    echo "$table"
+    sed -n '/^## Comparing results/,$p' <<<"$table" >>"$summary"
+    local output status=0
+    output=$(benchmark Benchmarks baseline check base current --no-progress "$@" 2>&1) || status=$?
+    echo "$output"
+    if [ "$status" -ne 0 ] && grep -q "is WORSE than" <<<"$output"; then
+        local message
+        message="Worse than on $ref beyond the tolerance of: $(worse_metrics "$output") (see the tables)."
+        echo "::error::$message"
+        printf '> [!CAUTION]\n> **%s**\n' "$message" >>"$summary"
+        return 1
+    fi
+    if [ "$status" -ne 0 ]; then
+        echo "::error::The comparison with $ref failed without a result (see the output above)."
+        return 1
+    fi
+    echo "benchmarks: nothing worse than on $ref beyond its tolerance"
+}
+
+command=${1:-run}
+shift || true
+case "$command" in
+run) benchmark Benchmarks --no-progress "$@" ;;
+check | update-baseline)
+    if [ "$(uname -s)" != Linux ]; then
+        in_container "$command" "$@"
+    elif [ "$command" = check ]; then
+        run_check "$@"
+    else
+        update_baseline "$@"
+    fi
+    ;;
+compare) compare "$@" ;;
+*)
+    sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'
+    exit 2
+    ;;
+esac

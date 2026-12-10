@@ -1,0 +1,60 @@
+name: Benchmarks
+
+# The benchmarks in Benchmarks/ are a package of their own, so the library never gains a dependency and ci.yml never
+# builds them. Two checks, both in release mode, in the container the stored baseline was recorded in:
+#
+# - allocations: every workload's allocation count against Benchmarks/Thresholds. Counts are the same on every run,
+#   so this is the hard gate, at 1 %.
+# - time: the median wall time of this pull request against its base branch, both measured on the same runner with
+#   the pull request's workloads. Shared runners are noisy, so only a slowdown of more than 25 % fails.
+#
+# Benchmarks/README.md explains how to run them locally and how to update the baseline. Actions are pinned by tag,
+# as in ci.yml; the container by digest, since the baseline holds that exact toolchain's allocation counts.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: benchmarks-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  allocations:
+    name: Allocations against the baseline
+    runs-on: ubuntu-latest
+    # The multi-platform index digest of swift:6.4.3-noble; the same as CONTAINER in scripts/benchmarks. The baseline
+    # holds this toolchain's counts: update both together.
+    container: swift:6.4.3-noble@sha256:2bc2056cd84d930f86b8a292858f7696b0e469e95d06cd74f4a542666dd32222
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Workloads render as intended
+        run: swift test --package-path Benchmarks
+      - name: Allocation counts match the baseline
+        run: scripts/benchmarks check
+
+  time:
+    name: Time against the base branch
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    container: swift:6.4.3-noble@sha256:2bc2056cd84d930f86b8a292858f7696b0e469e95d06cd74f4a542666dd32222
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Trust the checkout
+        # The container runs as another user than the one that owns the checkout.
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Compare with the base branch
+        # The script writes only the comparison table, and any warning, to the job summary.
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: scripts/benchmarks compare "origin/$BASE_REF"
