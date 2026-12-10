@@ -378,7 +378,7 @@ Every pull request is checked against a regression: allocation counts must stay 
 | [5. Conformance](https://github.com/franciscobretal/swift-liquid/issues/4) | done: Golden Liquid and liquid-spec |
 | [6. Extension API](https://github.com/franciscobretal/swift-liquid/issues/5) | done |
 | [7. Static analysis](https://github.com/franciscobretal/swift-liquid/issues/6) | done |
-| [8. Hardening](https://github.com/franciscobretal/swift-liquid/issues/7) | planned |
+| [8. Hardening](https://github.com/franciscobretal/swift-liquid/issues/7) | done: coverage-guided fuzzing, sanitizers, limit torture tests and a security review |
 | [9. Performance](https://github.com/franciscobretal/swift-liquid/issues/8) | benchmarks and the regression guard done; the profiling pass is next |
 | [10. 0.1 release](https://github.com/franciscobretal/swift-liquid/issues/9) | planned |
 
@@ -389,6 +389,8 @@ Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first; [ARCHI
 ## Security
 
 A template that crashes the process, gets past a limit, or reads data it should not is a vulnerability. Report it privately as described in [SECURITY.md](SECURITY.md), never in a public issue.
+
+The threat model, what the library defends against and what stays the host's job, is in the *Security* article of the documentation. The parser, renderer, JSON reader, analysis and filters are fuzzed with libFuzzer (`scripts/fuzz`), and the tests run under the address, thread and undefined-behaviour sanitizers.
 
 ## License
 

@@ -122,12 +122,14 @@ Every limit has a safe default and is checked where the work happens, never afte
 | `maxParseDepth` | 100, at most 128 | before each nested block or expression |
 | `maxPartialDepth` | 32 | on entering `render`/`include`, before the partial is loaded; a partial may render itself, as in Shopify |
 | `maxLoopIterations` | 1,000,000 | per iteration, total across the render |
-| `maxRenderScore` | 10,000,000 | one point per node evaluated, loop iteration, comparison, `when` value, filter call, drop key read and custom-tag context operation (Ruby's `render_score`), plus one per 32 bytes of text written, compared, searched or measured, per 4 bytes of partial source parsed, per element walked and per scope a variable read searches past the first two; 16 per partial entered |
+| `maxRenderScore` | 10,000,000 | one point per node evaluated, loop iteration, comparison, `when` value, filter call, drop key read and custom-tag context operation (Ruby's `render_score`), plus one per 32 bytes of text written, compared, searched or measured, per 4 bytes of partial source parsed, per element walked and per scope a variable read searches past the first two; 16 per partial entered; a collection read as text by a filter (Ruby's inspection, written a character at a time) one per value visited and one per 4 bytes written; a name from the template (variable, counter, loop variable, partial, argument) and the key of a `cycle` or `for` position one per 32 bytes each time it is hashed |
 | `maxOutputBytes` | 8 MiB | on every write |
 | `maxAssignBytes` | 8 MiB | a running total of every `assign`/`capture` in the render, with no credit on overwrite; each string or array a filter builds on its own |
-| `deadline` | none (host sets it per render) | when the render score crosses each multiple of 1,024, when a loop starts and after each `PartialSource` call, against `ContinuousClock` |
+| `deadline` | none: the score bounds CPU work to well under a second; the host sets one for time the score cannot see (partial sources, drops, filters of its own) | when the render score crosses each multiple of 1,024, when a loop starts and after each `PartialSource` call, against `ContinuousClock` |
 
 Breaching a limit throws `LiquidError` with `.limitExceeded(LimitKind)`, the template name and the location reached. The host decides what to do with it.
+
+The renderer's `render(_ node:)` switches on the node's kind and hands each kind to its own non-inlined function, which binds the payload; so the function every nested level passes through keeps a small frame (under 500 bytes in a debug build), and the worst case at the nesting bound measures about 670 KiB of stack in debug and 240 KiB in release, under the 1 MiB and 512 KiB the documentation promises.
 
 ## Escaping
 
@@ -178,14 +180,16 @@ These are the rules reviews hold every change to.
 
 ## Testing
 
-The engine's promise is that a template renders correctly or fails cleanly, never anything in between, so the test suite is part of the design and grows with every change. Six layers:
+The engine's promise is that a template renders correctly or fails cleanly, never anything in between, so the test suite is part of the design and grows with every change. The layers:
 
 | Layer | Where | What it proves |
 |---|---|---|
 | **Unit** | `Tests/LiquidTests/<Component>/` | Each lexer rule, parser production, value operation, tag, filter and limit, including edge cases and failure modes with their locations |
 | **End to end** | `Tests/EndToEndTests/` | Whole templates through the public API only (`Environment` → `parse` → `render` / `analyze`), from fixtures that look like real use: a layout with partials and `render` arguments, loops over data decoded from JSON, escaping of hostile strings, custom tags and filters, a partial cycle, every limit breached by a realistic template, the same `Template` rendered concurrently from many tasks |
 | **Conformance** | `Tests/ConformanceTests/` | Golden Liquid and Shopify's liquid-spec, with every skipped case named and explained |
-| **Property and fuzz** | `Tests/FuzzTests/` | Random and mutated templates and data never crash, never exceed a limit without throwing it, and parse to the same result twice |
+| **Property and fuzz** | `Tests/FuzzTests/`, `Fuzz/` | Random and mutated templates and data never crash, never exceed a limit without throwing it, and parse to the same result twice. `Tests/FuzzTests` runs seeded properties with every `swift test`; `Fuzz/` is a separate package of coverage-guided libFuzzer harnesses (parser in each mode, parse and render with hostile data and partials under tight limits, the JSON reader, analysis that follows partials, every standard filter), built with the address and undefined-behaviour sanitizers by `scripts/fuzz`, run briefly on every pull request and for longer nightly, each finding kept in `Fuzz/Corpus` and replayed by `swift test --package-path Fuzz` |
+| **Limit torture** | `Tests/LiquidTests/Limits/` | Every limit at its default, met and passed by one; templates and data built to multiply work (nested loops, partial fan-out, doubling captures, growing filters, deep JSON, self-containing drops, huge `cycle` and `tablerow` argument lists, every filter on a million elements) fail with the documented error within a fixed time |
+| **Sanitizers** | CI | The whole suite under the address, thread and undefined-behaviour sanitizers |
 | **Performance** | `Benchmarks/` | Parse and render times and allocations, compared with a stored baseline |
 | **Documentation** | `Tests/DocumentationTests/` | Every Swift sample in the README, the DocC articles and the `///` comments compiles and does what the text says |
 
