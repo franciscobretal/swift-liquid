@@ -6,8 +6,8 @@ name: Fuzz
 # and Fuzz/Sources/FuzzSupport states the invariants each one checks.
 #
 # - Pull requests: every saved input replays, then each target fuzzes for two minutes.
-# - Nightly, or by hand: each target fuzzes for 30 minutes (or the minutes given), its corpus kept between runs in
-#   the Actions cache.
+# - Nightly, or by hand: each target fuzzes for 30 minutes (or the minutes given, from 1 to 300). The corpus is kept
+#   between runs in the Actions cache, merged and saved only from main and the nightly run.
 #
 # An input that breaks an invariant, traps, hangs or exhausts memory fails the job and is uploaded as an artifact:
 # replay it with `scripts/fuzz replay <target> <file>`, fix the library, save the minimised input in
@@ -36,7 +36,7 @@ jobs:
     runs-on: ubuntu-latest
     container: swift:6.4.3-noble@sha256:2bc2056cd84d930f86b8a292858f7696b0e469e95d06cd74f4a542666dd32222
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Every saved input keeps every invariant
@@ -52,22 +52,42 @@ jobs:
       matrix:
         target: [parser, render, json, analysis, filters]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check the minutes asked for
+        env:
+          MINUTES: ${{ github.event_name == 'pull_request' && '2' || inputs.minutes || '30' }}
+        run: |
+          case "$MINUTES" in
+          '' | *[!0-9]*) echo "::error::minutes must be a whole number, not '$MINUTES'" && exit 1 ;;
+          esac
+          if [ "$MINUTES" -lt 1 ] || [ "$MINUTES" -gt 300 ]; then
+            echo "::error::minutes must be from 1 to 300" && exit 1
+          fi
+          echo "SECONDS_TO_FUZZ=$((MINUTES * 60))" >> "$GITHUB_ENV"
       - name: Restore the corpus
-        uses: actions/cache@v5
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: Fuzz/.corpus/${{ matrix.target }}
           key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
           restore-keys: fuzz-corpus-${{ matrix.target }}-
       - name: Fuzz
-        env:
-          MINUTES: ${{ github.event_name == 'pull_request' && '2' || inputs.minutes || '30' }}
-        run: scripts/fuzz "${{ matrix.target }}" "$((MINUTES * 60))"
+        run: scripts/fuzz "${{ matrix.target }}" "$SECONDS_TO_FUZZ"
+      # The corpus is saved whether or not the run found something, but only from main and the nightly run, so a
+      # pull request cannot change what later runs start from; it is merged first, to the inputs that add coverage.
+      - name: Merge the corpus
+        if: always() && (github.event_name == 'schedule' || github.ref == 'refs/heads/main')
+        run: scripts/fuzz merge "${{ matrix.target }}"
+      - name: Save the corpus
+        if: always() && (github.event_name == 'schedule' || github.ref == 'refs/heads/main')
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: Fuzz/.corpus/${{ matrix.target }}
+          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
       - name: Upload what was found
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: findings-${{ matrix.target }}
           path: Fuzz/Findings/${{ matrix.target }}
