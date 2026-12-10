@@ -36,7 +36,7 @@ One SwiftPM product, `Liquid`, one module, **no dependencies**. A single module 
 | `Extensions/` | The public protocols for custom tags, blocks, filters and partial sources |
 | `Analysis/` | `TemplateAnalysis`, the analyzer and the public AST visitor |
 
-Tests: `Tests/LiquidTests` (unit, per component) and `Tests/ConformanceTests` (Golden Liquid, vendored at a pinned commit with its licence and a `skip-list.json` of named cases and reasons). Benchmarks live in a separate package under `Benchmarks/` so the library itself never gains a dependency.
+Tests: `Tests/LiquidTests` (unit, per component) and `Tests/ConformanceTests` (Golden Liquid and Shopify's liquid-spec, vendored at pinned commits with their licences, liquid-spec converted to JSON by `scripts/convert-liquid-spec`, and a `skip-list.json` of named cases and reasons). Benchmarks live in a separate package under `Benchmarks/` so the library itself never gains a dependency.
 
 ## Public API (the shape every milestone builds towards)
 
@@ -186,7 +186,7 @@ The engine's promise is that a template renders correctly or fails cleanly, neve
 2. **Parser and AST**: every standard tag and expression form, syntax modes, depth limits.
 3. **Renderer**: scopes, every standard tag rendered, partials, limits enforced, escaping.
 4. **Standard filters**.
-5. **Conformance**: Golden Liquid runner and skip list.
+5. **Conformance**: Golden Liquid and liquid-spec runners and skip list.
 6. **Extension API**: custom tags, blocks, filters, drops, partial sources.
 7. **Analysis**.
 8. **Hardening**: fuzzing, limit torture tests, an independent security review.
