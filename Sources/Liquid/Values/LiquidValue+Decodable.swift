@@ -1,10 +1,16 @@
 extension LiquidValue: Decodable {
-    /// The deepest nesting of arrays and objects decoded unless the decoder's `userInfo` sets another limit with
-    /// `userInfo.liquidMaxDecodingDepth`: 128 levels.
+    /// The deepest nesting of arrays and objects any decoding or reading accepts: 128 levels.
     ///
-    /// Decoding nests one call per level, so the limit keeps hostile data from exhausting the stack of the thread
-    /// that decodes it. At the default, decoding fits in a 512 KiB stack in debug builds.
-    public static let defaultMaxDecodingDepth = 128
+    /// Freeing, comparing, hashing and rendering a value recurse once per level, as decoding one with a `Decoder`
+    /// does, so a value nested deeper than this could exhaust the stack of the thread that handles it. A host may
+    /// lower the nesting cap below this, but not raise it. At this depth, every one of those fits in a 512 KiB stack
+    /// in debug builds.
+    public static let maxSafeDecodingDepth = 128
+
+    /// The deepest nesting of arrays and objects decoded unless the decoder's `userInfo` sets a lower limit with
+    /// `userInfo.liquidMaxDecodingDepth`, and read by ``init(json:maxDepth:)-(Collection<UInt8>,_)`` unless it
+    /// passes a lower one: ``maxSafeDecodingDepth``, 128 levels.
+    public static let defaultMaxDecodingDepth = maxSafeDecodingDepth
 
     /// The `userInfo` key under which a decoder holds its nesting limit, an `Int`.
     static let maxDecodingDepthKey = CodingUserInfoKey(rawValue: "swift-liquid.maxDecodingDepth")
@@ -12,10 +18,13 @@ extension LiquidValue: Decodable {
     /// Decodes a value from any decoder, typically JSON at the host's edge.
     ///
     /// Numbers that fit an `Int` become ``int(_:)``, other numbers ``double(_:)``. Object keys keep the order in
-    /// which the decoder lists them; `JSONDecoder` does not promise the document's order.
+    /// which the decoder lists them; `JSONDecoder` does not promise the document's order, and reads a number such as
+    /// `1.0` as an integer. To keep the document's order, as Ruby's hashes do, read JSON with
+    /// ``init(json:maxDepth:)-(Collection<UInt8>,_)`` instead.
     ///
     /// - Throws: `DecodingError.dataCorrupted` when arrays and objects nest deeper than the decoder's
-    ///   `userInfo.liquidMaxDecodingDepth`, or ``defaultMaxDecodingDepth`` when it sets none.
+    ///   `userInfo.liquidMaxDecodingDepth`, or ``defaultMaxDecodingDepth`` when it sets none. A limit above
+    ///   ``maxSafeDecodingDepth`` is lowered to it.
     public init(from decoder: any Decoder) throws {
         if let container = try? decoder.container(keyedBy: LiquidCodingKey.self) {
             try LiquidValue.checkDepth(decoder)
@@ -31,7 +40,7 @@ extension LiquidValue: Decodable {
     }
 
     private static func checkDepth(_ decoder: any Decoder) throws {
-        let maxDepth = decoder.userInfo.liquidMaxDecodingDepth ?? defaultMaxDecodingDepth
+        let maxDepth = min(decoder.userInfo.liquidMaxDecodingDepth ?? defaultMaxDecodingDepth, maxSafeDecodingDepth)
         guard decoder.codingPath.count < maxDepth else {
             let description = "Arrays and objects are nested deeper than the limit of \(maxDepth) levels"
             throw DecodingError.dataCorrupted(
@@ -80,9 +89,9 @@ extension Dictionary where Key == CodingUserInfoKey {
     /// The deepest nesting of arrays and objects a ``LiquidValue`` decoded with this `userInfo` may hold, or `nil`
     /// for ``LiquidValue/defaultMaxDecodingDepth``.
     ///
-    /// Set it on a decoder before decoding: `decoder.userInfo.liquidMaxDecodingDepth = 256`. A deeper document
-    /// fails with `DecodingError.dataCorrupted`. The key is `CodingUserInfoKey(rawValue:
-    /// "swift-liquid.maxDecodingDepth")`, holding an `Int`.
+    /// Set it on a decoder before decoding: `decoder.userInfo.liquidMaxDecodingDepth = 32`. A deeper document
+    /// fails with `DecodingError.dataCorrupted`. A limit above ``LiquidValue/maxSafeDecodingDepth`` is lowered to
+    /// it. The key is `CodingUserInfoKey(rawValue: "swift-liquid.maxDecodingDepth")`, holding an `Int`.
     public var liquidMaxDecodingDepth: Int? {
         get {
             LiquidValue.maxDecodingDepthKey.flatMap { self[$0] as? Int }

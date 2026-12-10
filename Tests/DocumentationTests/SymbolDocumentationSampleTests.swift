@@ -13,6 +13,20 @@ struct SymbolDocumentationSampleTests {
         #expect(environment.syntax == .warn)
     }
 
+    @Test func readingJSONBytes() throws {
+        let product = try LiquidValue(json: Array(#"{"title": "Shirt", "sizes": ["S", "M"]}"#.utf8))
+        #expect(product == ["title": "Shirt", "sizes": ["S", "M"]])
+    }
+
+    @Test func readingJSONText() throws {
+        let article = try LiquidValue(json: #"{"title": "Hello", "tags": ["news", "swift"]}"#)
+        guard case .object(let object) = article else {
+            Issue.record("expected an object")
+            return
+        }
+        #expect(object.keys == ["title", "tags"])
+    }
+
     @Test func template() throws {
         let template = try Environment().parse("<h1>{{ page.title }}</h1>", name: "page")
         let html = try template.render(["page": ["title": "Installation"]])

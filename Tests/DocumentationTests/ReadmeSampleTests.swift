@@ -134,12 +134,17 @@ struct ReadmeSampleTests {
     }
 
     @Test func dataFromJSON() throws {
-        let json = Data(#"{"post": {"title": "Hello", "tags": ["swift", "liquid"]}}"#.utf8)
-
-        let decoder = JSONDecoder()
-        decoder.userInfo.liquidMaxDecodingDepth = 32
-        let data = try decoder.decode([String: LiquidValue].self, from: json)
-        #expect(data["post"] == ["title": "Hello", "tags": ["swift", "liquid"]])
+        let document = try LiquidValue(json: #"{"post": {"title": "Hello", "tags": ["swift", "liquid"]}}"#)
+        var globals: [String: LiquidValue] = [:]
+        if case .object(let variables) = document {
+            for (name, value) in variables {
+                globals[name] = value
+            }
+        }
+        let html = try Environment().parse("{{ post.title }}: {{ post.tags | join: ', ' }}").render(globals)
+        // html == "Hello: swift, liquid"
+        #expect(html == "Hello: swift, liquid")
+        #expect(globals["post"] == ["title": "Hello", "tags": ["swift", "liquid"]])
     }
 
     @Test func extending() throws {

@@ -64,13 +64,14 @@ struct HTMLFilterTests {
 
     @Test func hostileMarkupTakesLinearTime() {
         for unit in ["<script", "<", "<!--", "<style", "&aaaa"] {
-            let small = String(repeating: unit, count: 2_000)
-            let large = String(repeating: unit, count: 16_000)
             let name = unit.hasPrefix("&") ? "escape_once" : "strip_html"
-            let times = Scaling.bestTimes(
-                runs: 3, small: { _ = try? apply(name, .string(small), []) },
-                large: { _ = try? apply(name, .string(large), []) })
-            #expect(times.large / max(times.small, .microseconds(200)) < 30, "\(unit)")
+            let growth = Scaling.leastGrowth(below: 30) {
+                Scaling.growth(base: 8_000) { count in
+                    let markup = String(repeating: unit, count: count)
+                    return { _ = try? apply(name, .string(markup), []) }
+                }
+            }
+            #expect(growth < 30, "\(unit)")
         }
     }
 }

@@ -14,21 +14,38 @@ public enum Scaling {
         return (pairs.map(\.0).min() ?? .zero, pairs.map(\.1).min() ?? .zero)
     }
 
-    /// How many times longer parsing `make(base * factor)` takes than parsing `make(base)` in `environment`.
+    /// How many times longer the work `prepare(base * factor)` returns takes than the work `prepare(base)` returns.
     ///
-    /// Linear work grows about `factor` times; quadratic work grows about `factor * factor` times. Comparing the
-    /// growth instead of absolute times keeps the check stable on slow and busy machines.
+    /// `prepare` builds the input of a size outside the measurement and returns the work to time. Linear work grows
+    /// about `factor` times; quadratic work grows about `factor * factor` times. Comparing the growth instead of
+    /// absolute times keeps the check stable on slow and busy machines.
+    public static func growth(base: Int, factor: Int = 8, _ prepare: (Int) -> () -> Void) -> Double {
+        let times = bestTimes(small: prepare(base), large: prepare(base * factor))
+        return times.large / max(times.small, .microseconds(200))
+    }
+
+    /// How many times longer parsing `make(base * factor)` takes than parsing `make(base)` in `environment`.
     public static func parseGrowth(
         base: Int,
         factor: Int = 8,
         in environment: Environment,
         _ make: (Int) -> String
     ) -> Double {
-        let small = make(base)
-        let large = make(base * factor)
-        let times = bestTimes(
-            small: { _ = try? environment.parse(small) },
-            large: { _ = try? environment.parse(large) })
-        return times.large / max(times.small, .microseconds(200))
+        growth(base: base, factor: factor) { size in
+            let source = make(size)
+            return { _ = try? environment.parse(source) }
+        }
+    }
+
+    /// The least of up to `attempts` measurements, stopping at the first below `bound`.
+    ///
+    /// A burst of load from other tests can distort one measurement; work that really grows too fast breaches the
+    /// bound on every attempt.
+    public static func leastGrowth(attempts: Int = 3, below bound: Double, _ measure: () -> Double) -> Double {
+        var growth = measure()
+        for _ in 1..<max(1, attempts) where growth >= bound {
+            growth = min(growth, measure())
+        }
+        return growth
     }
 }

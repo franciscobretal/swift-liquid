@@ -12,7 +12,7 @@
 </div>
 
 > [!IMPORTANT]
-> **Status: before 0.1.** Parsing and rendering work: every standard tag and expression, partials, HTML escaping, the three syntax modes, errors and warnings with line and column, every limit, `LiquidValue` and JSON decoding. The standard filters are complete. The rest of the extension API and template analysis are being built ([roadmap](#roadmap)). The API may change until 0.1.
+> **Status: before 0.1.** Parsing and rendering work: every standard tag and expression, partials, HTML escaping, the three syntax modes, errors and warnings with line and column, every limit, `LiquidValue` and JSON read in document order. The standard filters are complete. The rest of the extension API and template analysis are being built ([roadmap](#roadmap)). The API may change until 0.1.
 
 ## Contents
 
@@ -201,20 +201,23 @@ let globals: [String: LiquidValue] = [
 ]
 ```
 
-`LiquidValue` is `Decodable`, so JSON passes straight through. Decoding nests one call per level, so nesting is capped at 128 levels by default, and a decoder can set its own cap:
+`LiquidValue(json:)` reads JSON into values, from UTF-8 bytes or a `String`, and keeps every object's keys in the document's order, as Ruby's hashes do, so `for` loops over objects, `first` and printed objects match Shopify's output. Numbers and repeated keys are read as Ruby reads them; the grammar is strict RFC 8259. Reading never recurses, takes linear time, and caps nesting at 128 levels, a cap a host may lower but not raise. A template's globals are a dictionary, so unwrap a document's top-level object into it:
 
 ```swift
-import Foundation
 import Liquid
 
-let json = Data(#"{"post": {"title": "Hello", "tags": ["swift", "liquid"]}}"#.utf8)
-
-let decoder = JSONDecoder()
-decoder.userInfo.liquidMaxDecodingDepth = 32
-let data = try decoder.decode([String: LiquidValue].self, from: json)
+let document = try LiquidValue(json: #"{"post": {"title": "Hello", "tags": ["swift", "liquid"]}}"#)
+var globals: [String: LiquidValue] = [:]
+if case .object(let variables) = document {
+    for (name, value) in variables {
+        globals[name] = value
+    }
+}
+let html = try Environment().parse("{{ post.title }}: {{ post.tags | join: ', ' }}").render(globals)
+// html == "Hello: swift, liquid"
 ```
 
-A document nested deeper than the cap fails with `DecodingError.dataCorrupted` instead of exhausting the stack.
+A malformed document throws `LiquidJSONError` with the byte offset, line and column of the problem. `LiquidValue` is also `Decodable`, for data that already goes through `JSONDecoder`, though `JSONDecoder` does not keep the order of an object's keys; `decoder.userInfo.liquidMaxDecodingDepth` lowers its nesting cap.
 
 ## Filters
 
