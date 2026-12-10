@@ -353,6 +353,8 @@ let environment = Environment(syntax: .lax, outputEscaping: .none)
 
 Templates are parsed once and rendered many times, so parsing and rendering are measured apart, on realistic workloads: a collection page of 1,000 products, nested loops, an escaped page of output, a layout with partials, deep lookups, chains of each group of filters, a 230 KB template, and decoding a 1.2 MB JSON catalog. [`Benchmarks/`](Benchmarks) is a package of its own, so the library keeps no dependencies; its [README](Benchmarks/README.md) explains how to run the benchmarks, compare a change with `main`, and update the baseline, and [compares swift-liquid with the other Liquid engines for Swift](Benchmarks/README.md#results).
 
+A profiling pass took each render workload through a profiler and removed what did not need doing: run-time exclusivity checks on the renderer's state, hashing a name to find a loop variable, arithmetic and escaping that went through text. Rendering now executes 16 % to 58 % fewer instructions than before the pass, depending on the workload, with every limit and charge as it was: each workload's render score and output are the same, byte for byte.
+
 Every pull request is checked against a regression: allocation counts must stay within 1 % of the stored baseline, and no median render or parse time may be more than 25 % slower than on the base branch.
 
 ## Requirements
@@ -379,7 +381,7 @@ Every pull request is checked against a regression: allocation counts must stay 
 | [6. Extension API](https://github.com/franciscobretal/swift-liquid/issues/5) | done |
 | [7. Static analysis](https://github.com/franciscobretal/swift-liquid/issues/6) | done |
 | [8. Hardening](https://github.com/franciscobretal/swift-liquid/issues/7) | done: coverage-guided fuzzing, sanitizers, limit torture tests and a security review |
-| [9. Performance](https://github.com/franciscobretal/swift-liquid/issues/8) | benchmarks and the regression guard done; the profiling pass is next |
+| [9. Performance](https://github.com/franciscobretal/swift-liquid/issues/8) | done: benchmarks, the regression guard, a comparison with the other engines and a profiling pass |
 | [10. 0.1 release](https://github.com/franciscobretal/swift-liquid/issues/9) | planned |
 
 ## Contributing

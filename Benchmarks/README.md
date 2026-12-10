@@ -140,45 +140,46 @@ same comparison for every workload.
 
 ### Results
 
-Measured on 2026-12-10 on an Apple M4 (10 cores, 24 GB), macOS 27.2, Swift 6.4.3, release build; each benchmark ran
+Measured on 2026-12-11 on an Apple M4 (10 cores, 24 GB), macOS 27.2, Swift 6.4.3, release build; each benchmark ran
 2 warm-up iterations, then up to 200 iterations or 2 seconds. Each cell is the median wall time per iteration, then
-the allocations per iteration. The machine was shared with other work (1-minute load average 3.7–5.4 during the
-runs), so times may be high by some tens of percent; allocation counts do not depend on load. swift-liquid's column
+the allocations per iteration. The machine was shared with other work (1-minute load average about 4 during the
+runs), so times may be high by some percent; allocation counts do not depend on load. swift-liquid's column
 is from the run next to Swift-Liquid; its run next to RhoeLiquid agrees within a few percent.
 
 **Render**
 
 | Workload | swift-liquid | Swift-Liquid (Fuchs) | RhoeLiquid |
 |---|---|---|---|
-| product-listing | 10 ms · 40K | 45 ms · 191K | fails |
-| nested-loops | 16 ms · 1.9K | 72 ms · 271K | 50 ms · 110K |
-| output-heavy | 4.6 ms · 18K | 33 ms · 109K | 84 ms · 420K |
-| layout-partials | 1.6 ms · 6.8K | 16 ms · 114K | not run |
-| deep-lookups | 2.4 ms · 18 | 30 ms · 153K | 7.0 ms · 38K |
-| filters-string | 11 ms · 102K | 48 ms · 218K | output differs |
-| filters-math | 8.7 ms · 61K | 24 ms · 117K | 5.3 ms · 21K |
-| filters-date | 4.4 ms · 36K | 41 ms · 179K | output differs |
-| filters-html | 7.9 ms · 36K | 51 ms · 248K | 85 ms · 476K |
+| product-listing | 6.8 ms · 29K | 46 ms · 191K | fails |
+| nested-loops | 9.7 ms · 23 | 74 ms · 271K | 50 ms · 110K |
+| output-heavy | 3.4 ms · 24K | 33 ms · 109K | 84 ms · 420K |
+| layout-partials | 1.2 ms · 4.9K | 15 ms · 114K | not run |
+| deep-lookups | 1.4 ms · 16 | 29 ms · 153K | 6.8 ms · 38K |
+| filters-string | 10 ms · 103K | 49 ms · 218K | output differs |
+| filters-math | 4.2 ms · 34K | 25 ms · 117K | 5.3 ms · 21K |
+| filters-date | 4.2 ms · 36K | 41 ms · 179K | output differs |
+| filters-html | 6.6 ms · 38K | 51 ms · 248K | 85 ms · 476K |
 | filters-array | 11 ms · 114K | 46 ms · 189K | 19 ms · 70K |
 
 **Parse**
 
 | Workload | swift-liquid | Swift-Liquid (Fuchs) | RhoeLiquid |
 |---|---|---|---|
-| product-listing | 11 µs · 97 | 36 µs · 330 | 40 µs · 707 |
-| nested-loops | 5.1 µs · 35 | 16 µs · 123 | 12 µs · 121 |
-| output-heavy | 1.9 ms · 14K | 7.0 ms · 92K | 8.7 ms · 166K |
-| layout-partials | 13 µs · 115 | 42 µs · 381 | not run |
-| deep-lookups | 6.0 µs · 40 | 19 µs · 219 | 21 µs · 390 |
-| filters-string | 7.0 µs · 54 | 21 µs · 167 | 22 µs · 353 |
-| filters-math | 7.1 µs · 54 | 22 µs · 204 | 22 µs · 352 |
-| filters-date | 3.9 µs · 30 | 12 µs · 118 | 13 µs · 245 |
-| filters-html | 3.9 µs · 28 | 12 µs · 110 | 13 µs · 228 |
-| filters-array | 5.8 µs · 44 | 18 µs · 162 | 18 µs · 292 |
-| large-template (230 KB) | 3.4 ms · 20K | 8.6 ms · 74K | 9.5 ms · 164K |
+| product-listing | 12 µs · 98 | 35 µs · 330 | 39 µs · 707 |
+| nested-loops | 4.9 µs · 36 | 15 µs · 123 | 12 µs · 121 |
+| output-heavy | 2.0 ms · 14K | 7.0 ms · 92K | 8.6 ms · 166K |
+| layout-partials | 16 µs · 134 | 42 µs · 381 | not run |
+| deep-lookups | 6.0 µs · 41 | 19 µs · 219 | 21 µs · 390 |
+| filters-string | 7.2 µs · 55 | 21 µs · 167 | 22 µs · 353 |
+| filters-math | 7.6 µs · 55 | 24 µs · 204 | 22 µs · 352 |
+| filters-date | 4.1 µs · 31 | 12 µs · 118 | 13 µs · 245 |
+| filters-html | 3.8 µs · 29 | 11 µs · 110 | 13 µs · 228 |
+| filters-array | 5.5 µs · 45 | 17 µs · 162 | 19 µs · 292 |
+| large-template (230 KB) | 2.5 ms · 20K | 8.5 ms · 74K | 9.5 ms · 164K |
 
-RhoeLiquid's `filters-math` render is faster than swift-liquid's, whose `divided_by` works through strings:
-the profiling pass (issue #8) takes that up.
+RhoeLiquid's `filters-math` render was faster than swift-liquid's until the profiling pass (issue #8): float
+arithmetic read each float's digits by splitting text. It now reads them into an integer, and the render takes half
+the time.
 
 Not compared: [LiquidKit](https://github.com/brunophilipe/LiquidKit) (MIT), unmaintained since 2020 and with no Swift
 package manifest. A 2022 copy of it adds a manifest but no licence and no changes since. No other Liquid engine for
