@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the coverage-guided fuzzers in Fuzz/ with libFuzzer, under the address and undefined-behaviour sanitizers.
+# Runs the coverage-guided fuzzers in Fuzz/ with libFuzzer, under the address sanitizer.
 #
 # Usage:
 #   scripts/fuzz <target> [seconds] [-- libFuzzer flags]   fuzzes <target> for [seconds] (default 60)
@@ -23,12 +23,13 @@ root=$PWD
 # The CI image, by the digest of its multi-platform index, as in scripts/benchmarks.
 CONTAINER=swift:6.4.3-noble@sha256:2bc2056cd84d930f86b8a292858f7696b0e469e95d06cd74f4a542666dd32222
 targets=(parser render json analysis filters)
-# Sanitizers the harnesses are built with. Swift offers the undefined-behaviour sanitizer on x86-64 only.
-default_sanitizers=address
-[ "$(uname -m)" = x86_64 ] && default_sanitizers=address,undefined
-sanitizers=${SANITIZERS:-$default_sanitizers}
+# Sanitizers the harnesses are built with. Swift does not combine the undefined-behaviour sanitizer with the fuzzer
+# on Linux, so it runs on the test suite in CI instead.
+sanitizers=${SANITIZERS:-address}
 scratch=${FUZZ_SCRATCH:-.build/fuzz}
 # FUZZ_JOBS=n runs n processes at once, which carry on past a finding, each written to Fuzz/Findings.
+# FUZZ_SEEDS=0 starts from the saved inputs and the corpus only, without the conformance cases, which take minutes
+# to load.
 jobs=${FUZZ_JOBS:-1}
 # A trap is libFuzzer's to report: Swift's own backtracer would read freed memory under the address sanitizer.
 export SWIFT_BACKTRACE=enable=no
@@ -80,23 +81,33 @@ fuzz() {
     if [ "$jobs" -gt 1 ]; then
         parallel=(-fork="$jobs" -ignore_crashes=1 -ignore_timeouts=1 -ignore_ooms=1)
     fi
-    seeds "$target"
+    local corpora=("Fuzz/.corpus/$target" "Fuzz/Corpus/$target")
+    if [ "${FUZZ_SEEDS:-1}" != 0 ]; then
+        seeds "$target"
+        corpora+=("$scratch/seeds/$target")
+    fi
     mkdir -p "Fuzz/.corpus/$target" "Fuzz/Findings/$target"
     echo "fuzz: $target for ${seconds}s"
     # -timeout: an input taking 30 s is a hang: the near-default limits used for one input in eight stop a render
     # within a second, and the others are tight. -rss_limit_mb: a render that builds gigabytes is a finding even
     # when it would end. -detect_leaks=0: as ASAN_OPTIONS above, for each input.
-    "$binary" "Fuzz/.corpus/$target" "Fuzz/Corpus/$target" "$scratch/seeds/$target" \
+    # libFuzzer counts loading the corpus against -max_total_time, so the time it took is reported.
+    local start=$SECONDS
+    "$binary" "${corpora[@]}" \
         -dict="$(dictionary "$target")" -max_total_time="$seconds" -timeout=30 -rss_limit_mb=2048 \
         -max_len=16384 -use_value_profile=1 -print_final_stats=1 -detect_leaks=0 \
-        -artifact_prefix="Fuzz/Findings/$target/" ${parallel[@]+"${parallel[@]}"} "$@"
+        -artifact_prefix="Fuzz/Findings/$target/" ${parallel[@]+"${parallel[@]}"} "$@" 2>&1 |
+        while IFS= read -r line; do
+            printf '%s\n' "$line"
+            case "$line" in *INITED* | *"starting to fuzz"*) echo "fuzz: corpus loaded in $((SECONDS - start))s" ;; esac
+        done
 }
 
 in_container() {
     echo "fuzz: libFuzzer needs Linux; running in $CONTAINER"
     mkdir -p Fuzz/.corpus Fuzz/Findings
     # shellcheck disable=SC2016 # expanded by the container's shell
-    docker run --rm -e FUZZ_JOBS -e SANITIZERS -v "$root":/src -v swift-liquid-fuzz-build:/tmp/build -w /src "$CONTAINER" bash -c '
+    docker run --rm -e FUZZ_JOBS -e FUZZ_SEEDS -e SANITIZERS -v "$root":/src -v swift-liquid-fuzz-build:/tmp/build -w /src "$CONTAINER" bash -c '
         set -euo pipefail
         mkdir /tmp/swift-liquid
         tar -C /src --exclude=./.build --exclude=./Benchmarks --exclude=./Fuzz/.build --exclude=./Fuzz/.corpus \

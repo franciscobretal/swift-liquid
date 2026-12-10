@@ -75,7 +75,7 @@ struct FiltersEndToEndTests {
     }
 
     @Test func aFilterThatWouldPassTheLimitFailsTheRender() throws {
-        let environment = Environment(limits: LiquidLimits(maxAssignBytes: 1 << 12))
+        let environment = Environment(limits: LiquidLimits(maxAssignBytes: 1 << 12, maxRenderDuration: nil))
         let template = try environment.parse(
             "{% assign s = 'ab' %}{% for i in (1..20) %}{% assign s = s | append: s %}{% endfor %}{{ s.size }}")
         #expect {

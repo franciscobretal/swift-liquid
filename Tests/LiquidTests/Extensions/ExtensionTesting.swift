@@ -9,7 +9,7 @@ enum ExtensionTesting {
 
     static func environment(
         _ mode: SyntaxMode = .strict, escaping: OutputEscaping = .none, undefined: UndefinedMode = .lenient,
-        limits: LiquidLimits = .default, partials: [String: String] = [:]
+        limits: LiquidLimits = .untimed, partials: [String: String] = [:]
     ) throws -> Environment {
         try Environment(
             limits: limits, syntax: mode, undefined: undefined, outputEscaping: escaping, tags: tags,

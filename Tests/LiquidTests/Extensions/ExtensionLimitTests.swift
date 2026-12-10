@@ -45,7 +45,7 @@ struct ExtensionLimitTests {
     }
 
     @Test func outputBytes() throws {
-        let limits = LiquidLimits(maxOutputBytes: 10)
+        let limits = LiquidLimits(maxOutputBytes: 10, maxRenderDuration: nil)
         #expect(try error("{% repeat 11 %}x{% endrepeat %}", limits)?.kind == .limitExceeded(.outputBytes))
         #expect(try error("{% loud 'abcdefghijk' %}", limits)?.kind == .limitExceeded(.outputBytes))
         let environment = try ExtensionTesting.environment(limits: limits)
@@ -53,10 +53,11 @@ struct ExtensionLimitTests {
     }
 
     @Test func renderScoreBoundsEveryOperation() throws {
-        let limits = LiquidLimits(maxRenderScore: 1_000)
+        let limits = LiquidLimits(maxRenderScore: 1_000, maxRenderDuration: nil)
         #expect(try error("{% hostile write 1000 %}", limits)?.kind == .limitExceeded(.renderScore))
         #expect(try error("{% hostile evaluate 1000 %}", limits)?.kind == .limitExceeded(.renderScore))
-        let emptyBodies = try error("{% repeat 1000 %}{% endrepeat %}", LiquidLimits(maxRenderScore: 1_000))
+        let emptyBodies = try error(
+            "{% repeat 1000 %}{% endrepeat %}", LiquidLimits(maxRenderScore: 1_000, maxRenderDuration: nil))
         #expect(emptyBodies?.kind == .limitExceeded(.renderScore))
         let environment = try ExtensionTesting.environment(limits: limits)
         #expect(try ExtensionTesting.render("{% hostile write 900 %}", in: environment) == "")
@@ -64,7 +65,8 @@ struct ExtensionLimitTests {
 
     @Test(arguments: ["", " capture"])
     func bodiesSkippedAfterAnInterruptStillCountTowardsTheScore(mode: String) throws {
-        let environment = try Environment(limits: LiquidLimits(maxRenderScore: 1_000), tags: [SpinBlock.self])
+        let environment = try Environment(
+            limits: LiquidLimits(maxRenderScore: 1_000, maxRenderDuration: nil), tags: [SpinBlock.self])
         let source = "{% for i in (1..1) %}{% spin 1000000000\(mode) %}{% break %}{% endspin %}{% endfor %}"
         let error = thrownLiquidError { try environment.parse(source).render() }
         #expect(error?.kind == .limitExceeded(.renderScore))
@@ -82,17 +84,20 @@ struct ExtensionLimitTests {
     }
 
     @Test func loopIterations() throws {
-        let limits = LiquidLimits(maxLoopIterations: 10)
+        let limits = LiquidLimits(maxLoopIterations: 10, maxRenderDuration: nil)
         let error = try error("{% for i in (1..5) %}{% endfor %}{% repeat 6 %}{% endrepeat %}", limits)
         #expect(error?.kind == .limitExceeded(.loopIterations))
         #expect(error?.location?.column == 34)
         #expect(try self.error("{% hostile iterate 11 %}", limits)?.kind == .limitExceeded(.loopIterations))
-        let huge = try self.error("{% repeat 9223372036854775807 %}{% endrepeat %}", .default)
+        // The largest count still stops at the loop limit, without a million iterations first.
+        let huge = try self.error(
+            "{% repeat 9223372036854775807 %}{% endrepeat %}",
+            LiquidLimits(maxLoopIterations: 1_000, maxRenderDuration: nil))
         #expect(huge?.kind == .limitExceeded(.loopIterations))
     }
 
     @Test func assignBytes() throws {
-        let limits = LiquidLimits(maxAssignBytes: 10)
+        let limits = LiquidLimits(maxAssignBytes: 10, maxRenderDuration: nil)
         #expect(try error("{% hostile assign 11 %}", limits)?.kind == .limitExceeded(.assignBytes))
         #expect(try error("{% set a = 'abcdef' %}{% set b = 'ghijk' %}", limits)?.kind == .limitExceeded(.assignBytes))
         let captured = try error("{% loud_block %}{% repeat 11 %}x{% endrepeat %}{% endloud_block %}", limits)
@@ -114,7 +119,7 @@ struct ExtensionLimitTests {
             String(repeating: "{% repeat 1 %}", count: 50) + "{% render 'self' %}"
             + String(repeating: "{% endrepeat %}", count: 50)
         let environment = try ExtensionTesting.environment(
-            limits: LiquidLimits(maxPartialDepth: 1_000), partials: ["self": partial])
+            limits: LiquidLimits(maxPartialDepth: 1_000, maxRenderDuration: nil), partials: ["self": partial])
         let error = thrownLiquidError { try ExtensionTesting.render("{% render 'self' %}", in: environment) }
         #expect(error?.kind == .limitExceeded(.partialDepth))
         #expect(error?.message.hasPrefix("Nesting too deep") == true)

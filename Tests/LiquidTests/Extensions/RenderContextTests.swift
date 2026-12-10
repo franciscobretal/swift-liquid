@@ -98,7 +98,8 @@ struct RenderContextTests {
     @Test func nodesSeeWhatFiltersSee() throws {
         let environment = try Environment(tags: [NowTag.self])
         let options = RenderOptions(
-            limits: LiquidLimits(maxOutputBytes: 99), now: 1_000, utcOffset: 60, registers: ["locale": "fr"])
+            limits: LiquidLimits(maxOutputBytes: 99, maxRenderDuration: nil), now: 1_000, utcOffset: 60,
+            registers: ["locale": "fr"])
         #expect(try environment.parse("{% now %}").render(options: options) == "1000 60 fr 99")
         #expect(try environment.parse("{% now %}").render(options: RenderOptions(now: 5)).hasPrefix("5 0 none"))
     }
@@ -132,7 +133,8 @@ struct RenderContextTests {
     }
 
     @Test func aCaughtErrorStillFailsTheRender() throws {
-        let environment = try ExtensionTesting.environment(limits: LiquidLimits(maxOutputBytes: 50))
+        let environment = try ExtensionTesting.environment(
+            limits: LiquidLimits(maxOutputBytes: 50, maxRenderDuration: nil))
         let error = thrownLiquidError { try ExtensionTesting.render("{% hostile swallow 100 %}", in: environment) }
         #expect(error?.kind == .limitExceeded(.outputBytes))
         #expect(
@@ -187,9 +189,11 @@ struct RenderContextTests {
     }
 
     @Test func eachIterationCountsAgainstTheLoopLimit() throws {
-        let environment = try Environment(limits: LiquidLimits(maxLoopIterations: 3), tags: [PrefaceBlock.self])
+        let environment = try Environment(
+            limits: LiquidLimits(maxLoopIterations: 3, maxRenderDuration: nil), tags: [PrefaceBlock.self])
         #expect(try environment.parse("{% preface %}x{% endpreface %}").render() == "xxxx")
-        let limited = try Environment(limits: LiquidLimits(maxLoopIterations: 2), tags: [PrefaceBlock.self])
+        let limited = try Environment(
+            limits: LiquidLimits(maxLoopIterations: 2, maxRenderDuration: nil), tags: [PrefaceBlock.self])
         let error = thrownLiquidError { try limited.parse("{% preface %}x{% endpreface %}").render() }
         #expect(error?.kind == .limitExceeded(.loopIterations))
     }

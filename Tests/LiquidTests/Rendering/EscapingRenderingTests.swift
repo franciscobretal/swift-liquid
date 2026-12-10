@@ -38,7 +38,8 @@ struct EscapingRenderingTests {
     }
 
     @Test func escapedBytesCountAgainstTheOutputLimit() {
-        let environment = Rendering.environment(escaping: .html, limits: LiquidLimits(maxOutputBytes: 8))
+        let environment = Rendering.environment(
+            escaping: .html, limits: LiquidLimits(maxOutputBytes: 8, maxRenderDuration: nil))
         #expect(throws: Never.self) { try Rendering.render("{{ v }}", ["v": "&"], in: environment) }
         let error = Rendering.error("{{ v }}", ["v": "&&"], in: environment)
         #expect(error?.kind == .limitExceeded(.outputBytes))

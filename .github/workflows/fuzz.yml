@@ -1,11 +1,12 @@
 name: Fuzz
 
 # Coverage-guided fuzzing of the parser, the renderer, the JSON reader, analysis and the filters, with libFuzzer
-# under the address sanitizer (and the undefined-behaviour sanitizer, which Swift offers on x86-64). The harnesses
+# under the address sanitizer: Swift does not combine the undefined-behaviour sanitizer with the fuzzer. The harnesses
 # are a package of their own in Fuzz/, so the library never gains a build flag; scripts/fuzz builds and runs them,
 # and Fuzz/Sources/FuzzSupport states the invariants each one checks.
 #
-# - Pull requests: every saved input replays, then each target fuzzes for two minutes.
+# - Pull requests: every saved input replays, then each target fuzzes for two minutes from the saved inputs and
+#   the merged corpus.
 # - Nightly, or by hand: each target fuzzes for 30 minutes (or the minutes given, from 1 to 300). The corpus is kept
 #   between runs in the Actions cache, merged and saved only from main and the nightly run.
 #
@@ -73,6 +74,10 @@ jobs:
           key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
           restore-keys: fuzz-corpus-${{ matrix.target }}-
       - name: Fuzz
+        env:
+          # On a pull request, two minutes would go on loading the thousands of conformance cases: start from the
+          # saved inputs and the merged corpus instead.
+          FUZZ_SEEDS: ${{ github.event_name == 'pull_request' && '0' || '1' }}
         run: scripts/fuzz "${{ matrix.target }}" "$SECONDS_TO_FUZZ"
       # The corpus is saved whether or not the run found something, but only from main and the nightly run, so a
       # pull request cannot change what later runs start from; it is merged first, to the inputs that add coverage.

@@ -107,7 +107,7 @@ struct WorkBudgetTests {
             {% assign a = s | split: '|' %}{% assign a = a | concat: a | concat: a %}\
             {% for i in (1..1000) %}{{ a | \(filter) | size }}{% endfor %}
             """
-        let limits = LiquidLimits(maxRenderScore: 200_000)
+        let limits = LiquidLimits(maxRenderScore: 200_000, maxRenderDuration: nil)
         let error = try #require(Rendering.error(source, in: Environment(limits: limits)))
         #expect(error.kind == .limitExceeded(.renderScore))
         let once = source.replacingOccurrences(of: "(1..1000)", with: "(1..2)")
@@ -121,7 +121,8 @@ struct WorkBudgetTests {
             }
             return .int(text.utf8.count)
         }
-        let environment = Environment(limits: LiquidLimits(maxRenderScore: 20_000), filters: [length])
+        let environment = Environment(
+            limits: LiquidLimits(maxRenderScore: 20_000, maxRenderDuration: nil), filters: [length])
         let globals: [String: LiquidValue] = ["s": .string(String(repeating: "x", count: 1 << 16))]
         let template = try environment.parse("{% for i in (1..100) %}{{ s | length }}{% endfor %}")
         #expect(try template.render(globals).count == 500)

@@ -19,7 +19,9 @@ struct LimitTortureTests {
         let elapsed = clock.measure {
             error = thrownLiquidError(sourceLocation: sourceLocation) { try body() }
         }
-        #expect(elapsed < .seconds(budget), "took \(elapsed)", sourceLocation: sourceLocation)
+        if LimitTiming.checksDefaultLimitTime {
+            #expect(elapsed < .seconds(budget), "took \(elapsed)", sourceLocation: sourceLocation)
+        }
         return error
     }
 
@@ -76,20 +78,24 @@ struct LimitTortureTests {
 
     /// A node that scores one point.
     private static let onePoint = "{% if true %}{% endif %}"
-    /// The points measuring a string of 32,000 bytes in an `if` scores: one per 32 bytes, and 3 for the loop
-    /// iteration, the `if` and the lookup.
-    private static let pointsPerMeasure = 1_003
+    /// The points comparing two strings of 32,000 bytes in an `if` scores: one per 32 bytes, and 3 for the loop
+    /// iteration, the `if` and the comparison. Comparing text is the cheapest work per point, so the template that
+    /// spends exactly the default score renders in about a second even in a debug build.
+    private static let pointsPerComparison = 1_003
 
     @Test func renderScoreMetAndPassedByOne() throws {
         let limit = LiquidLimits.default.maxRenderScore
-        let measures = limit / Self.pointsPerMeasure
+        let comparisons = limit / Self.pointsPerComparison
         // The loop itself scores a point; nodes of one point each make up the rest of the limit.
-        let padding = String(repeating: Self.onePoint, count: limit - measures * Self.pointsPerMeasure - 1)
-        let loop = "{% for i in (1..\(measures)) %}{% if s.size %}{% endif %}{% endfor %}"
-        let globals: [String: LiquidValue] = ["s": .string(String(repeating: "x", count: 32_000))]
+        let padding = String(repeating: Self.onePoint, count: limit - comparisons * Self.pointsPerComparison - 1)
+        let loop = "{% for i in (1..\(comparisons)) %}{% if s == t %}{% endif %}{% endfor %}"
+        // Two strings with the same bytes, built apart, so that each comparison reads them all.
+        let globals: [String: LiquidValue] = [
+            "s": .string(String(repeating: "x", count: 32_000)), "t": .string(String(repeating: "x", count: 32_000)),
+        ]
         #expect(throws: Never.self) { try Rendering.render(padding + loop, globals) }
         let passed = Self.onePoint + padding + loop
-        let error = try #require(timedRenderError(passed, globals, within: LimitTiming.textBudget))
+        let error = try #require(timedRenderError(passed, globals))
         #expect(error.kind == .limitExceeded(.renderScore))
     }
 
@@ -243,7 +249,9 @@ struct LimitTortureTests {
                     thrown = error
                 }
             }
-            #expect(elapsed < .seconds(LimitTiming.textBudget), "'\(name)\(arguments)' took \(elapsed)")
+            if LimitTiming.checksDefaultLimitTime {
+                #expect(elapsed < .seconds(LimitTiming.textBudget), "'\(name)\(arguments)' took \(elapsed)")
+            }
             guard let thrown else {
                 continue
             }

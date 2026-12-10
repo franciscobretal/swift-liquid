@@ -45,6 +45,12 @@ jobs:
         run: swift build --build-tests -Xswiftc -warnings-as-errors
       - name: Test
         run: swift test --parallel
+      # The time a render stopped by the default limits takes is what the documentation promises of a release
+      # build; a debug build checks the error and the score instead. One test at a time, so they do not share cores.
+      - name: Time the limits in a release build
+        run: >-
+          swift test -c release -Xswiftc -enable-testing --no-parallel
+          --filter 'LimitTortureTests|RenderScoreCostTests|ByteWiseNameTests|LimitRenderingTests'
 
   macos:
     name: macOS
@@ -85,6 +91,7 @@ jobs:
         # A `!` after a name, `)` or `]` that is not `!=`, and `try!` and `as!`, outside comments and one-line
         # strings; a `!` that negates, before a value, is not matched.
         run: |
+          # shellcheck disable=SC2016 # the awk program is single-quoted on purpose
           if ! find Sources -name '*.swift' -print0 | xargs -0 awk '
             { line = $0; gsub(/"([^"\\]|\\.)*"/, "", line); sub(/\/\/.*/, "", line)
               if (line ~ /(try!|as!|[A-Za-z0-9_)\]]!([^=]|$))/) { print FILENAME ":" FNR ": " $0; found = 1 } }
@@ -98,7 +105,11 @@ jobs:
     # The whole suite under each sanitizer, except the suites that time renders under the thread sanitizer. The
     # undefined-behaviour sanitizer is available on x86-64 only.
     runs-on: ubuntu-latest
-    container: swift:6.4-noble@sha256:2bc2056cd84d930f86b8a292858f7696b0e469e95d06cd74f4a542666dd32222
+    container:
+      image: swift:6.4-noble@sha256:2bc2056cd84d930f86b8a292858f7696b0e469e95d06cd74f4a542666dd32222
+      # The thread sanitizer needs its fixed memory layout: on the runners' kernels it re-runs the tests with
+      # address-space randomisation off, a `personality` call that Docker's default seccomp profile refuses.
+      options: --security-opt seccomp=unconfined
     timeout-minutes: 60
     strategy:
       fail-fast: false

@@ -44,7 +44,8 @@ struct CustomBlockStackTests {
     func blocksAtTheRenderNestingLimit(block: Int) async throws {
         let deepPath =
             String(repeating: "a[", count: Self.depth - 2) + "k" + String(repeating: "]", count: Self.depth - 2)
-        let environment = try ExtensionTesting.environment(limits: LiquidLimits(maxParseDepth: Self.depth))
+        let environment = try ExtensionTesting.environment(
+            limits: LiquidLimits(maxParseDepth: Self.depth, maxRenderDuration: nil))
         let fits = Self.nested(Self.blocks[block], 79, around: "{{ \(deepPath) }}")
         let error = await renderOnSmallStack(try environment.parse(fits))
         #expect(error == nil, "\(Self.blocks[block].0): \(String(describing: error))")
@@ -57,7 +58,8 @@ struct CustomBlockStackTests {
     func recursionThroughAPartialStopsAtTheNestingLimit(block: Int) async throws {
         let partial = Self.nested(Self.blocks[block], 100, around: "{% render 'self' %}")
         let environment = try ExtensionTesting.environment(
-            limits: LiquidLimits(maxParseDepth: Self.depth, maxPartialDepth: 1_000), partials: ["self": partial])
+            limits: LiquidLimits(maxParseDepth: Self.depth, maxPartialDepth: 1_000, maxRenderDuration: nil),
+            partials: ["self": partial])
         let error = await renderOnSmallStack(try environment.parse("{% render 'self' %}"))
         #expect(error?.kind == .limitExceeded(.partialDepth))
         #expect(error?.message.hasPrefix("Nesting too deep") == true)

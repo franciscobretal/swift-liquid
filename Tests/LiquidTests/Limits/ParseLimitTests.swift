@@ -10,7 +10,7 @@ struct ParseLimitTests {
     }
 
     @Test func sourceLargerThanTheLimitIsRejectedBeforeLexing() {
-        let limits = LiquidLimits(maxSourceBytes: 10)
+        let limits = LiquidLimits(maxSourceBytes: 10, maxRenderDuration: nil)
         let tooLarge = TestEnvironments.parseError("{{ unterminated output", limits: limits)
         #expect(tooLarge?.kind == .limitExceeded(.sourceBytes))
         #expect(tooLarge?.location == nil)
@@ -22,12 +22,13 @@ struct ParseLimitTests {
     @Test func sourceOfExactlyTheLimitParses() throws {
         let source = String(repeating: "a", count: 64)
         #expect(throws: Never.self) {
-            try TestEnvironments.environment(limits: LiquidLimits(maxSourceBytes: 64)).parse(source)
+            try TestEnvironments.environment(limits: LiquidLimits(maxSourceBytes: 64, maxRenderDuration: nil)).parse(
+                source)
         }
     }
 
     @Test func blockNestingAtTheLimitParsesAndOneDeeperFails() throws {
-        let limits = LiquidLimits(maxParseDepth: 3)
+        let limits = LiquidLimits(maxParseDepth: 3, maxRenderDuration: nil)
         #expect(throws: Never.self) {
             try TestEnvironments.environment(limits: limits).parse(nested("{% if a %}", "{% endif %}", depth: 3))
         }
@@ -86,7 +87,7 @@ struct ParseLimitTests {
     }
 
     @Test func expressionNestingAtTheLimitParses() throws {
-        let limits = LiquidLimits(maxParseDepth: 4)
+        let limits = LiquidLimits(maxParseDepth: 4, maxRenderDuration: nil)
         #expect(throws: Never.self) { try TestEnvironments.environment(limits: limits).parse("{{ a[b[c[d]]] }}") }
         #expect(TestEnvironments.parseError("{{ a[b[c[d[e]]]] }}", limits: limits)?.kind == .limitExceeded(.parseDepth))
     }

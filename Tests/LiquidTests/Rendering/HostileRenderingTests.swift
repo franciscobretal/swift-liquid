@@ -83,9 +83,9 @@ struct HostileRenderingTests {
 
     @Test func wideValuesAreChargedAndStopAtTheOutputLimit() throws {
         let wide = LiquidValue.object(LiquidObject((0..<10_000).map { ("key\($0)", .string("value")) }))
-        let small = Rendering.environment(limits: LiquidLimits(maxOutputBytes: 1_000))
+        let small = Rendering.environment(limits: LiquidLimits(maxOutputBytes: 1_000, maxRenderDuration: nil))
         #expect(Rendering.error("{{ o }}", ["o": wide], in: small)?.kind == .limitExceeded(.outputBytes))
-        let scored = Rendering.environment(limits: LiquidLimits(maxRenderScore: 500))
+        let scored = Rendering.environment(limits: LiquidLimits(maxRenderScore: 500, maxRenderDuration: nil))
         #expect(Rendering.error("{{ o }}", ["o": wide], in: scored)?.kind == .limitExceeded(.renderScore))
         let array = LiquidValue.array(Array(repeating: .null, count: 10_000))
         #expect(Rendering.error("{{ a }}", ["a": array], in: scored)?.kind == .limitExceeded(.renderScore))
@@ -93,7 +93,7 @@ struct HostileRenderingTests {
 
     @Test func workOnLongStringsIsChargedPerKiB() {
         let long = LiquidValue.string(String(repeating: "a", count: 1_024 * 1_024))
-        let limits = LiquidLimits(maxRenderScore: 5_000)
+        let limits = LiquidLimits(maxRenderScore: 5_000, maxRenderDuration: nil)
         let environment = Rendering.environment(limits: limits)
         let chain =
             "{% if " + Array(repeating: "s contains 'b'", count: 10).joined(separator: " or ") + " %}{% endif %}"
@@ -110,7 +110,7 @@ struct HostileRenderingTests {
 
     @Test func textWorkIsChargedPerThirtyTwoBytesOfBothSides() throws {
         let long = LiquidValue.string(String(repeating: "a", count: 64 * 1_024))
-        let environment = Rendering.environment(limits: LiquidLimits(maxRenderScore: 1_500))
+        let environment = Rendering.environment(limits: LiquidLimits(maxRenderScore: 1_500, maxRenderDuration: nil))
         #expect(
             Rendering.error("{% if s == t %}{% endif %}", ["s": long, "t": long], in: environment)?.kind
                 == .limitExceeded(.renderScore))
@@ -126,7 +126,8 @@ struct HostileRenderingTests {
 
     @Test func manyWhenValuesAndFilterCallsCount() {
         let environment = Rendering.environment(
-            limits: LiquidLimits(maxRenderScore: 100), filters: [Filter(name: "same") { input, _ in input }])
+            limits: LiquidLimits(maxRenderScore: 100, maxRenderDuration: nil),
+            filters: [Filter(name: "same") { input, _ in input }])
         let whens = "{% case 0 %}{% when " + (1...200).map(String.init).joined(separator: ", ") + " %}{% endcase %}"
         #expect(Rendering.error(whens, in: environment)?.kind == .limitExceeded(.renderScore))
         let filters = "{{ 1" + String(repeating: " | same", count: 200) + " }}"
@@ -163,10 +164,12 @@ struct HostileRenderingTests {
         let partial = String(repeating: "x", count: 100 * 1_024)
         // Parsing costs a point per byte (102,401) and each write of the partial one per 32 bytes (3,200): three
         // renders cost about 112,050, and parsing the partial for each would cost about 316,850.
-        let environment = Rendering.environment(limits: LiquidLimits(maxRenderScore: 150_000), partials: ["p": partial])
+        let environment = Rendering.environment(
+            limits: LiquidLimits(maxRenderScore: 150_000, maxRenderDuration: nil), partials: ["p": partial])
         let looped = "{% for i in (1..3) %}{% render 'p' %}{% endfor %}"
         #expect(throws: Never.self) { try Rendering.render(looped, in: environment) }
-        let tight = Rendering.environment(limits: LiquidLimits(maxRenderScore: 100_000), partials: ["p": partial])
+        let tight = Rendering.environment(
+            limits: LiquidLimits(maxRenderScore: 100_000, maxRenderDuration: nil), partials: ["p": partial])
         #expect(Rendering.error("{% render 'p' %}", in: tight)?.kind == .limitExceeded(.renderScore))
     }
 

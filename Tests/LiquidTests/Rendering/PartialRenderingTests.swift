@@ -137,7 +137,8 @@ struct PartialRenderingTests {
         #expect(error.location?.templateName == "self")
         let mutual = Rendering.error("{% include 'ping' %}", in: environment)
         #expect(mutual?.kind == .limitExceeded(.partialDepth))
-        let shallow = Rendering.environment(limits: LiquidLimits(maxPartialDepth: 3), partials: partials)
+        let shallow = Rendering.environment(
+            limits: LiquidLimits(maxPartialDepth: 3, maxRenderDuration: nil), partials: partials)
         #expect(
             Rendering.error("{% render 'self' %}", in: shallow)?.message
                 == "Partials nest more than the limit of 3 levels")
@@ -168,7 +169,7 @@ struct PartialRenderingTests {
 
     @Test func partialsParseWithinTheRendersLimits() throws {
         let environment = Rendering.environment(partials: ["big": String(repeating: "x", count: 100)])
-        let options = RenderOptions(limits: LiquidLimits(maxSourceBytes: 50))
+        let options = RenderOptions(limits: LiquidLimits(maxSourceBytes: 50, maxRenderDuration: nil))
         let error = Rendering.error("{% render 'big' %}", in: environment, options: options)
         #expect(error?.kind == .limitExceeded(.sourceBytes))
         #expect(try Rendering.render("{% render 'big' %}", in: environment).count == 100)
@@ -176,7 +177,8 @@ struct PartialRenderingTests {
 
     @Test func theDepthIsCheckedBeforeThePartialIsLoaded() {
         let source = CountingSource(partials: ["item": "x"])
-        let environment = Environment(limits: LiquidLimits(maxPartialDepth: 0), syntax: .lax, partials: source)
+        let environment = Environment(
+            limits: LiquidLimits(maxPartialDepth: 0, maxRenderDuration: nil), syntax: .lax, partials: source)
         let error = thrownLiquidError { try environment.parse("{% render 'item' %}").render() }
         #expect(error?.kind == .limitExceeded(.partialDepth))
         #expect(source.requests() == 0)
@@ -223,7 +225,7 @@ struct PartialRenderingTests {
     }
 
     @Test func renderForCountsIterations() {
-        let limits = LiquidLimits(maxLoopIterations: 2)
+        let limits = LiquidLimits(maxLoopIterations: 2, maxRenderDuration: nil)
         let environment = Rendering.environment(limits: limits, partials: partials)
         let error = Rendering.error("{% render 'lists/item' for (1..3) %}", in: environment)
         #expect(error?.kind == .limitExceeded(.loopIterations))

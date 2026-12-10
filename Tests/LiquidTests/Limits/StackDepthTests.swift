@@ -10,7 +10,8 @@ struct StackDepthTests {
     private static let smallStack = 512 * 1024
 
     private func parseOnSmallStack(_ source: String, _ mode: SyntaxMode, maxParseDepth: Int) async -> LiquidError? {
-        let environment = Environment(limits: LiquidLimits(maxParseDepth: maxParseDepth), syntax: mode)
+        let environment = Environment(
+            limits: LiquidLimits(maxParseDepth: maxParseDepth, maxRenderDuration: nil), syntax: mode)
         return await withCheckedContinuation { continuation in
             let thread = Thread {
                 continuation.resume(returning: Self.parseError(environment, source))

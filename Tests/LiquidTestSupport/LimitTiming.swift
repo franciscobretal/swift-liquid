@@ -25,6 +25,17 @@ public enum LimitTiming {
         public static let textBudget: Double = budget
     #endif
 
+    /// Whether a render stopped at the default limits is held to ``budget``: in a release build, where the budget is
+    /// what the documentation promises, or when `LIQUID_CHECK_TIMING` is set. A debug build is several times slower
+    /// at the work the score counts and, under load, too uneven to time; it checks the error and the score instead.
+    #if DEBUG
+        /// In a debug build, only when `LIQUID_CHECK_TIMING` is set.
+        public static let checksDefaultLimitTime = ProcessInfo.processInfo.environment["LIQUID_CHECK_TIMING"] != nil
+    #else
+        /// Always, in a release build.
+        public static let checksDefaultLimitTime = true
+    #endif
+
     /// The factor `LIQUID_TIMING_SCALE` sets, or 1.
     private static let scale: Double =
         ProcessInfo.processInfo.environment["LIQUID_TIMING_SCALE"].flatMap(Double.init).map { max($0, 1) } ?? 1

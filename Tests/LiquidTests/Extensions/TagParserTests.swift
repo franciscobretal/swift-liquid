@@ -118,7 +118,7 @@ private struct StuckTag: LiquidTag {
 
 @Suite("Tag parser")
 struct TagParserTests {
-    private func environment(_ mode: SyntaxMode = .strict, limits: LiquidLimits = .default) throws -> Environment {
+    private func environment(_ mode: SyntaxMode = .strict, limits: LiquidLimits = .untimed) throws -> Environment {
         try Environment(
             limits: limits, syntax: mode, outputEscaping: .none,
             tags: [
@@ -211,7 +211,7 @@ struct TagParserTests {
     }
 
     @Test func expressionsNestWithinTheParseDepth() throws {
-        let limits = LiquidLimits(maxParseDepth: 8)
+        let limits = LiquidLimits(maxParseDepth: 8, maxRenderDuration: nil)
         let deep = String(repeating: "[", count: 10) + "'k'" + String(repeating: "]", count: 10)
         let strict = thrownLiquidError { try environment(limits: limits).parse("{% probe a\(deep) %}") }
         #expect(strict?.kind == .limitExceeded(.parseDepth))

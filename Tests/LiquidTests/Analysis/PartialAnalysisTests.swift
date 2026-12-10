@@ -225,7 +225,8 @@ struct PartialAnalysisTests {
     @Test func partialsNestNoDeeperThanTheLimit() throws {
         let partials = Dictionary(
             uniqueKeysWithValues: (0..<10).map { ("p\($0)", "{{ v\($0) }}{% render 'p\($0 + 1)' %}") })
-        let analysis = try follow("{% render 'p0' %}", partials, limits: LiquidLimits(maxPartialDepth: 3))
+        let analysis = try follow(
+            "{% render 'p0' %}", partials, limits: LiquidLimits(maxPartialDepth: 3, maxRenderDuration: nil))
         #expect(analysis.globals.map(\.lookup.description) == ["v0", "v1", "v2"])
         #expect(analysis.problems.map(\.kind) == [.limitExceeded(.partialDepth)])
         #expect(analysis.problems.map(\.partialName) == ["p3"])
@@ -236,7 +237,7 @@ struct PartialAnalysisTests {
         let partials = Dictionary(
             uniqueKeysWithValues: (0..<50).map { ("p\($0)", String(repeating: "{{ x }}", count: 20)) })
         let source = (0..<50).map { "{% render 'p\($0)' %}" }.joined()
-        let analysis = try follow(source, partials, limits: LiquidLimits(maxRenderScore: 3_000))
+        let analysis = try follow(source, partials, limits: LiquidLimits(maxRenderScore: 3_000, maxRenderDuration: nil))
         let followed = Set(analysis.variables.map(\.location.templateName))
         #expect(followed.count > 1 && followed.count < 50)
         #expect(analysis.problems.allSatisfy { $0.kind == .limitExceeded(.renderScore) })
@@ -247,7 +248,8 @@ struct PartialAnalysisTests {
     @Test func eachPartialFollowedIsChargedItsSource() throws {
         let partials = ["big": String(repeating: "x", count: 4_000) + "{{ y }}"]
         let source = (0..<100).map { "{% assign a\($0) = 1 %}{% include 'big' %}" }.joined()
-        let analysis = try follow(source, partials, limits: LiquidLimits(maxRenderScore: 20_000))
+        let analysis = try follow(
+            source, partials, limits: LiquidLimits(maxRenderScore: 20_000, maxRenderDuration: nil))
         #expect(analysis.problems.map(\.kind).contains(.limitExceeded(.renderScore)))
         #expect(analysis.problems.count > 70 && analysis.problems.count < 100)
     }
@@ -258,7 +260,8 @@ struct PartialAnalysisTests {
         let source = String(repeating: "{% include 'p' %}", count: 200)
         let clock = ContinuousClock()
         let start = clock.now
-        let analysis = try follow(source, partials, limits: LiquidLimits(maxRenderScore: 100_000))
+        let analysis = try follow(
+            source, partials, limits: LiquidLimits(maxRenderScore: 100_000, maxRenderDuration: nil))
         #expect(clock.now - start < .seconds(LimitTiming.budget))
         #expect(analysis.problems.map(\.kind).contains(.limitExceeded(.renderScore)))
         #expect(analysis.problems.count == 100)
@@ -308,7 +311,8 @@ struct PartialAnalysisTests {
     @Test func partialsAreNotParsedPastTheScore() throws {
         // The partial does not parse, so it would be reported as failed had it been parsed.
         let invalid = "{% nosuchtag %}" + String(repeating: "x", count: 10_000)
-        let analysis = try follow("{% render 'p' %}", ["p": invalid], limits: LiquidLimits(maxRenderScore: 5_000))
+        let analysis = try follow(
+            "{% render 'p' %}", ["p": invalid], limits: LiquidLimits(maxRenderScore: 5_000, maxRenderDuration: nil))
         #expect(analysis.problems.map(\.kind) == [.limitExceeded(.renderScore)])
         let generous = try follow("{% render 'p' %}", ["p": invalid])
         #expect(generous.problems.map(\.kind) == [.partialFailed])
