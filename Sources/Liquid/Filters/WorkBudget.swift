@@ -55,7 +55,7 @@ final class WorkBudget {
     /// `after`, cross a multiple of ``RenderState/deadlineCheckInterval``.
     private func checkDeadline(before: Int, after: Int) throws {
         guard before / RenderState.deadlineCheckInterval != after / RenderState.deadlineCheckInterval,
-            let deadline = allowance.deadline, ContinuousClock.now >= deadline
+            let deadline = allowance.deadline, deadline.hasPassed()
         else {
             return
         }

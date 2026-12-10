@@ -5,7 +5,7 @@ struct RenderState {
     static let deadlineCheckInterval = 1_024
 
     let limits: LiquidLimits
-    let deadline: ContinuousClock.Instant?
+    let deadline: Deadline?
     let filterContext: FilterContext
     let escapesHTML: Bool
 
@@ -40,7 +40,7 @@ struct RenderState {
     /// The registers of `cycle`, `offset: continue` and `ifchanged`, which `render` starts afresh and `include` shares.
     var registers = Registers()
 
-    init(template: Template, limits: LiquidLimits, deadline: ContinuousClock.Instant?, filterContext: FilterContext) {
+    init(template: Template, limits: LiquidLimits, deadline: Deadline?, filterContext: FilterContext) {
         self.template = template
         self.limits = limits
         self.deadline = deadline

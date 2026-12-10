@@ -58,7 +58,8 @@ final class Renderer {
         let deadline = effectiveDeadline(options.deadline, maxDuration: limits.maxRenderDuration)
         let renderer = Renderer(
             environment: template.environment, globals: globals,
-            state: RenderState(template: template, limits: limits, deadline: deadline, filterContext: context))
+            state: RenderState(
+                template: template, limits: limits, deadline: deadline.map(Deadline.init), filterContext: context))
         swap(&renderer.output, &buffer)
         defer {
             renderer.output = renderer.setAside.first ?? renderer.output
@@ -304,7 +305,7 @@ final class Renderer {
     /// Throws when the render is past its deadline. Called as the score grows, and before work whose cost is not
     /// scored as it happens: a loop starting, a partial loaded.
     func checkDeadline() throws {
-        guard let deadline = state.deadline, ContinuousClock.now >= deadline else {
+        guard let deadline = state.deadline, deadline.hasPassed() else {
             return
         }
         throw failure(.limitExceeded(.deadline), "The render ran past its deadline")
