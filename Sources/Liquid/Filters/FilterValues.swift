@@ -13,13 +13,28 @@ enum FilterValues {
     }
 
     /// Appends the text of `value`, as ``text(_:_:)`` gives it, to `builder`.
+    ///
+    /// Inspecting a collection writes its text a character at a time, several times slower than copying text, so it
+    /// is charged to the call's budget at the rate for parsing source, a point per 4 bytes written, and a point for
+    /// every value it visits.
     static func appendText(_ value: LiquidValue, to builder: inout FilterTextBuilder) throws {
         guard isCollection(value) else {
             try builder.append(value.outputText)
             return
         }
-        try traversing { try RubyInspection.write(value) { try builder.append($0) } }
+        let budget = builder.run.budget
+        let start = builder.bytes.count
+        try traversing {
+            try RubyInspection.write(value, visit: { budget.record(LiquidValue.textBytesPerPoint) }) {
+                try builder.append($0)
+            }
+        }
+        budget.record((builder.bytes.count - start) * inspectionCostPerByte)
     }
+
+    /// What inspecting a collection records per byte it writes: a point per 4 bytes, at a point per
+    /// ``LiquidValue/textBytesPerPoint`` bytes recorded.
+    static let inspectionCostPerByte = LiquidValue.textBytesPerPoint / 4
 
     /// The result of `body`, a walk over values, with a walk that had to stop (a value nested too deep) reported as
     /// the filter's render error.

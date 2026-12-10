@@ -64,4 +64,39 @@ struct RenderScoreCostTests {
         #expect(error?.kind == .limitExceeded(.renderScore))
         #expect(elapsed < .seconds(LimitTiming.budget), "took \(elapsed)")
     }
+
+    /// `size` counts a string's characters by reading all of it, and took 14 s in a release build on 1,000 calls on
+    /// a 7 MB string with no limit reached.
+    @Test func sizeOfAStringScoresItsBytes() throws {
+        let short = try #require(Scoring.score(of: "{{ s | size }}", ["s": "abc"]))
+        let long = try #require(
+            Scoring.score(of: "{{ s | size }}", ["s": .string(String(repeating: "a", count: 32_000))]))
+        #expect(long - short == 32_000 / 32 - 0)
+        let big = LiquidValue.string(String(repeating: "a", count: 7_000_000))
+        let clock = ContinuousClock()
+        var error: LiquidError?
+        let elapsed = clock.measure {
+            error = Rendering.error("{% for i in (1..1000) %}{% assign n = s | size %}{% endfor %}", ["s": big])
+        }
+        #expect(error?.kind == .limitExceeded(.renderScore))
+        #expect(elapsed < .seconds(LimitTiming.budget), "took \(elapsed)")
+    }
+
+    /// A filter that reads a collection as text writes its inspection a character at a time; calls on an array of
+    /// a million elements took 0.2 s each, scored as a copy of the text, and ran 8 s before the score stopped them.
+    @Test func inspectingACollectionScoresEachValueAndItsText() throws {
+        let elements: LiquidValue = .array((0..<1_000).map { .int($0 % 10) })
+        let score = try #require(Scoring.score(of: "{% assign t = a | split: 'x' %}", ["a": elements]))
+        // 1,001 values visited, and 2,998 bytes of `[0, 1, …]` at a point per 4 bytes.
+        #expect(score >= 1_001 + 2_998 / 4)
+        let million = LiquidValue.array((0..<1_000_000).map { .string("v\($0 % 1000)") })
+        let clock = ContinuousClock()
+        var error: LiquidError?
+        let elapsed = clock.measure {
+            error = Rendering.error(
+                "{% for i in (1..1000) %}{% assign t = a | split: 'x' %}{% endfor %}", ["a": million])
+        }
+        #expect(error?.kind == .limitExceeded(.renderScore))
+        #expect(elapsed < .seconds(LimitTiming.budget * 2), "took \(elapsed)")
+    }
 }

@@ -3,8 +3,11 @@
 enum ArrayFilters {
     static let all: [Filter] = [size, join, first, last, concat, reverse, compact, uniq, map, sum]
 
-    static let size = FilterBuilder.make("size") { input, _ in
-        .int(count(of: input.resolvedForOutput))
+    /// Counting the characters of a string reads all of it, so the string's bytes are charged as text read.
+    static let size = FilterBuilder.make("size") { input, run in
+        let value = input.resolvedForOutput
+        run.budget.record(value.stringValue?.utf8.count ?? 0)
+        return .int(count(of: value))
     }
 
     /// `join` treats the HTML safety of its elements and separator as ``HTMLAssembly`` describes. The default
