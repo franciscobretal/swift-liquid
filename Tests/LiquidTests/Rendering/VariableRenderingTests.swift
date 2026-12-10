@@ -42,8 +42,10 @@ struct VariableRenderingTests {
         ("{{ article['size'] }}", "custom"), ("{{ word['size'] }}", ""),
         ("{{ drop.title }}", "Drops"), ("{{ drop.size }}", "7"), ("{{ drop.first }}", "x"), ("{{ drop.last }}", "y"),
         ("{{ drop.missing }}", ""), ("{{ drop[0] }}", ""), ("{{ ['article'].title }}", "Hello"), ("{{ [0] }}", ""),
-        ("{{ [index] }}", ""), ("{{ article.title.missing.deeper }}", ""), ("{{ list.size.size }}", ""),
+        ("{{ [index] }}", ""), ("{{ article.title.missing.deeper }}", ""), ("{{ list.size.size }}", "8"),
         ("{{ wide.size }}", ""), ("{{ article.tags[1.0] }}", ""), ("{{ article[0] }}", ""), ("{{ drop }}", ""),
+        ("{{ index.size }}", "8"), ("{{ index[size] }}", ""), ("{{ index.first }}", ""), ("{{ index.last }}", ""),
+        ("{{ index.other }}", ""), ("{% assign f = 1.5 %}{{ f.size }}", ""), ("{{ index.size | plus: 1 }}", "9"),
     ])
     func lookups(source: String, expected: String) throws {
         #expect(try Rendering.render(source, globals) == expected)

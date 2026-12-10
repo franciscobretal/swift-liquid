@@ -27,16 +27,22 @@ struct PartialTagTests {
     @Test(arguments: [
         ("{% render name %}", "Syntax error in tag 'render' - Template name must be a quoted string"),
         ("{% render %}", "Syntax error in tag 'render' - Template name must be a quoted string"),
-        ("{% render 'a' as %}", "Expected a name but the markup ended"),
-        ("{% render 'a' with %}", "Expected an expression but the markup ended"),
-        ("{% render 'a' junk %}", "Expected an argument such as 'name: value' but found 'junk'"),
-        ("{% include %}", "Expected an expression but the markup ended"),
     ])
     func errors(source: String, message: String) {
         #expect(TestEnvironments.parseError(source)?.message == message)
     }
 
-    /// Shopify's lax `render` and `include` regexes, which lax and warn modes fall back to.
+    /// What the strict grammar rejects, which warn mode records as a warning.
+    @Test(arguments: [
+        ("{% render 'a' as %}", "Expected a name but the markup ended"),
+        ("{% render 'a' with %}", "Expected an expression but the markup ended"),
+        ("{% render 'a' junk %}", "Expected an argument such as 'name: value' but found 'junk'"),
+    ])
+    func warnings(source: String, message: String) throws {
+        #expect(try TestEnvironments.environment(.warn).parse(source).warnings.map(\.message) == [message])
+    }
+
+    /// Shopify reads `render` and `include` with its lax regexes in strict mode too, so every mode does.
     @Test(arguments: [
         ("{% render 'a' junk %}", "render('a')"),
         ("{% render 'a' with %}", "render('a')"),
@@ -47,8 +53,8 @@ struct PartialTagTests {
         ("{% include page.name with x junk n:1 %}", "include(page.name with x n: 1)"),
         ("{% include , 'a' for b as c ! %}", "include('a' for b as c)"),
     ])
-    func laxModesRecover(source: String, expected: String) throws {
-        #expect(TestEnvironments.parseError(source)?.kind == .syntax)
+    func everyModeReadsShopifysLaxRegexes(source: String, expected: String) throws {
+        #expect(try TestEnvironments.dump(source) == expected)
         #expect(try TestEnvironments.dump(source, .lax) == expected)
         #expect(try TestEnvironments.environment(.warn).parse(source).warnings.count == 1)
     }

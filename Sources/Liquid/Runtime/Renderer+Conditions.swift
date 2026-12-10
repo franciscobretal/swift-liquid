@@ -25,8 +25,17 @@ extension Renderer {
         case .equal: return try equal(left, right)
         case .notEqual: return try !equal(left, right)
         case .contains: return try contains(left, right)
+        case .unknown(let spelling): return try unknownOperator(spelling, left, right)
         default: return try order(left, right).map { comparison.accepts($0) } ?? false
         }
+    }
+
+    /// An operator lax mode parsed but cannot apply: both sides are evaluated first, as Ruby evaluates them before it
+    /// looks the operator up, so an error on either side is the one raised.
+    private func unknownOperator(_ spelling: String, _ left: Expression, _ right: Expression) throws -> Bool {
+        _ = try evaluate(left)
+        _ = try evaluate(right)
+        throw failure(.argument, "Unknown operator \(spelling)")
     }
 
     /// Liquid's `==`, under which `empty` and `blank` on either side test the other side. Every comparison counts

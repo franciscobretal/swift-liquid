@@ -50,7 +50,7 @@ Parsing checks the whole template and reports every problem with its location, s
 |---|---|
 | **Bounded by default** | Every limit is on without configuration: source size, nesting, loop iterations, work done, output size, memory built by `assign` and `capture`, partial depth and time. A template that goes over one fails with an error. Whatever the template, and whatever cyclic or oversized values the application passes in, a render ends with output or an error, within the limits; it does not hang, crash or exhaust the process's stack. |
 | **Errors you can act on** | Every error and warning carries a kind, a message and a location (template, line, column, byte offset). Where Shopify reports the same problem, the message uses Shopify's wording. |
-| **Shopify-compatible** | The target is Shopify Liquid 5, measured by the [Golden Liquid](https://github.com/jg-rp/golden-liquid) suite. Every case that does not pass is listed with its reason. |
+| **Shopify-compatible** | The target is Shopify Liquid 5, measured by the [Golden Liquid](https://github.com/jg-rp/golden-liquid) suite and Shopify's [liquid-spec](https://github.com/Shopify/liquid-spec). Every case that does not pass is listed with its reason. |
 | **Safe output** | HTML escaping of every `{{ }}` is the default, with a `.safe` value for HTML you have already sanitized. |
 | **Built for concurrency** | `Environment` and `Template` are immutable and `Sendable`. Parse once, share the template, use it from any task. |
 | **No dependencies** | One module, Swift 6 language mode, strict concurrency, Linux and Apple platforms. |
@@ -273,7 +273,12 @@ report.filters      // ["excerpt", …]
 
 ## Compatibility
 
-The target is **Shopify Liquid 5**. Conformance is measured by the [Golden Liquid](https://github.com/jg-rp/golden-liquid) suite, vendored in `Tests/ConformanceTests`. Its runner renders every case with Shopify's behaviour: each valid template must render Shopify's output, and each invalid one must fail, when parsed or when rendered. All 1,132 cases that apply pass; the other 2 are for a stricter mode Shopify added after 5.10. A case that differs on purpose would be listed in [`skip-list.json`](Tests/ConformanceTests/Resources/skip-list.json) with its reason; the list is empty, and a test fails when a listed case starts passing, so it cannot go stale.
+The target is **Shopify Liquid 5**. Conformance is measured by two suites, vendored in `Tests/ConformanceTests`, whose runner renders every case with Shopify's behaviour: each valid template must render Shopify's output, and each invalid one must fail, when parsed or when rendered.
+
+- [Golden Liquid](https://github.com/jg-rp/golden-liquid): all 1,132 cases that apply pass; the other 2 are for a stricter mode Shopify added after 5.10.
+- Shopify's [liquid-spec](https://github.com/Shopify/liquid-spec), converted to JSON by `scripts/convert-liquid-spec` at a pinned commit: 2,709 of the 2,754 runs that apply pass. Cases that need Ruby's own test objects or data JSON cannot hold, inline errors, strict2 or Shopify's platform are left out by category; the [Shopify Compatibility](Sources/Liquid/Liquid.docc/ShopifyCompatibility.md) article counts them.
+
+Every case that runs and does not pass is listed in [`skip-list.json`](Tests/ConformanceTests/Resources/skip-list.json) with its reason: 31 for `self`, which is not implemented yet ([#20](https://github.com/franciscobretal/swift-liquid/issues/20)), 9 for an unknown filter, which strict mode rejects on purpose, and 5 others. A test fails when a listed case starts passing, so the list cannot go stale.
 
 Two defaults differ from Shopify on purpose, because both fail safe for templates you did not write:
 
@@ -308,7 +313,7 @@ let environment = Environment(syntax: .lax, outputEscaping: .none)
 | [1–2. Foundation, lexer, parser and AST](https://github.com/franciscobretal/swift-liquid/pull/1) | done |
 | [3. Renderer](https://github.com/franciscobretal/swift-liquid/issues/2) | done |
 | [4. Standard filters](https://github.com/franciscobretal/swift-liquid/issues/3) | done |
-| [5. Conformance](https://github.com/franciscobretal/swift-liquid/issues/4) | Golden Liquid done; liquid-spec follows |
+| [5. Conformance](https://github.com/franciscobretal/swift-liquid/issues/4) | done: Golden Liquid and liquid-spec |
 | [6. Extension API](https://github.com/franciscobretal/swift-liquid/issues/5) | planned |
 | [7. Static analysis](https://github.com/franciscobretal/swift-liquid/issues/6) | planned |
 | [8. Hardening](https://github.com/franciscobretal/swift-liquid/issues/7) | planned |

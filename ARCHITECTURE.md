@@ -36,7 +36,7 @@ One SwiftPM product, `Liquid`, one module, **no dependencies**. A single module 
 | `Extensions/` | The public protocols for custom tags, blocks, filters and partial sources |
 | `Analysis/` | `TemplateAnalysis`, the analyzer and the public AST visitor |
 
-Tests: `Tests/LiquidTests` (unit, per component) and `Tests/ConformanceTests` (Golden Liquid, vendored at a pinned commit with its licence and a `skip-list.json` of named cases and reasons). Benchmarks live in a separate package under `Benchmarks/` so the library itself never gains a dependency.
+Tests: `Tests/LiquidTests` (unit, per component) and `Tests/ConformanceTests` (Golden Liquid and Shopify's liquid-spec, vendored at pinned commits with their licences, liquid-spec converted to JSON by `scripts/convert-liquid-spec`, and a `skip-list.json` of named cases and reasons). Benchmarks live in a separate package under `Benchmarks/` so the library itself never gains a dependency.
 
 ## Public API (the shape every milestone builds towards)
 
@@ -93,7 +93,7 @@ public enum LiquidValue: Sendable, Hashable {
 - The **lexer** splits source into text, `{{ … }}` output and `{% … %}` tag tokens, applies whitespace control (`{{-`, `-}}`, `{%-`, `-%}`), and passes `raw` and `comment` bodies through verbatim, ending them where Shopify's tokenizer does. It hands tokens to the parser one at a time rather than building a token array.
 - Every token carries only its **byte offset**. Line and column are worked out only when something is reported (an error, a warning, a custom tag's location), from a line table built on first use, so a template that parses cleanly never pays for them. The reported `TemplateLocation` holds the template name, line, column and offset.
 - The **parser** keeps open blocks on an **explicit stack** and never recurses into a block body; it checks `limits.maxParseDepth` before each push. Expressions are recursive descent and check the same limit before each nested call. Freeing a parsed tree still recurses once per level, so `maxParseDepth` is clamped to `LiquidLimits.maxSafeParseDepth` (128), at which parsing and freeing fit a 512 KiB stack in debug builds with blocks and expressions both at the limit. Expressions use a small precedence parser: `or`/`and` (right associative, as in Shopify), comparisons, `contains`, ranges `(a..b)`, literals, paths (`a.b[c]["d"].size`), and filter chains with positional and keyword arguments.
-- `.lax` and `.warn` recover from markup the strict grammar rejects with byte-level equivalents of Shopify's lax regexes, which are searched in linear time. `case`, `when`, `assign` and `capture` are read with those regexes in every mode, because Shopify reads them that way in strict mode too.
+- `.lax` and `.warn` recover from markup the strict grammar rejects with byte-level equivalents of Shopify's lax regexes, which are searched in linear time. `case`, `when`, `assign`, `capture`, `cycle`, `tablerow`, `include` and `render` are read with those regexes in every mode, because Shopify reads them that way in strict mode too (warn mode records what the strict grammar rejects).
 - **Filters are resolved at parse time.** The AST stores the filter itself, not its name, so rendering never looks a filter up. An unknown filter is a syntax error in `.strict`, and renders the input unchanged in `.lax`, as Shopify does.
 - A filter is a function `(input, FilterArguments, FilterContext) throws -> LiquidValue`. The `FilterContext` carries the render's effective limits, so a filter checks a value sized by its input against `maxAssignBytes` before it allocates, and the render's `now` and UTC offset, so date filters never read the system clock or a time zone database. A filter that needs none of it is written with the two-parameter initialiser.
 - The AST is a tree of `Node` values: an enum with one case per standard tag and `.custom(any LiquidNode)` for extension tags. Standard tags are enum cases rather than protocol conformances because the switch is cheaper on the hot path; cases with large payloads are `indirect`, so a node is at most 64 bytes. Comments and `doc` leave no node. Extension tags use the same `TagParser` API the standard ones are written against.
@@ -186,7 +186,7 @@ The engine's promise is that a template renders correctly or fails cleanly, neve
 2. **Parser and AST**: every standard tag and expression form, syntax modes, depth limits.
 3. **Renderer**: scopes, every standard tag rendered, partials, limits enforced, escaping.
 4. **Standard filters**.
-5. **Conformance**: Golden Liquid runner and skip list.
+5. **Conformance**: Golden Liquid and liquid-spec runners and skip list.
 6. **Extension API**: custom tags, blocks, filters, drops, partial sources.
 7. **Analysis**.
 8. **Hardening**: fuzzing, limit torture tests, an independent security review.

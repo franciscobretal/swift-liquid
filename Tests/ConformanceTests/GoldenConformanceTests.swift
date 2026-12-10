@@ -12,13 +12,13 @@ import Testing
 @Suite("Golden Liquid")
 struct GoldenConformanceTests {
     private static let suite = Result { try GoldenSuite.load() }
-    private static let skipped = Result { try GoldenResources.load([SkippedCase].self, "skip-list") }
+    private static let skipped = Result { try ConformanceResources.skipped(from: .goldenLiquid) }
 
     @Test func everyCaseOutsideTheSkipListRendersAsShopifyDoes() throws {
         let skipped = Set(try Self.skipped.get().map(\.name))
-        let tests = try Self.suite.get().filter { !$0.isStrict2 && !skipped.contains($0.name) }
+        let tests = try Self.suite.get().filter { !$0.isStrict2 && !skipped.contains($0.name) }.map(\.conformance)
         for test in tests {
-            if let mismatch = GoldenResources.mismatch(test, GoldenResources.run(test)) {
+            if let mismatch = ConformanceRunner.mismatch(test, ConformanceRunner.run(test)) {
                 Issue.record("\(test.name): \(mismatch)")
             }
         }
@@ -29,37 +29,23 @@ struct GoldenConformanceTests {
     @Test func theSuiteHoldsTheCasesTheDocumentationCounts() throws {
         let tests = try Self.suite.get()
         let run = tests.filter { !$0.isStrict2 }
-        let outcomes = run.map(GoldenResources.run)
+        let outcomes = run.map { ConformanceRunner.run($0.conformance) }
         #expect(tests.count == 1_134)
         #expect(run.count == 1_132)
         #expect(outcomes.filter { $0.failedStage == nil }.count == 1_005)
-        #expect(outcomes.filter { $0.failedStage == .parse }.count == 30)
-        #expect(outcomes.filter { $0.failedStage == .render }.count == 97)
+        #expect(outcomes.filter { $0.failedStage == .parse }.count == 25)
+        #expect(outcomes.filter { $0.failedStage == .render }.count == 102)
         #expect(try Self.skipped.get().isEmpty)
     }
 
     /// The skip list must not outlive what it excuses: every entry names a test that exists and still fails, at the
     /// stage the entry gives.
     @Test func everySkippedCaseExistsAndStillFails() throws {
-        let tests = Dictionary(try Self.suite.get().map { ($0.name, $0) }) { first, _ in first }
+        let tests = Dictionary(try Self.suite.get().map { ($0.name, $0.conformance) }) { first, _ in first }
         for entry in try Self.skipped.get() {
-            for problem in GoldenResources.problems(with: entry, in: tests) {
+            for problem in ConformanceRunner.problems(with: entry, in: tests) {
                 Issue.record("\(entry.name): \(problem)")
             }
-        }
-    }
-
-    /// An entry reads as the Shopify Compatibility article shows it, with or without the stage it fails at.
-    @Test func aSkipListEntryReadsTheStageItFailsAt() throws {
-        let entries = """
-            [{"name": "a", "fails": "render", "reason": "r"}, {"name": "b", "fails": "parse", "reason": "r"},
-             {"name": "c", "reason": "r"}]
-            """
-        let decoded = try JSONDecoder().decode([SkippedCase].self, from: Data(entries.utf8))
-        #expect(decoded.map(\.fails) == [.render, .parse, nil])
-        #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode(
-                [SkippedCase].self, from: Data(#"[{"name": "d", "fails": "lex", "reason": "r"}]"#.utf8))
         }
     }
 }

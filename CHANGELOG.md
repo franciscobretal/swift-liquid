@@ -10,4 +10,15 @@ All notable changes to this project are documented here. The format follows [Kee
 - Parsing: the lexer and parser for every standard tag in strict, warn and lax modes, with errors and warnings located by line and column, linear time on hostile input, and a JSON nesting cap for `LiquidValue` decoding.
 - The standard filters: all 61 of Shopify Liquid 5, with Shopify's arguments, results and error messages; every value they build checked against `maxAssignBytes` before it is allocated; checked integer and exact decimal arithmetic; HTML-safe results from the escaping filters; and a `date` filter with Ruby's strftime directives that needs no Foundation or time zone database and reads the render's moment and UTC offset from `FilterContext`. Under HTML escaping, filters never let plain text out unescaped and never escape safe HTML twice; `FilterContext` gains `outputEscaping` for that. Filters share the renderer's value semantics: one `to_s`, one Ruby inspection, one equality, one cost model. A DocC article, *Filters*, documents each one.
 - Conformance: the Golden Liquid suite rendered, not only parsed, with each case's data and partials and Shopify's behaviour; every case passes; the two for Shopify's stricter mode (5.11) are not run; and the skip list records the stage at which a listed case fails.
+- Conformance: Shopify's liquid-spec, converted to JSON at a pinned commit by `scripts/convert-liquid-spec` and run alongside Golden Liquid with Swift versions of its portable test objects; cases that need Ruby's own test objects or data JSON cannot hold, inline errors, strict2 or Shopify's platform are left out by category, and each case that runs and fails is in the skip list with its reason.
 - Documentation: a README covering what works today and what is planned, a DocC catalog with articles on getting started, values, limits, syntax modes, errors and Shopify compatibility, and a `DocumentationTests` target that compiles every sample and fails when one has no test. CI uploads the built documentation as an artifact.
+
+### Fixed
+
+- A `raw` or `doc` body ends at `{{% endraw %}`, as in Shopify.
+- `tablerow` accepts a `range` attribute and ignores it, as Shopify does.
+- Strict mode reads `cycle`, `tablerow`, `include` and `render` with Shopify's lax expressions, as Shopify's strict mode does; warn mode records what the strict grammar rejects.
+- In lax mode, an unknown comparison operator such as `=` is an error only when the comparison is evaluated, after both sides, as in Shopify. Markup the strict grammar accepts, such as `a ==b`, still reads as the strict grammar reads it; see the deliberate differences.
+- In lax mode, filters are split as Shopify's `FilterParser` splits them, so a quote that never closes ends a filter.
+- `size` on an integer is 8, as with the `size` filter.
+- `divided_by` with a float gives `Infinity`, `-Infinity` or `NaN` for a zero divisor, as Shopify's `BigDecimal` division does; two integers still fail with `divided by 0`.

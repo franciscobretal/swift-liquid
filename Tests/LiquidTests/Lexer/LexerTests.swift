@@ -182,6 +182,17 @@ struct LexerTests {
         #expect(lexError("{% raw %}{{ x {% endraw")?.message == "'raw' tag was never closed")
     }
 
+    /// Shopify's tokenizer looks for `{%` only after a `{{`, so `{{% endraw %}` is an output token cut at its first
+    /// `}`; it still ends with `%}`, so it closes the body, which keeps the `{` before the `{%`.
+    @Test func anOutputTokenEndingWithATagEndClosesAVerbatimBody() throws {
+        #expect(try tokens("{% raw %}{{% endraw %}a") == ["raw({|)", "text(a)"])
+        #expect(try tokens("{% raw %}{{%- endraw -%} a") == ["raw({|)", "text(a)"])
+        #expect(try tokens("{% doc %}x{{% enddoc %}") == ["doc(x{|)"])
+        #expect(try tokens("{% raw %}{{ x %}}{% endraw %}") == ["raw({{ x %}}|)"])
+        #expect(try tokens("{% raw %}{{% other %}{% endraw %}") == ["raw({{% other %}|)"])
+        #expect(lexError("{% raw %}{{% endraw }}")?.message == "'raw' tag was never closed")
+    }
+
     @Test func docBodyIsVerbatim() throws {
         #expect(try tokens("{% doc %} @param x {% enddoc %}") == ["doc( @param x |)"])
     }

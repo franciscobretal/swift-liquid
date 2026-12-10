@@ -15,6 +15,7 @@ enum Keyword {
     static let offset = Array("offset".utf8)
     static let continueKeyword = Array("continue".utf8)
     static let cols = Array("cols".utf8)
+    static let range = Array("range".utf8)
     static let with = Array("with".utf8)
     static let forKeyword = Array("for".utf8)
     static let asKeyword = Array("as".utf8)

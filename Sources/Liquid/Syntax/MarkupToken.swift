@@ -7,6 +7,6 @@ struct MarkupToken {
     /// Whether the token opens with `{%`.
     let opensWithTag: Bool
     /// Whether the token ends with `%}`: every `{%` token does, and so does a `{{` token that met a `{%` before
-    /// its `}`.
+    /// its `}` or was cut at a `}` right after a `%`.
     let endsWithTagEnd: Bool
 }

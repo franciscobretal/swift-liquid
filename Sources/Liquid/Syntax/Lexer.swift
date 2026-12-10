@@ -158,8 +158,14 @@ struct Lexer {
             }
         }
         return variableTokenEnd(from: open + 2).map {
-            MarkupToken(start: open, end: $0.end, opensWithTag: false, endsWithTagEnd: $0.becameTag)
+            MarkupToken(start: open, end: $0.end, opensWithTag: false, endsWithTagEnd: endsWithTagEnd($0))
         }
+    }
+
+    /// Whether a `{{` token ends with `%}`: one that met a `{%` before its `}` does, and so does one cut at a single
+    /// `}` right after a `%`, such as `{{% endraw %}`, because Shopify's tokenizer looks for `{%` only after the `{{`.
+    private func endsWithTagEnd(_ variable: VariableTokenEnd) -> Bool {
+        variable.becameTag || (!variable.closesOutput && byte(at: variable.end - 2) == ASCII.percent)
     }
 
     /// Where the `{{` token whose content starts at `start` ends: after its first `}` and a second `}` right after
@@ -193,9 +199,9 @@ struct Lexer {
         pairStart(ASCII.openBrace, from: start) { $0 == ASCII.openBrace || $0 == ASCII.percent }
     }
 
-    /// The offset of the first `{%` at or after `start`.
-    func tagStart(from start: Int) -> Int? {
-        pairStart(ASCII.openBrace, from: start) { $0 == ASCII.percent }
+    /// The offset of the first `{%` at or after `start`, and before `limit` when one is given.
+    func tagStart(from start: Int, before limit: Int? = nil) -> Int? {
+        pairStart(ASCII.openBrace, from: start, before: limit) { $0 == ASCII.percent }
     }
 
     /// The offset of the `%` of the first `%}` at or after `start`.
@@ -203,10 +209,14 @@ struct Lexer {
         pairStart(ASCII.percent, from: start) { $0 == ASCII.closeBrace }
     }
 
-    /// The offset of the first `first` byte at or after `start` whose next byte `second` accepts.
-    private func pairStart(_ first: UInt8, from start: Int, followedBy second: (UInt8) -> Bool) -> Int? {
+    /// The offset of the first `first` byte at or after `start`, and before `limit` when one is given, whose next
+    /// byte `second` accepts.
+    private func pairStart(
+        _ first: UInt8, from start: Int, before limit: Int? = nil, followedBy second: (UInt8) -> Bool
+    ) -> Int? {
+        let end = min(source.count - 1, limit ?? source.count)
         var index = start
-        while index + 1 < source.count, let found = source[index..<(source.count - 1)].firstIndex(of: first) {
+        while index < end, let found = source[index..<end].firstIndex(of: first) {
             if second(source[found + 1]) {
                 return found
             }

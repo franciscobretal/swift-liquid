@@ -64,13 +64,30 @@ struct MathFilterTests {
         #expect(failure("plus", "99999999999999999999", [1])?.message == "integer overflow")
     }
 
+    /// Shopify divides floats as `BigDecimal`s, whose division by zero gives an infinity or NaN rather than an error.
+    @Test func dividingByZeroWithAFloatGivesAnInfinityOrNaN() throws {
+        #expect(try apply("divided_by", 10.0, [0.0]) == .double(.infinity))
+        #expect(try apply("divided_by", 10, [0.0]) == .double(.infinity))
+        #expect(try apply("divided_by", -1.5, [0]) == .double(-.infinity))
+        #expect(try apply("divided_by", "2.5", ["0"]) == .double(.infinity))
+        let nan = try apply("divided_by", 0.0, [0])
+        guard case .double(let value) = nan else {
+            Issue.record("not a float: \(nan)")
+            return
+        }
+        #expect(value.isNaN)
+        #expect(try Rendering.render("{{ 10.0 | divided_by: 0.0 }}|{{ -1 | divided_by: 0.0 }}") == "Infinity|-Infinity")
+        #expect(try Rendering.render("{{ 0.0 | divided_by: 0.0 }}") == "NaN")
+        #expect(Rendering.error("{{ 10.0 | divided_by: 0.0 | round }}")?.message == "Computation results in 'Infinity'")
+        #expect(failure("modulo", 10.0, [0.0])?.message == "divided by 0")
+    }
+
     @Test func overflowAndDivisionByZeroAreErrors() {
         #expect(failure("plus", .int(Int.max), [1])?.message == "integer overflow")
         #expect(failure("minus", .int(Int.min), [1])?.kind == .render)
         #expect(failure("times", .int(Int.max), [2])?.kind == .render)
         #expect(failure("divided_by", .int(Int.min), [-1])?.message == "integer overflow")
         #expect(failure("divided_by", 10, [0])?.message == "divided by 0")
-        #expect(failure("divided_by", 10, [0.0])?.message == "divided by 0")
         #expect(failure("divided_by", 10, [.null])?.message == "divided by 0")
         #expect(failure("modulo", 10, [0])?.message == "divided by 0")
         #expect(failure("modulo", 1.5, ["foo"])?.message == "divided by 0")

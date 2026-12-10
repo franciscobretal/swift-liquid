@@ -1,0 +1,361 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Converts a checkout of Shopify's liquid-spec (https://github.com/Shopify/liquid-spec, MIT) into the JSON file the
+# conformance tests read, Tests/ConformanceTests/Resources/liquid_spec.json, and copies its licence beside it.
+#
+# This is a developer tool. Neither the build nor the tests run it, and the package does not depend on it or on
+# liquid-spec: it reads the YAML with Ruby's standard library and runs nothing from the checkout.
+#
+# Usage:
+#   git clone https://github.com/Shopify/liquid-spec /path/to/liquid-spec
+#   git -C /path/to/liquid-spec checkout <commit>
+#   scripts/convert-liquid-spec /path/to/liquid-spec
+#
+# Works with Ruby 2.6 and later, using only `yaml`, `json` and `date`.
+#
+# What the file holds, for each case of the converted suites, in the suite's order:
+#
+#   name, suite, file      where the case comes from
+#   template               the Liquid source
+#   environment            the globals, as liquid-spec writes them: `instantiate:` test objects are kept as written
+#   filesystem             the partials, by file name, when the case has a file system
+#   expected               the output Shopify renders, or
+#   expected_pattern       a regular expression the output matches, with Ruby's `(?m)` written as `(?s)`, or
+#   errors                 what Shopify raises: `parse_error` and `render_error` message fragments, and `line`
+#   error_modes            the parse modes the case declares, resolved from the case, its file and its suite
+#   render_errors          whether the case renders errors inline instead of raising them
+#   features               the capabilities the case needs, from its suite, its file and itself, as liquid-spec
+#                          gathers them
+#   template_name, resource_limits   as liquid-spec gives them, when it does
+#   unportable             why the case's data cannot be written as JSON, when it cannot (a Ruby symbol, date,
+#                          range or regular expression, a non-string key, an integer wider than 64 bits, a value that
+#                          contains itself, or invalid UTF-8); the value is then written as close as JSON allows, and
+#                          the runner skips the case
+#
+# Cases with `generate:` values get fixed ones, chosen with a seeded generator, so the file is reproducible. A name
+# that occurs more than once is numbered from its second case on: `name #2`.
+
+require "date"
+require "json"
+require "yaml"
+
+# The suites converted: every suite liquid-spec runs by default whose cases can run outside Shopify's own platform,
+# and the small `partials` suite.
+CONVERTED = %w[basics liquid_ruby liquid_ruby_lax partials].freeze
+
+# The suites left out, with the reason the documentation gives. Counts are worked out from the checkout.
+LEFT_OUT = {
+  "parser_errors" => "every case needs strict2, a parse mode added to Shopify Liquid after 5.10 that this library " \
+                     "does not have",
+  "shopify_production_recordings" => "every case renders errors inline, and many need platform-specific objects " \
+                                     "and filters",
+  "shopify_theme_dawn" => "platform-specific: needs tags, objects and filters outside the Liquid language",
+  "benchmarks" => "performance benchmarks, not run by default; most check their output against a pattern only",
+}.freeze
+
+GENERATED_SEED = 18
+
+class Converter
+  def initialize(root)
+    @root = root
+    @random = Random.new(GENERATED_SEED)
+  end
+
+  def run(output)
+    commit = git_commit
+    cases = CONVERTED.flat_map { |suite| suite_cases(suite) }
+    check_unique_names(cases)
+    document = {
+      "source" => "https://github.com/Shopify/liquid-spec",
+      "commit" => commit,
+      "license" => "MIT",
+      "converted_by" => "scripts/convert-liquid-spec",
+      "suites" => CONVERTED,
+      "left_out" => LEFT_OUT.map { |suite, reason| { "suite" => suite, "cases" => count_cases(suite), "reason" => reason } },
+    }
+    write(output, document, cases)
+    warn("liquid-spec #{commit}: #{cases.size} cases written to #{output}")
+  end
+
+  private
+
+  def git_commit
+    head = File.read(File.join(@root, ".git", "HEAD")).strip
+    return head unless head.start_with?("ref: ")
+
+    ref = head.sub("ref: ", "")
+    abort("unexpected ref #{ref.inspect} in #{@root}/.git/HEAD") unless safe_ref?(ref)
+    loose = File.join(@root, ".git", ref)
+    return File.read(loose).strip if File.exist?(loose)
+
+    packed = File.read(File.join(@root, ".git", "packed-refs"))
+    packed.lines.map(&:split).find { |sha, name| name == ref }&.first || abort("cannot read the commit of #{@root}")
+  end
+
+  # A ref under `refs/`, without `..` or an empty part, so reading it stays inside the checkout's `.git`.
+  def safe_ref?(ref)
+    ref.start_with?("refs/") && ref.split("/").none? { |part| part.empty? || part.start_with?(".") } &&
+      ref.match?(%r{\A[A-Za-z0-9._/-]+\z})
+  end
+
+  def load_yaml(path)
+    YAML.safe_load(File.read(path, encoding: Encoding::UTF_8),
+                   permitted_classes: [Symbol, Date, Time, Range, Regexp], aliases: true)
+  end
+
+  def suite_settings(suite)
+    load_yaml(File.join(@root, "specs", suite, "suite.yml")) || {}
+  end
+
+  def spec_files(suite)
+    Dir[File.join(@root, "specs", suite, "*.yml")].sort.reject { |path| File.basename(path) == "suite.yml" }
+  end
+
+  def count_cases(suite)
+    files = spec_files(suite).sum { |path| file_specs(load_yaml(path)).size }
+    directories = Dir[File.join(@root, "specs", suite, "*", "template.liquid")].size
+    files + directories
+  end
+
+  def file_specs(data)
+    return data if data.is_a?(Array)
+    return [] unless data.is_a?(Hash)
+
+    data["specs"] || []
+  end
+
+  def suite_cases(suite)
+    settings = suite_settings(suite)
+    spec_files(suite).flat_map do |path|
+      data = load_yaml(path)
+      metadata = data.is_a?(Hash) ? (data["_metadata"] || {}) : {}
+      file_specs(data).select { |spec| spec.is_a?(Hash) }.map do |spec|
+        convert(spec, suite: suite, file: File.basename(path), settings: settings, metadata: metadata)
+      end
+    end
+  end
+
+  def convert(spec, suite:, file:, settings:, metadata:)
+    spec = generate(spec)
+    defaults = settings["defaults"] || {}
+    problems = []
+    result = { "name" => spec["name"], "suite" => suite, "file" => file, "template" => text(spec["template"], problems) }
+    result["template_name"] = spec["template_name"] if spec["template_name"]
+    result["environment"] = portable(spec["environment"], problems) if spec.key?("environment")
+    result["filesystem"] = portable(spec["filesystem"], problems) if spec.key?("filesystem")
+    add_expectation(result, spec, problems)
+    result["error_modes"] = error_modes(spec, metadata, defaults)
+    result["render_errors"] = render_errors(spec, metadata, defaults)
+    result["features"] = features(spec, settings, metadata, result)
+    result["resource_limits"] = portable(spec["resource_limits"], problems) if spec["resource_limits"]
+    result["unportable"] = problems.uniq.join("; ") unless problems.empty?
+    result
+  end
+
+  def add_expectation(result, spec, problems)
+    result["expected"] = text(spec["expected"], problems) if spec.key?("expected")
+    result["expected_pattern"] = pattern(spec["expected_pattern"]) if spec["expected_pattern"]
+    result["errors"] = errors(spec["errors"], problems) if spec["errors"].is_a?(Hash) && !spec["errors"].empty?
+  end
+
+  # Mode resolution follows liquid-spec's loader: the case, then its file's `required_options`, then the suite.
+  def error_modes(spec, metadata, defaults)
+    mode = if spec.key?("error_mode")
+      spec["error_mode"]
+    elsif (metadata["required_options"] || {}).key?("error_mode")
+      metadata["required_options"]["error_mode"]
+    else
+      defaults["error_mode"]
+    end
+    Array(mode).compact.map(&:to_s)
+  end
+
+  def render_errors(spec, metadata, defaults)
+    value = if spec.key?("render_errors")
+      spec["render_errors"]
+    elsif metadata.key?("render_errors")
+      metadata["render_errors"]
+    else
+      defaults["render_errors"]
+    end
+    value ? true : false
+  end
+
+  # Features as liquid-spec gathers them, with the ones it derives from inline errors and template factories. The
+  # parse-mode features it derives are left out: they follow from `error_modes` and the mode a run picks.
+  def features(spec, settings, metadata, result)
+    declared = Array(settings["features"]) + Array(metadata["features"]) + Array(spec["features"])
+    declared << "randomness" if spec["generated"]
+    declared << "inline_errors" if result["render_errors"]
+    declared << "template_factory" if spec["template_factory"]
+    declared.map(&:to_s).uniq
+  end
+
+  def errors(errors, problems)
+    errors.each_with_object({}) do |(key, value), converted|
+      converted[key.to_s] = if %w[line position].include?(key.to_s)
+        value.to_i
+      else
+        Array(value).map { |item| item.is_a?(Regexp) ? pattern(item) : text(item, problems) }
+      end
+    end
+  end
+
+  def pattern(value)
+    source = value.is_a?(Regexp) ? value.source : value.to_s
+    flags = value.is_a?(Regexp) && (value.options & Regexp::IGNORECASE) != 0 ? "(?i)" : ""
+    flags + source.gsub("(?m)", "(?s)")
+  end
+
+  def text(value, problems)
+    return value.to_s unless value.is_a?(String)
+
+    value = value.dup.force_encoding(Encoding::UTF_8) unless value.encoding == Encoding::UTF_8
+    return value if value.valid_encoding?
+
+    problems << "invalid UTF-8"
+    value.scrub("�")
+  end
+
+  # The value written as JSON, recording in `problems` anything JSON cannot hold. A hash or array that contains
+  # itself, which YAML aliases can build, is written as null where it recurs.
+  # A YAML alias makes one Ruby object appear many times, so each array and hash is converted once, through `memo`;
+  # a value inside one that contains itself depends on where it is met, and is converted again each time.
+  def portable(value, problems, open = {}.compare_by_identity, memo = {}.compare_by_identity)
+    return recursive(problems) if open.key?(value)
+
+    case value
+    when Hash, Array then container(value, problems, open, memo)
+    when String then text(value, problems)
+    when Integer then portable_integer(value, problems)
+    when Float then portable_float(value, problems)
+    when true, false, nil then value
+    else unportable(value, problems)
+    end
+  end
+
+  def container(value, problems, open, memo)
+    converted, found = memo.fetch(value) do
+      found = []
+      converted = nested(value, open) do
+        if value.is_a?(Hash)
+          portable_hash(value, found, open, memo)
+        else
+          value.map { |element| portable(element, found, open, memo) }
+        end
+      end
+      memo[value] = [converted, found] unless found.include?(RECURSIVE)
+      [converted, found]
+    end
+    problems.concat(found)
+    converted
+  end
+
+  def nested(value, open)
+    open[value] = true
+    yield
+  ensure
+    open.delete(value)
+  end
+
+  RECURSIVE = "a value that contains itself"
+
+  def recursive(problems)
+    problems << RECURSIVE
+    nil
+  end
+
+  def portable_hash(hash, problems, open, memo)
+    hash.each_with_object({}) do |(key, value), converted|
+      problems << "a non-string key" unless key.is_a?(String)
+      converted[key.to_s] = portable(value, problems, open, memo)
+    end
+  end
+
+  def portable_integer(value, problems)
+    return value if value.between?(-(2**63), 2**63 - 1)
+
+    problems << "an integer wider than 64 bits"
+    value.to_s
+  end
+
+  def portable_float(value, problems)
+    return value if value.finite?
+
+    problems << "a non-finite float"
+    value.to_s
+  end
+
+  def unportable(value, problems)
+    kind = case value
+    when Symbol then "a Ruby symbol"
+    when Date, Time then "a Ruby date"
+    when Range then "a Ruby range"
+    when Regexp then "a Ruby regular expression"
+    else "a Ruby #{value.class}"
+    end
+    problems << kind
+    value.to_s
+  end
+
+  # Fixes the values of a case's `generate:` section and substitutes them, as liquid-spec does before running it.
+  # Only `#{name}` and `#{name * name}` occur in the snapshot; anything else stops the conversion.
+  def generate(spec)
+    settings = spec["generate"]
+    return spec unless settings.is_a?(Hash)
+
+    values = settings.map { |name, config| [name, generated_value(config)] }.to_h
+    spec.merge(
+      "template" => substitute(spec["template"], values),
+      "expected" => substitute(spec["expected"], values),
+      "generated" => true,
+    )
+  end
+
+  def generated_value(config)
+    case config
+    when Hash then @random.rand((config["min"] || 0)..(config["max"] || 1000))
+    when Array then @random.rand(config[0]..config[1])
+    when Integer then config
+    else abort("unsupported generate setting #{config.inspect}")
+    end
+  end
+
+  def substitute(text, values)
+    return text unless text.is_a?(String)
+
+    text.gsub(/#\{([^}]*)\}/) do
+      expression = Regexp.last_match(1).strip
+      case expression
+      when /\A(\w+)\z/ then values.fetch(Regexp.last_match(1)).to_s
+      when /\A(\w+) \* (\w+)\z/ then (values.fetch(Regexp.last_match(1)) * values.fetch(Regexp.last_match(2))).to_s
+      else abort("unsupported generated expression #{expression.inspect}")
+      end
+    end
+  end
+
+  # A name that occurs more than once keeps it for its first case; the later ones are numbered, `name #2` and on, in
+  # the order the suites list them.
+  def check_unique_names(cases)
+    seen = Hash.new(0)
+    cases.each do |test|
+      seen[test["name"]] += 1
+      test["name"] = "#{test["name"]} ##{seen[test["name"]]}" if seen[test["name"]] > 1
+    end
+    duplicates = cases.group_by { |test| test["name"] }.select { |_, group| group.size > 1 }.keys
+    abort("duplicate case names: #{duplicates.first(5).join(", ")}") unless duplicates.empty?
+  end
+
+  # One case per line, so a new snapshot shows as a readable diff.
+  def write(output, document, cases)
+    header = JSON.generate(document)
+    lines = cases.map { |test| JSON.generate(test) }
+    File.write(output, "#{header[0...-1]},\"cases\":[\n#{lines.join(",\n")}\n]}\n")
+  end
+end
+
+root = ARGV[0] || abort("usage: scripts/convert-liquid-spec /path/to/liquid-spec")
+resources = File.expand_path("../Tests/ConformanceTests/Resources", __dir__)
+Converter.new(root).run(File.join(resources, "liquid_spec.json"))
+File.write(File.join(resources, "liquid_spec-LICENSE"), File.read(File.join(root, "LICENSE.txt")))

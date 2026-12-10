@@ -1,6 +1,6 @@
-/// `tablerow item in collection cols: n limit: n offset: n` and its body. Strict mode rejects an attribute other than
-/// `cols`, `limit` and `offset`; lax and warn modes ignore it, and read markup the strict grammar rejects with
-/// Shopify's lax regexes.
+/// `tablerow item in collection cols: n limit: n offset: n` and its body. Shopify reads the tag with its lax regexes in
+/// strict mode too, so every mode does: an attribute other than `cols`, `limit`, `offset` and `range`, or markup the
+/// strict grammar rejects, is ignored. Warn mode records what the strict grammar rejects.
 struct TablerowBuilder: BlockBuilder {
     let opening: TagHead
     let blockName = "tablerow"
@@ -10,7 +10,7 @@ struct TablerowBuilder: BlockBuilder {
     init(opening: TagHead, parser: Parser) throws {
         self.opening = opening
         var strict = parser.expressionParser(opening)
-        header = try parser.context.withLaxFallback(
+        header = try parser.context.withShopifyLaxReading(
             strict: { try strict.parseTablerowHeader() }, lax: { try parser.laxParser(opening).tablerowHeader() })
     }
 
@@ -63,8 +63,9 @@ extension ExpressionParser {
         advance()
         let value = try parseExpression()
         guard header.set(name, to: value, in: context) else {
+            let attribute = context.text(name)
             let message =
-                "Invalid attribute '\(context.text(name))' in tablerow. Valid attributes are cols, limit and offset"
+                "Invalid attribute '\(attribute)' in tablerow loop. Valid attributes are cols, limit, offset, and range"
             try context.tolerate(ParseFailure.syntax(message, at: name.lowerBound))
             return
         }

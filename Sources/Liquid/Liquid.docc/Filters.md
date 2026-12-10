@@ -61,7 +61,7 @@ A missing value is `nil` as an argument. Most filters read `nil` as an empty str
 | ``LiquidError/Kind/argument`` | `concat filter requires an array argument` | `concat` |
 | ``LiquidError/Kind/argument`` | `invalid base64 provided to base64_decode` | `base64_decode`, `base64_url_safe_decode` |
 | ``LiquidError/Kind/argument`` | `invalid byte sequence in UTF-8` | `url_decode` of bytes that are not text |
-| ``LiquidError/Kind/render`` | `divided by 0` | `divided_by`, `modulo` |
+| ``LiquidError/Kind/render`` | `divided by 0` | `divided_by` of two integers, `modulo` |
 | ``LiquidError/Kind/render`` | `integer overflow` | integer arithmetic whose result does not fit 64 bits |
 | ``LiquidError/Kind/render`` | `Computation results in 'NaN' (Not a Number)` | `round`, `ceil`, `floor` of NaN or an infinity |
 | ``LiquidError/Kind/limitExceeded(_:)`` | `The value built by 'append' is larger than the limit of 8388608 bytes` | any filter whose result would be over ``LiquidLimits/maxAssignBytes`` |
@@ -166,7 +166,7 @@ Equality in `where` and the others follows Ruby's `==`: `1` equals `1.0`, a stri
 | Filter | Arguments | Result |
 |---|---|---|
 | `plus`, `minus`, `times` | number | the sum, difference or product |
-| `divided_by` | number | the quotient, rounded down when both are integers, as in Ruby: -7 divided by 2 is -4 |
+| `divided_by` | number | the quotient, rounded down when both are integers, as in Ruby: -7 divided by 2 is -4; a float divided by zero, or a number divided by a float zero, is `Infinity`, `-Infinity` or `NaN` |
 | `modulo` | number | the remainder with the sign of the divisor, as in Ruby |
 | `abs` | — | the absolute value |
 | `round` | places = 0 | rounded half away from zero; an integer for 0 or fewer places, a float otherwise |
