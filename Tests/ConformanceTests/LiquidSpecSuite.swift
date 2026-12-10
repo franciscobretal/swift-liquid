@@ -1,7 +1,7 @@
 import Liquid
 
-/// The vendored liquid-spec file, `{"commit": …, "left_out": […], "cases": […]}`, as `scripts/convert-liquid-spec`
-/// writes it, read with its objects' keys in order.
+/// The vendored liquid-spec file, `{"commit": …, "left_out": […], "cases": […]}`, as
+/// `scripts/convert-liquid-spec` writes it, read with its objects' keys in order.
 struct LiquidSpecSuite: Sendable {
     /// The liquid-spec commit the file was converted from.
     let commit: String

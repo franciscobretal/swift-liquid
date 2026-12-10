@@ -120,7 +120,8 @@ struct LiquidSpecCaseTests {
                 == "42 25 14")
         #expect(
             try Self.render(
-                "{{ x.echo_ }}|{{ x.cube_2 }}|{{ x.echo_1a }}|{{ x.square_9999999999 }}|{{ x.double_9223372036854775807 }}",
+                "{{ x.echo_ }}|{{ x.cube_2 }}|{{ x.echo_1a }}|{{ x.square_9999999999 }}|"
+                    + "{{ x.double_9223372036854775807 }}",
                 ["x": "instantiate:MethodDrop"]) == "||||")
         #expect(
             try Self.render(

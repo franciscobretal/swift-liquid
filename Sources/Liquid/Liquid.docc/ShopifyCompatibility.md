@@ -11,12 +11,12 @@ The target is Shopify Liquid 5, the Ruby implementation. A template that Shopify
 Compatibility is measured by two suites checked against Shopify's implementation, both vendored in the package's conformance tests at a pinned version, with their licenses:
 
 - [Golden Liquid](https://github.com/jg-rp/golden-liquid), a language-independent set of Liquid test cases.
-- Shopify's own [liquid-spec](https://github.com/Shopify/liquid-spec), at commit `84bf25e0edbca5f7e530574788b0f875ab331f50`. Its YAML is converted to one JSON file by `scripts/convert-liquid-spec`, a developer tool that uses only Ruby's standard library; neither the build nor the tests run it, and the package gains no dependency.
+- Shopify's own [liquid-spec](https://github.com/Shopify/liquid-spec), at commit `84bf25e0edbca5f7e530574788b0f875ab331f50`, whose expectations are those of Shopify Liquid 5.13.0, the version its Gemfile pins. Its YAML is converted to one JSON file by `scripts/convert-liquid-spec`, a developer tool that uses only Ruby's standard library; neither the build nor the tests run it, and the package gains no dependency.
 
 The conformance runner renders every case through the public API, with Shopify's behaviour: ``OutputEscaping/none``, the case's data as globals, and its partials served by a ``PartialSource``.
 
 - A case Shopify renders must parse, and render exactly Shopify's output.
-- A case where Shopify raises an error must fail with a ``LiquidError``, either when it is parsed or when it is rendered. A breached limit does not count: the error must be one Shopify would raise. The nesting limits are the exception, because Shopify has one too: it raises `Nesting too deep` where blocks or partials nest past 100 levels.
+- A case where Shopify raises an error must fail with a ``LiquidError``: at the stage Shopify raises it, parsing or rendering, where the suite says, as liquid-spec does with `parse_error` and `render_error`, and at either stage where it does not, as in Golden Liquid. A breached limit does not count: the error must be one Shopify would raise. The nesting limits are the exception where Shopify raises `Nesting too deep`, its own limit on blocks or partials nested past 100 levels.
 - The wording of an error is not compared: it is Ruby's.
 
 #### Golden Liquid
@@ -38,20 +38,18 @@ The conversion keeps the four suites that can run outside Shopify's own platform
 | `shopify_theme_dawn` | 26 | platform-specific |
 | `benchmarks` | 10 | performance benchmarks, which liquid-spec does not run by default |
 
-Of the 3,194 cases kept, 544 cannot run here and are left out by category, from the features liquid-spec tags them with. A case in several categories counts in the first:
+Of the 3,194 cases kept, 451 cannot run here and are left out by category. A category is decided by what the case needs: liquid-spec also tags cases about Ruby's types and objects, but a case so tagged runs when its data is plain JSON and every test object it names is a standard one. A case in several categories counts in the first:
 
 | Category | Cases | Why |
 |---|---|---|
 | Renders errors inline | 103 | the case renders an error into the output (`render_errors`); here errors are thrown |
 | Needs strict2 | 12 | the case declares only strict2, or strict2's handling of blank bodies |
 | Platform-specific | 13 | the case needs Shopify's platform: its filters, its `blank`, its resource limits, its error format or ActiveSupport |
-| Not Shopify Liquid's behaviour | 5 | the case needs behaviour Shopify's Liquid library does not have either: liquid-spec's own adapter for it leaves these out |
-| Ruby types | 297 | the case needs Ruby values, such as symbols, that have no Liquid equivalent |
-| Ruby test objects | 95 | the case needs a Ruby test object with no portable definition; cases that print Ruby class names or use a Ruby template factory are among them |
+| Ruby test objects | 221 | the case names a Ruby test object of liquid-spec's own tests, such as one with a custom `to_s`, that is not one of its standard, portable objects |
 | Invalid UTF-8 | 5 | the case needs strings that are not valid UTF-8, which a Swift `String` cannot hold |
-| Data JSON cannot hold | 14 | the case's data holds a Ruby date or an integer wider than 64 bits |
+| Data JSON cannot hold | 97 | the case's data has a key that is not a string (81), a Ruby date (7), an integer wider than 64 bits (7), a Ruby symbol (1) or a value that contains itself (1) |
 
-The other 2,650 cases make 2,661 runs, 11 of them running in both modes. **2,616 runs pass** and 45 are in the skip list.
+The other 2,743 cases make 2,754 runs, 11 of them running in both modes. **2,709 runs pass** and 45 are in the skip list.
 
 ### The skip list
 
@@ -65,7 +63,9 @@ A reason starts with what kind of difference it is:
 - `harness:` the case depends on how liquid-spec hands data to Shopify, which has no counterpart here.
 - `unconfirmed:` the case's expectation could not be matched with Shopify Liquid 5's source, and waits for a check against it.
 
-Golden Liquid has no entry: none of its cases exercises a difference. liquid-spec has 45: 31 `bug:` for `self`, the object that reads the variables in scope, which is not implemented yet; 9 `deliberate:` for an unknown filter in strict mode; 3 `harness:` for counters named like a global; 1 `API:` for liquid-spec's `ErrorDrop`; and 1 `unconfirmed:`. A test fails when a listed case starts passing, or fails at another stage than its entry says, so the list cannot outlive what it excuses.
+Golden Liquid has no entry: none of its cases exercises a difference. liquid-spec has 45: 31 `bug:` for `self`, the object that reads the variables in scope, which is not implemented yet ([issue #20](https://github.com/franciscobretal/swift-liquid/issues/20)); 9 `deliberate:` for an unknown filter in strict mode; 3 `harness:` for counters named like a global; 1 `API:` for liquid-spec's `ErrorDrop`; and 1 `unconfirmed:`. A test fails when a listed case starts passing, or fails at another stage than its entry says, so the list cannot outlive what it excuses.
+
+`self` is a bug and strict2 is not because of what each is. Shopify Liquid 5.13 added `self` to the language, in every parse mode, so a template written for Shopify can use it in strict and lax mode alike; the target includes it. strict2 is a third parse mode, which Shopify added beside strict and lax in 5.11; this library offers ``SyntaxMode/strict``, ``SyntaxMode/warn`` and ``SyntaxMode/lax`` and does not add it.
 
 ### Defaults that differ from Shopify
 
@@ -105,5 +105,6 @@ Each difference below makes a template fail safe where Shopify's behaviour would
 | Assigned memory | ``LiquidLimits/maxAssignBytes`` counts every `assign` and `capture` in a render, added up | no limit by default | a loop that captures a large string on every iteration must not exhaust memory |
 | Default limits | every limit in <doc:BoundingTemplates> is on | resource limits are off unless the host sets them | templates the host did not write must not hang or exhaust the process |
 | Inspecting a string with unassigned code points | escaped as `\u` when the Swift runtime's Unicode version leaves them unassigned | escaped when Ruby's Unicode version (15.0 for Ruby 3.3) leaves them unassigned | the standard library's Unicode tables decide; a code point assigned in a newer Unicode version prints as it is |
+| Markup in ``SyntaxMode/lax`` that the strict grammar accepts | read with the strict grammar; Shopify's lax expressions read only what it rejects, except in `assign`, `capture`, `case`, `when`, `cycle`, `tablerow`, `include` and `render`, which every mode reads with them | read with the lax expressions, which reject some of it: `{% if a ==b %}` raises `Unknown operator ==b` | one grammar reads every well-formed template the same way in every mode, so switching modes never changes what valid markup means |
 | An unknown filter in ``SyntaxMode/strict`` | a syntax error when the template is parsed | ignored: the filter returns its input, unless the host asks for strict filters when it renders | a misspelt filter is reported with its location when the template is saved, instead of silently doing nothing; ``SyntaxMode/lax`` keeps Shopify's behaviour |
 | A `cycle` group named by a value | groups are told apart by the value's type and text | groups are told apart by the value itself | equal-looking arrays, objects and drops share a group here; this needs no hashing of arbitrarily large values |

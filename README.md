@@ -276,9 +276,9 @@ report.filters      // ["excerpt", …]
 The target is **Shopify Liquid 5**. Conformance is measured by two suites, vendored in `Tests/ConformanceTests`, whose runner renders every case with Shopify's behaviour: each valid template must render Shopify's output, and each invalid one must fail, when parsed or when rendered.
 
 - [Golden Liquid](https://github.com/jg-rp/golden-liquid): all 1,132 cases that apply pass; the other 2 are for a stricter mode Shopify added after 5.10.
-- Shopify's [liquid-spec](https://github.com/Shopify/liquid-spec), converted to JSON by `scripts/convert-liquid-spec` at a pinned commit: 2,616 of the 2,661 runs that apply pass. Cases that need Ruby's own types and test objects, inline errors, strict2 or Shopify's platform are left out by category; the [Shopify Compatibility](Sources/Liquid/Liquid.docc/ShopifyCompatibility.md) article counts them.
+- Shopify's [liquid-spec](https://github.com/Shopify/liquid-spec), converted to JSON by `scripts/convert-liquid-spec` at a pinned commit: 2,709 of the 2,754 runs that apply pass. Cases that need Ruby's own test objects or data JSON cannot hold, inline errors, strict2 or Shopify's platform are left out by category; the [Shopify Compatibility](Sources/Liquid/Liquid.docc/ShopifyCompatibility.md) article counts them.
 
-Every case that runs and does not pass is listed in [`skip-list.json`](Tests/ConformanceTests/Resources/skip-list.json) with its reason: 31 for `self`, which is not implemented yet, 9 for an unknown filter, which strict mode rejects on purpose, and 5 others. A test fails when a listed case starts passing, so the list cannot go stale.
+Every case that runs and does not pass is listed in [`skip-list.json`](Tests/ConformanceTests/Resources/skip-list.json) with its reason: 31 for `self`, which is not implemented yet ([#20](https://github.com/franciscobretal/swift-liquid/issues/20)), 9 for an unknown filter, which strict mode rejects on purpose, and 5 others. A test fails when a listed case starts passing, so the list cannot go stale.
 
 Two defaults differ from Shopify on purpose, because both fail safe for templates you did not write:
 
