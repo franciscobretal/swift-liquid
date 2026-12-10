@@ -1,0 +1,57 @@
+/// A custom tag with a body, closed by an end tag: `{% name markup %}…{% endname %}`.
+///
+/// A block may divide its body with clauses, the way `else` divides an `if`: the names listed in ``clauseNames``.
+/// The parser reads the body as it reads the rest of the template, on its own stack and within
+/// ``LiquidLimits/maxParseDepth``, and calls ``LiquidTag/parse(_:)`` once the end tag is reached, with the opening
+/// tag's markup, ``TagParser/body`` and ``TagParser/clauses``. The node renders its bodies with
+/// ``RenderContext/render(_:with:)`` as many times as it needs, each one counted against the render's limits.
+///
+/// ```swift
+/// struct RepeatBlock: LiquidBlock {
+///     static let name = "repeat"
+///     static let clauseNames: Set<String> = ["else"]
+///
+///     struct Node: LiquidNode {
+///         let count: LiquidExpression
+///         let body: LiquidBody
+///         let otherwise: LiquidBody?
+///
+///         func render(into context: inout RenderContext) throws {
+///             guard case .int(let count) = try context.evaluate(self.count), count > 0 else {
+///                 if let otherwise {
+///                     try context.render(otherwise)
+///                 }
+///                 return
+///             }
+///             for index in 0..<count {
+///                 try context.countIteration()
+///                 try context.render(body, with: ["index": .int(index + 1)])
+///             }
+///         }
+///     }
+///
+///     static func parse(_ parser: inout TagParser) throws -> any LiquidNode {
+///         let count = try parser.parseExpression()
+///         try parser.expectEnd()
+///         guard parser.clauses.count <= 1 else {
+///             throw parser.clauses[1].parser.syntaxError("repeat takes one else")
+///         }
+///         return Node(count: count, body: parser.body, otherwise: parser.clauses.first?.body)
+///     }
+/// }
+/// ```
+///
+/// The end tag is `end` followed by the name; any markup after it is ignored. A tag in the body that is neither a
+/// clause nor the end tag, and is not a tag the environment knows, is a syntax error.
+public protocol LiquidBlock: LiquidTag {
+    /// The names of the tags that divide the body, such as `else`. None by default.
+    ///
+    /// A clause name is a word that is not the name of a standard tag, except the standard clauses `else`, `elsif`
+    /// and `when`, nor the name or end tag of a custom tag.
+    static var clauseNames: Set<String> { get }
+}
+
+extension LiquidBlock {
+    /// No clauses by default: the body runs from the opening tag to the end tag.
+    public static var clauseNames: Set<String> { [] }
+}

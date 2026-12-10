@@ -46,6 +46,7 @@ struct RenderState {
         self.deadline = deadline
         self.filterContext = filterContext
         escapesHTML = template.environment.outputEscaping == .html
+        registers.custom = filterContext.registers
     }
 
     /// The points of render score still allowed.

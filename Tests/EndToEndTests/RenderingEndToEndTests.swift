@@ -53,7 +53,7 @@ struct RenderingEndToEndTests {
 
     @Test func customTagsAndFilters() throws {
         let template = try environment().parse("{{ 'Grace Brewster Hopper' | initials }}{% copyright %}")
-        #expect(try template.render() == "GBH")
+        #expect(try template.render() == "GBH &copy;")
     }
 
     @Test func recursivePartialsRenderTreesAndStopAtTheDepthLimit() throws {
@@ -115,13 +115,18 @@ struct RenderingEndToEndTests {
     }
 }
 
-/// A host tag that renders nothing until custom tags take part in rendering.
+/// A host tag without markup.
 private struct CopyrightTag: LiquidTag {
     static let name = "copyright"
 
-    struct Node: LiquidNode {}
+    struct Node: LiquidNode {
+        func render(into context: inout RenderContext) throws {
+            try context.write(.safe(" &copy;"))
+        }
+    }
 
-    static func parse(markup: String, location: TemplateLocation, environment: Environment) throws -> any LiquidNode {
-        Node()
+    static func parse(_ parser: inout TagParser) throws -> any LiquidNode {
+        try parser.expectEnd()
+        return Node()
     }
 }

@@ -5,9 +5,13 @@ import Testing
 private struct BadgeTag: LiquidTag {
     static let name = "badge"
 
-    struct Node: LiquidNode {}
+    struct Node: LiquidNode {
+        func render(into context: inout RenderContext) throws {
+            try context.write(.safe("<i>badge</i>"))
+        }
+    }
 
-    static func parse(markup: String, location: TemplateLocation, environment: Environment) throws -> any LiquidNode {
+    static func parse(_ parser: inout TagParser) throws -> any LiquidNode {
         Node()
     }
 }
@@ -107,9 +111,9 @@ struct RenderAPITests {
         #expect(try Environment(syntax: .lax).parse("{{ 'a' | nope: 1 }}").render() == "a")
     }
 
-    @Test func customTagsRenderNothingYet() throws {
+    @Test func customTagsRender() throws {
         let environment = try Environment(tags: [BadgeTag.self])
-        #expect(try environment.parse("a{% badge %}b").render() == "ab")
+        #expect(try environment.parse("a{% badge %}b").render() == "a<i>badge</i>b")
     }
 
     @Test func templatesRenderConcurrently() async throws {

@@ -1,23 +1,34 @@
-/// A custom tag the host adds to an ``Environment``.
+/// A custom tag the host adds to an ``Environment``, such as `{% shout product.title %}`.
 ///
-/// The parser calls ``parse(markup:location:environment:)`` with the text after the tag's name and keeps the node
-/// it returns in the template's syntax tree. Custom tags without a body are supported now, and render nothing; blocks
-/// and rendering arrive with the extension API.
+/// The parser calls ``parse(_:)`` for each occurrence of the tag, with a ``TagParser`` over the text after the tag's
+/// name, and keeps the ``LiquidNode`` it returns in the template's syntax tree. The node renders each time the
+/// template does.
 ///
-/// Register tags with ``Environment/init(limits:syntax:undefined:outputEscaping:filters:tags:partials:allowsInclude:)``. Throw a
-/// ``LiquidError`` carrying the `location` you were given when the markup is invalid, so the error points at the
-/// tag.
+/// ```swift
+/// struct ShoutTag: LiquidTag {
+///     static let name = "shout"
+///
+///     static func parse(_ parser: inout TagParser) throws -> any LiquidNode {
+///         ShoutNode(value: try parser.parseFilteredExpressionToEnd())
+///     }
+/// }
+/// ```
+///
+/// A tag with a body, closed by an end tag, conforms to ``LiquidBlock``. Register both kinds with
+/// ``Environment/init(limits:syntax:undefined:outputEscaping:filters:tags:partials:allowsInclude:)``, which rejects a
+/// name that is already taken. <doc:Extending> has the details.
 public protocol LiquidTag: Sendable {
-    /// The name the tag is written with, as in `{% name markup %}`.
+    /// The name the tag is written with, as in `{% name markup %}`: a word of letters, digits and underscores.
     static var name: String { get }
 
     /// Parses one occurrence of the tag.
     ///
-    /// - Parameters:
-    ///   - markup: The text between the tag's name and `%}`.
-    ///   - location: Where the tag starts.
-    ///   - environment: The environment the template is parsed with.
+    /// Read the markup with `parser`, which follows the environment's ``SyntaxMode`` and limits and throws errors
+    /// located in the template. For your own errors, throw ``TagParser/syntaxError(_:)``; a ``LiquidError`` without
+    /// a location gets the tag's, and any other error becomes a ``LiquidError/Kind/syntax`` error at the tag.
+    ///
+    /// - Parameter parser: The markup of the tag and, for a ``LiquidBlock``, its body and clauses.
     /// - Returns: The node that renders this occurrence.
     /// - Throws: ``LiquidError`` when the markup is invalid.
-    static func parse(markup: String, location: TemplateLocation, environment: Environment) throws -> any LiquidNode
+    static func parse(_ parser: inout TagParser) throws -> any LiquidNode
 }

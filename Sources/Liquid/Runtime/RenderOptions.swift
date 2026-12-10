@@ -1,5 +1,5 @@
 /// Settings for one render that override the environment's, or that only make sense per render: the limits, a
-/// deadline, and the moment and UTC offset that date filters use.
+/// deadline, the moment and UTC offset that date filters use, and the registers custom tags and filters read.
 ///
 /// ```swift
 /// let options = RenderOptions(
@@ -25,6 +25,12 @@ public struct RenderOptions: Sendable {
     /// The offset from UTC that filters show dates in, in seconds east of UTC, at most ``maxUTCOffset`` either way.
     /// UTC by default.
     public var utcOffset: Int
+    /// Values the host passes to its custom tags and filters for this render, such as the request's locale or a
+    /// service that builds URLs. None by default.
+    ///
+    /// Tags read and set them with ``RenderContext/subscript(register:)``; filters read them, as passed here, in
+    /// ``FilterContext/registers``. Templates cannot read them.
+    public var registers: [String: any Sendable]
 
     /// Creates options; each one left out keeps the environment's setting or the default described on its property.
     ///
@@ -33,12 +39,15 @@ public struct RenderOptions: Sendable {
     ///   - deadline: The moment the render must finish by, or `nil` for none.
     ///   - now: The moment filters treat as now, in seconds since the Unix epoch, or `nil` for the wall clock.
     ///   - utcOffset: The offset from UTC dates are shown in, in seconds east of UTC.
+    ///   - registers: Values for the host's custom tags and filters.
     public init(
-        limits: LiquidLimits? = nil, deadline: ContinuousClock.Instant? = nil, now: Double? = nil, utcOffset: Int = 0
+        limits: LiquidLimits? = nil, deadline: ContinuousClock.Instant? = nil, now: Double? = nil, utcOffset: Int = 0,
+        registers: [String: any Sendable] = [:]
     ) {
         self.limits = limits
         self.deadline = deadline
         self.now = now
         self.utcOffset = utcOffset
+        self.registers = registers
     }
 }

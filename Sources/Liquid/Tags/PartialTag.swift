@@ -128,7 +128,7 @@ extension Renderer {
             includeAllowed: state.includeAllowed, loopBase: state.loopBase)
         state.frames = [frame]
         state.counters = [:]
-        state.registers = Registers()
+        state.registers = Registers(custom: state.registers.custom)
         state.includeAllowed = false
         state.loopBase = state.loops.count
         return saved

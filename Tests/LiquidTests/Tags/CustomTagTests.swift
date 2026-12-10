@@ -6,16 +6,16 @@ private struct YearTag: LiquidTag {
     static let name = "year"
 
     struct Node: LiquidNode {
-        let markup: String
+        func render(into context: inout RenderContext) throws {
+            try context.write(2026)
+        }
     }
 
-    static func parse(markup: String, location: TemplateLocation, environment: Environment) throws
-        -> any LiquidNode
-    {
-        guard markup.isEmpty else {
-            throw LiquidError(kind: .syntax, message: "year takes no markup", location: location)
+    static func parse(_ parser: inout TagParser) throws -> any LiquidNode {
+        guard parser.isAtEnd else {
+            throw parser.syntaxError("year takes no markup")
         }
-        return Node(markup: markup)
+        return Node()
     }
 }
 

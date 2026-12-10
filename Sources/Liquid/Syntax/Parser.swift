@@ -86,7 +86,7 @@ struct Parser {
             stack.append(open)
             return
         }
-        append(open.builder.build(parser: self), &root, &stack)
+        append(try open.builder.build(parser: self), &root, &stack)
     }
 
     private func closeLiquid(_ root: inout ParsedBody, _ stack: inout [OpenBlock]) throws {

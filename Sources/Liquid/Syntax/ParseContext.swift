@@ -49,6 +49,25 @@ final class ParseContext {
         storedWarnings.map(error)
     }
 
+    /// How many warnings are kept so far.
+    var storedWarningCount: Int {
+        storedWarnings.count
+    }
+
+    /// Moves the warnings recorded since `start` among the earlier ones by their offsets, leaving the earlier ones in
+    /// their order: a custom block's markup is parsed after its body, but its warnings belong before the body's.
+    func placeWarnings(recordedSince start: Int) {
+        guard start < storedWarnings.count else {
+            return
+        }
+        let recent = storedWarnings[start...]
+        storedWarnings.removeSubrange(start...)
+        for warning in recent {
+            let position = storedWarnings.lastIndex { $0.offset <= warning.offset }.map { $0 + 1 } ?? 0
+            storedWarnings.insert(warning, at: position)
+        }
+    }
+
     func depthExceeded(at offset: Int) -> ParseFailure {
         ParseFailure(
             kind: .limitExceeded(.parseDepth), message: "Nesting too deep: the limit is \(maxDepth) levels",

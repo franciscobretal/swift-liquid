@@ -44,6 +44,6 @@ package enum Node: Sendable {
     indirect case render(PartialNode)
     /// `{% include 'name' %}`.
     indirect case include(PartialNode)
-    /// A node a custom tag produced.
-    indirect case custom(any LiquidNode)
+    /// A node a custom tag or block produced.
+    indirect case custom(CustomNode)
 }

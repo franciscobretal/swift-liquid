@@ -9,6 +9,7 @@ extension Parser {
         case .tablerow: return try TablerowBuilder(opening: head, parser: self)
         case .capture: return try CaptureBuilder(opening: head, parser: self)
         case .ifchanged: return IfchangedBuilder(opening: head)
+        case nil: return customBlock(head)
         default: return nil
         }
     }
@@ -30,14 +31,46 @@ extension Parser {
         }
     }
 
+    /// A custom tag without a body, parsed by the host.
     private func parseCustomTag(_ head: TagHead) throws -> ParsedNode? {
-        let environment = context.environment
-        guard !environment.tags.isEmpty, let tag = environment.tags[context.text(head.name)] else {
+        guard let tag = customTag(head) else {
             return nil
         }
-        let location = context.location(at: head.offset)
-        let node = try tag.parse(markup: context.text(head.markup), location: location, environment: environment)
-        return ParsedNode(node: .custom(node), isBlank: false)
+        var tagParser = TagParser(context: context, head: head)
+        return try parseCustom(tag, &tagParser, at: head.offset)
+    }
+
+    /// The builder of a custom block, or `nil` when `head` does not open one.
+    private func customBlock(_ head: TagHead) -> (any BlockBuilder)? {
+        guard let tag = customTag(head), let block = tag as? any LiquidBlock.Type else {
+            return nil
+        }
+        return CustomBlockBuilder(opening: head, tag: block, endName: "end" + block.name)
+    }
+
+    private func customTag(_ head: TagHead) -> (any LiquidTag.Type)? {
+        let tags = context.environment.tags
+        guard !tags.isEmpty else {
+            return nil
+        }
+        return tags[context.text(head.name)]
+    }
+
+    /// Calls the host's parser. A ``LiquidError`` it throws without a location is located at the tag, and any other
+    /// error becomes a syntax error there.
+    func parseCustom(_ tag: any LiquidTag.Type, _ tagParser: inout TagParser, at offset: Int) throws -> ParsedNode {
+        let node: any LiquidNode
+        do {
+            node = try tag.parse(&tagParser)
+        } catch let error as LiquidError {
+            guard error.location == nil else {
+                throw error
+            }
+            throw ParseFailure(kind: error.kind, message: error.message, offset: offset)
+        } catch {
+            throw ParseFailure.syntax(String(describing: error), at: offset)
+        }
+        return ParsedNode(node: .custom(CustomNode(node: node, sourceOffset: offset)), isBlank: false)
     }
 
     private func counter(_ head: TagHead) -> CounterNode {
