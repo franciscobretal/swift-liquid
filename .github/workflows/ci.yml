@@ -49,7 +49,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: swift format
-        run: swift format lint --strict --recursive Sources Tests
+        run: |
+          swift format lint --strict --recursive Sources Tests
+          swift format lint --strict --recursive Benchmarks/Package.swift Benchmarks/Sources Benchmarks/Benchmarks \
+            Benchmarks/Tests Benchmarks/Comparison/*/Package.swift Benchmarks/Comparison/*/Sources \
+            Benchmarks/Comparison/*/Benchmarks
       - name: No crash paths in Sources/
         run: |
           if grep -rnE '\b(fatalError|precondition|preconditionFailure|assertionFailure|unsafeBitCast|unsafeDowncast)\(|Unsafe(Mutable)?(Raw)?(Buffer)?Pointer|\bunowned\(unsafe\)' Sources; then

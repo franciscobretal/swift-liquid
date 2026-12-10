@@ -27,6 +27,7 @@
 - [Filters](#filters)
 - [Extending](#extending)
 - [Compatibility](#compatibility)
+- [Performance](#performance)
 - [Requirements](#requirements) · [Documentation](#documentation) · [Roadmap](#roadmap) · [Contributing](#contributing) · [Security](#security) · [License](#license)
 
 ## At a glance
@@ -331,6 +332,12 @@ Shopify's behaviour is one line away:
 let environment = Environment(syntax: .lax, outputEscaping: .none)
 ```
 
+## Performance
+
+Templates are parsed once and rendered many times, so parsing and rendering are measured apart, on realistic workloads: a collection page of 1,000 products, nested loops, an escaped page of output, a layout with partials, deep lookups, chains of each group of filters, a 230 KB template, and decoding a 1.2 MB JSON catalog. [`Benchmarks/`](Benchmarks) is a package of its own, so the library keeps no dependencies; its [README](Benchmarks/README.md) explains how to run the benchmarks, compare a change with `main`, and update the baseline, and [compares swift-liquid with the other Liquid engines for Swift](Benchmarks/README.md#results).
+
+Every pull request is checked against a regression: allocation counts must stay within 1 % of the stored baseline, and no median render or parse time may be more than 25 % slower than on the base branch.
+
 ## Requirements
 
 | | |
@@ -355,7 +362,7 @@ let environment = Environment(syntax: .lax, outputEscaping: .none)
 | [6. Extension API](https://github.com/franciscobretal/swift-liquid/issues/5) | done |
 | [7. Static analysis](https://github.com/franciscobretal/swift-liquid/issues/6) | planned |
 | [8. Hardening](https://github.com/franciscobretal/swift-liquid/issues/7) | planned |
-| [9. Performance](https://github.com/franciscobretal/swift-liquid/issues/8) | planned |
+| [9. Performance](https://github.com/franciscobretal/swift-liquid/issues/8) | benchmarks and the regression guard done; the profiling pass is next |
 | [10. 0.1 release](https://github.com/franciscobretal/swift-liquid/issues/9) | planned |
 
 ## Contributing
