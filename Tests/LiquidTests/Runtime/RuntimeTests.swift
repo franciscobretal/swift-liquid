@@ -52,7 +52,7 @@ struct RuntimeTests {
         #expect(limits.maxRenderScore == 10_000_000)
         #expect(limits.maxOutputBytes == 8_388_608)
         #expect(limits.maxAssignBytes == 8_388_608)
-        #expect(limits.maxRenderDuration == nil)
+        #expect(limits.maxRenderDuration == .seconds(5))
         #expect(LiquidLimits(maxRenderDuration: .seconds(1)).maxRenderDuration == .seconds(1))
         #expect(LimitKind.allCases.count == 8)
     }

@@ -43,11 +43,18 @@ public struct LiquidLimits: Sendable, Hashable {
     /// not reduce. A value a filter returns is checked on its own. A string counts its UTF-8 bytes; an array or object
     /// counts each element as the memory of one value.
     public var maxAssignBytes: Int
-    /// The longest one render may run, or `nil` for no time limit. Default `nil`; hosts usually set it per render, or
-    /// pass a ``RenderOptions/deadline``.
+    /// The longest one render, or one analysis, may run, or `nil` for no time limit. Default 5 seconds.
     ///
-    /// The clock is checked each time the render score crosses a multiple of 1,024, when a loop starts and after each
-    /// call to the ``PartialSource``, so a render stops soon after its time runs out.
+    /// The render score bounds a render's work in proportion to what it does; this is the backstop for what the score
+    /// cannot see, such as time spent in your drops, filters and ``PartialSource``, or a machine that is busy. A
+    /// realistic page renders in well under 100 ms in a release build, and a render that spends the whole default
+    /// score takes about 1.5 s, so the default leaves room for both on a slower machine and stops a runaway render
+    /// within seconds. Set a shorter one, per environment or with ``RenderOptions/deadline``, when a response must
+    /// arrive sooner.
+    ///
+    /// The clock is checked each time the render score crosses a multiple of 1,024, on every loop iteration, after
+    /// each call to the ``PartialSource``, and while a standard filter reads many elements, so a render stops soon
+    /// after its time runs out.
     public var maxRenderDuration: Duration?
 
     /// Creates limits, each defaulting to the safe value documented on its property.
@@ -71,7 +78,7 @@ public struct LiquidLimits: Sendable, Hashable {
         maxRenderScore: Int = 10_000_000,
         maxOutputBytes: Int = 8 << 20,
         maxAssignBytes: Int = 8 << 20,
-        maxRenderDuration: Duration? = nil
+        maxRenderDuration: Duration? = .seconds(5)
     ) {
         self.maxSourceBytes = maxSourceBytes
         self.maxParseDepth = maxParseDepth
