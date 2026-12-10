@@ -77,6 +77,30 @@ struct WorkingWithValuesSampleTests {
         #expect(author != .drop(AnyLiquidDrop(AuthorDrop(name: "Ada", postCount: 12))))
     }
 
+    @Test func readingJSONInOrder() throws {
+        let product = try LiquidValue(json: #"{"title": "Shirt", "price": 1999, "sizes": ["S", "M"]}"#)
+        let template = try Environment().parse("{% for pair in product %}{{ pair[0] }} {% endfor %}")
+        let keys = try template.render(["product": product])
+        // keys == "title price sizes "
+        #expect(keys == "title price sizes ")
+        #expect(product == ["title": "Shirt", "price": 1999, "sizes": ["S", "M"]])
+    }
+
+    @Test func readingJSONErrors() throws {
+        do {
+            _ = try LiquidValue(json: #"{"title": "Shirt",}"#)
+            Issue.record("expected a LiquidJSONError")
+        } catch let error as LiquidJSONError {
+            print(error)
+            #expect(
+                error.description
+                    == "JSON syntax error at line 1, column 19 (byte 18): Expected a string key, found '}'")
+            #expect(error.kind == .syntax)
+            #expect(error.offset == 18)
+            // JSON syntax error at line 1, column 19 (byte 18): Expected a string key, found '}'
+        }
+    }
+
     @Test func decodingJSON() throws {
         let json = Data(#"{"page": {"title": "Installation", "word_count": 640, "rating": 4.5}}"#.utf8)
         let data = try JSONDecoder().decode([String: LiquidValue].self, from: json)

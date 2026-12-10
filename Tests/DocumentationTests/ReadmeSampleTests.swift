@@ -134,12 +134,15 @@ struct ReadmeSampleTests {
     }
 
     @Test func dataFromJSON() throws {
-        let json = Data(#"{"post": {"title": "Hello", "tags": ["swift", "liquid"]}}"#.utf8)
-
-        let decoder = JSONDecoder()
-        decoder.userInfo.liquidMaxDecodingDepth = 32
-        let data = try decoder.decode([String: LiquidValue].self, from: json)
-        #expect(data["post"] == ["title": "Hello", "tags": ["swift", "liquid"]])
+        let json = #"{"post": {"title": "Hello", "tags": ["swift", "liquid"]}}"#
+        let data = try LiquidValue(json: json, maxDepth: 32)
+        #expect(data == ["post": ["title": "Hello", "tags": ["swift", "liquid"]]])
+        guard case .object(let object) = data, case .object(let post)? = object["post"] else {
+            Issue.record("expected nested objects")
+            return
+        }
+        #expect(post.keys == ["title", "tags"])
+        #expect(throws: LiquidJSONError.self) { try LiquidValue(json: json, maxDepth: 1) }
     }
 
     @Test func extending() throws {

@@ -12,7 +12,9 @@ extension LiquidValue: Decodable {
     /// Decodes a value from any decoder, typically JSON at the host's edge.
     ///
     /// Numbers that fit an `Int` become ``int(_:)``, other numbers ``double(_:)``. Object keys keep the order in
-    /// which the decoder lists them; `JSONDecoder` does not promise the document's order.
+    /// which the decoder lists them; `JSONDecoder` does not promise the document's order, and reads a number such as
+    /// `1.0` as an integer. To keep the document's order, as Ruby's hashes do, read JSON with
+    /// ``init(json:maxDepth:)-(Collection<UInt8>,_)`` instead.
     ///
     /// - Throws: `DecodingError.dataCorrupted` when arrays and objects nest deeper than the decoder's
     ///   `userInfo.liquidMaxDecodingDepth`, or ``defaultMaxDecodingDepth`` when it sets none.

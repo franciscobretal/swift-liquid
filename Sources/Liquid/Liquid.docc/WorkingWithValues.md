@@ -112,16 +112,46 @@ let author = LiquidValue.drop(AnyLiquidDrop(AuthorDrop(name: "Ada", postCount: 1
 
 ``AnyLiquidDrop`` boxes the drop so that ``LiquidValue`` stays `Hashable`. Two boxes are equal when they hold the same instance. A drop may also report a size, the elements a `for` loop iterates, and a plain value that stands for it; each has a default.
 
-### Decode JSON
+### Read JSON in document order
 
-``LiquidValue`` is `Decodable`. Numbers that fit an `Int` decode as ``LiquidValue/int(_:)``, other numbers as ``LiquidValue/double(_:)``.
+``LiquidValue/init(json:maxDepth:)-(Collection<UInt8>,_)`` reads a JSON document from its UTF-8 bytes, or from a `String`, and keeps every object's keys in the order the document writes them. Ruby's hashes keep that order, so with it a `for` loop over an object, `first`, and an object's printed form match Shopify's output:
+
+```swift
+let product = try LiquidValue(json: #"{"title": "Shirt", "price": 1999, "sizes": ["S", "M"]}"#)
+let template = try Environment().parse("{% for pair in product %}{{ pair[0] }} {% endfor %}")
+let keys = try template.render(["product": product])
+// keys == "title price sizes "
+```
+
+The reader follows Ruby's `JSON.parse`, which is how Shopify reads the same data:
+
+- A number written without a fraction or an exponent is an ``LiquidValue/int(_:)`` when it fits an `Int`; every other number is a ``LiquidValue/double(_:)``. So `1.0` and `1e2` are doubles, `-0` is the integer `0`, and `-0.0` keeps its sign. An integer too large for an `Int` becomes the nearest `Double`; a number too large for a `Double`, such as `1e400`, is an error.
+- When an object repeats a key, the last value wins and the key keeps the place where it first appeared, as in a Ruby `Hash`.
+- The grammar is RFC 8259's, read strictly: trailing commas, comments, leading zeros, a byte order mark, unescaped control characters in strings, a `\u` escape of a lone surrogate, bytes that are not UTF-8, and anything after the value are errors. A document may be a single scalar, such as `42`.
+
+A document that does not read throws ``LiquidJSONError``, with its ``LiquidJSONError/kind``, a message, and the byte offset, line and column of the problem:
+
+```swift
+do {
+    _ = try LiquidValue(json: #"{"title": "Shirt",}"#)
+} catch let error as LiquidJSONError {
+    print(error)
+    // JSON syntax error at line 1, column 19 (byte 18): Expected a string key, found '}'
+}
+```
+
+Reading never recurses, takes time linear in the document's length, and stops at the first array or object nested deeper than `maxDepth`, ``LiquidValue/defaultMaxDecodingDepth`` (128) unless you pass another. The value it builds takes memory proportional to the document, so cap the size of a document you did not produce before you read it.
+
+### Decode JSON with Codable
+
+``LiquidValue`` is also `Decodable`. Numbers that fit an `Int` decode as ``LiquidValue/int(_:)``, other numbers as ``LiquidValue/double(_:)``.
 
 ```swift
 let json = Data(#"{"page": {"title": "Installation", "word_count": 640, "rating": 4.5}}"#.utf8)
 let data = try JSONDecoder().decode([String: LiquidValue].self, from: json)
 ```
 
-`JSONDecoder` does not promise to list an object's keys in the order the document has them, so a decoded ``LiquidObject`` may not keep the document's order.
+`JSONDecoder` does not promise to list an object's keys in the order the document has them, so a decoded ``LiquidObject`` may not keep the document's order, and it reads a number such as `1.0` as an integer. Read the document with ``LiquidValue/init(json:maxDepth:)-(Collection<UInt8>,_)`` when either matters.
 
 ### Cap the nesting of decoded data
 

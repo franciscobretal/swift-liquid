@@ -81,7 +81,8 @@ public enum LiquidValue: Sendable, Hashable {
 }
 ```
 
-- `LiquidValue` is `Decodable`, so a host passes JSON straight through (`JSONDecoder` at the host's edge; the library itself does not import Foundation for this). Decoding nests one call per level, so arrays and objects deeper than `LiquidValue.defaultMaxDecodingDepth` (128) fail with `DecodingError.dataCorrupted`; a host sets another cap with `decoder.userInfo.liquidMaxDecodingDepth`. At 128 levels decoding fits a 512 KiB thread stack in debug builds.
+- `LiquidValue(json:maxDepth:)` reads JSON from UTF-8 bytes without Foundation, keeping each object's keys in document order as Ruby's hashes do, which `for` over an object, `first` and inspected output depend on. It follows Ruby's `JSON.parse` for numbers (`1` an `Int`, `1.0` a `Double`) and repeated keys (first position, last value), keeps open containers on an explicit stack rather than recursing, checks `maxDepth` before each push, and throws `LiquidJSONError` with a byte offset, line and column.
+- `LiquidValue` is also `Decodable`, so a host can pass JSON through `JSONDecoder` at its edge (the library itself does not import Foundation for this); `JSONDecoder` does not keep key order. Decoding nests one call per level, so arrays and objects deeper than `LiquidValue.defaultMaxDecodingDepth` (128) fail with `DecodingError.dataCorrupted`; a host sets another cap with `decoder.userInfo.liquidMaxDecodingDepth`. At 128 levels decoding fits a 512 KiB thread stack in debug builds.
 - `LiquidRange` rather than `ClosedRange<Int>`: Liquid allows a range whose lower bound is above its upper bound (it iterates nothing), which `ClosedRange` traps on.
 - `empty` and `blank` are **expression literals**, not values: they only exist as the right side of a comparison.
 - Liquid truthiness: only `null` and `bool(false)` are falsy.
