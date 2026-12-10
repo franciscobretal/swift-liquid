@@ -4,4 +4,6 @@ struct SyntaxClause: Sendable {
     let sourceOffset: Int
     let expressions: [ExpressionSource]
     let body: [Node]
+    /// What analysis does after the body, which a public walk skips.
+    var suffix: [WalkItem] = [.action(.endBranch)]
 }

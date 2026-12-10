@@ -95,7 +95,7 @@ public struct TagParser {
     public mutating func parseExpression() throws -> LiquidExpression {
         let context = self.context
         let expression = try Self.locating(context) { try readExpression() }
-        return parts.record(.value(FilteredExpression(expression: expression)))
+        return parts.record(.value(FilteredExpression(expression: expression)), origin: tagOffset)
     }
 
     /// Reads the rest of the markup as an output reads its markup: a value followed by filters, such as
@@ -111,7 +111,7 @@ public struct TagParser {
             try Parser(context: context).parseFilteredMarkup(range, tagOffset: tagOffset)
         }
         moveToEnd()
-        return parts.record(.value(value))
+        return parts.record(.value(value), origin: tagOffset)
     }
 
     /// Reads the rest of the markup as `if` reads its condition: comparisons joined by `and` and `or`, such as
@@ -124,7 +124,7 @@ public struct TagParser {
         let range = remainder
         let condition = try Self.locating(context) { try readCondition(in: range) }
         moveToEnd()
-        return parts.record(.condition(condition))
+        return parts.record(.condition(condition), origin: tagOffset)
     }
 
     /// Reads a keyword argument, `name: expression`, if the markup has one here.

@@ -8,8 +8,8 @@ extension ExpressionSummary {
         case literal(LiquidValue)
         /// A variable and the keys read from it.
         case variable(VariableLookup)
-        /// A range `(lower..upper)`.
-        case range
+        /// A range `(lower..upper)`, and its bounds.
+        indirect case range(lower: ExpressionSummary, upper: ExpressionSummary)
         /// The `empty` literal.
         case empty
         /// The `blank` literal.

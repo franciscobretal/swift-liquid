@@ -60,9 +60,12 @@ struct AnalysisEndToEndTests {
         let environment = Environment(partials: Rendering.Partials(partials))
         let analysis = try environment.parse(source, name: "docs").analyze(followingPartials: true)
         #expect(
-            analysis.globals.compactMap(\.lookup.root).allSatisfy { ["section", "shown", "remaining"].contains($0) })
+            analysis.globals.compactMap(\.lookup.root).allSatisfy {
+                ["section", "shown", "remaining", "paginated"].contains($0)
+            })
         #expect(analysis.locals.map(\.lookup.description).contains("pager.current"))
-        #expect(analysis.locals.map(\.lookup.description).contains("paginated"))
+        // The include may render nothing, for an empty array, so what it assigns is not certainly set after it.
+        #expect(analysis.globals.map(\.lookup.description).contains("paginated"))
         #expect(analysis.globals.map(\.lookup.description).contains("section.pages.size"))
         #expect(analysis.partials.map(\.kind) == [.include])
     }

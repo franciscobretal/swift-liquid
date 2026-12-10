@@ -301,7 +301,7 @@ A `LiquidBlock` is a tag with a body, `{% repeat 3 %}…{% else %}…{% endrepea
 
 ## Analysis
 
-`analyze` reads a template without rendering it: the variables it reads, split into globals the host must pass and locals the template sets itself (with Shopify's scoping for `assign`, loops, `render` and `include`), the filters and tags it uses, and every partial with its arguments. Following partials loads them from the partial source and analyses them where they render, within the environment's limits:
+`analyze` reads a template without rendering it: the variables it reads, split into globals, which may read the host's data, and locals the template has certainly set itself (with Shopify's scoping for `assign`, loops, `render` and `include`), the filters and tags it uses, and every partial with its arguments. Following partials loads them from the partial source and analyses them where they render, within the environment's limits:
 
 ```swift
 struct Snippets: PartialSource {

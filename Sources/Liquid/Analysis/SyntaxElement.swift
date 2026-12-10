@@ -22,7 +22,16 @@ enum SyntaxElement: Sendable {
     var children: [WalkItem] {
         switch self {
         case .node(let node): node.children
-        case .clause(let clause): clause.body.map { .element(.node($0)) }
+        case .clause(let clause): clause.body.walkItems + clause.suffix
         }
+    }
+
+    /// The levels of nesting the renderer counts for the element's body: one for a block, two for a custom block,
+    /// none for a clause, whose body takes the place of its block's.
+    var nestingLevels: Int {
+        guard case .node(let node) = self else {
+            return 0
+        }
+        return node.nestingLevels
     }
 }

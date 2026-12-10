@@ -29,12 +29,33 @@ public struct SyntaxNode: Sendable {
         }
     }
 
-    /// The expressions the node evaluates itself, in order: an output's value, an `if`'s or `elsif`'s condition,
-    /// a loop's collection and options, a `when`'s values, a partial's computed name, bound value and arguments, or
-    /// every expression a custom tag's parsers returned, its clauses' included. Expressions of child nodes are not
-    /// included.
+    /// The expressions the node evaluates itself, in order, apart from named options: an output's value, an `if`'s
+    /// or `elsif`'s condition, a loop's collection, a `when`'s values, `cycle`'s values, a partial's computed name,
+    /// bound value and arguments, or the expressions a custom tag's parsers read from the tag's markup (those read
+    /// from a clause's markup are on the clause's node). Expressions of child nodes are not included.
     public var expressions: [ExpressionSummary] {
-        element.expressions.map(\.summary)
+        switch element {
+        case .node(let node): node.positionalExpressions.map(\.summary)
+        case .clause(let clause): clause.expressions.map(\.summary)
+        }
+    }
+
+    /// The named options the node evaluates, by name: `limit` and `offset` of `for`; `cols`, `limit` and `offset`
+    /// of `tablerow`; and `group`, the group name of `cycle`. Empty for other nodes.
+    public var options: [String: ExpressionSummary] {
+        guard case .node(let node) = element else {
+            return [:]
+        }
+        return Dictionary(node.options.map { ($0.name, ExpressionSource.expression($0.value).summary) }) { $1 }
+    }
+
+    /// The partial a `render` or `include` tag names, with what it passes; `nil` for other nodes.
+    public var partial: PartialReference? {
+        switch element {
+        case .node(.render(let partial)): PartialReference(partial, kind: .render, location: location)
+        case .node(.include(let partial)): PartialReference(partial, kind: .include, location: location)
+        default: nil
+        }
     }
 
     /// The text of a text node, or the body of a `raw` tag.

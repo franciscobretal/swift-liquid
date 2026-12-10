@@ -98,7 +98,8 @@ struct TemplateVisitorTests {
             "{{ a | upcase }}{% for i in list limit: 2 offset: continue %}{% endfor %}{% render 'p' for x as y, z: 1 %}"
         )
         #expect(nodes[0].expressions.map(\.filters) == [["upcase"]])
-        #expect(nodes[1].expressions.map(\.kind) == [.variable(VariableLookup([.key("list")])), .literal(.int(2))])
+        #expect(nodes[1].expressions.map(\.kind) == [.variable(VariableLookup([.key("list")]))])
+        #expect(nodes[1].options.mapValues(\.kind) == ["limit": .literal(.int(2))])
         #expect(nodes[1].variableName == "i")
         #expect(nodes[2].expressions.map(\.kind) == [.variable(VariableLookup([.key("x")])), .literal(.int(1))])
         #expect(nodes[2].variableName == "y")
@@ -112,7 +113,16 @@ struct TemplateVisitorTests {
         #expect(nodes[0].expressions.first?.variables == [VariableLookup([.key("a")])])
         #expect(nodes[1].kind == .clause)
         #expect(nodes[1].expressions.first?.variables == [VariableLookup([.key("b")])])
-        #expect(nodes[2].expressions.map(\.kind) == [.range, .literal(.int(2))])
+        let range = try #require(nodes[2].expressions.first)
+        guard case .range(let lower, let upper) = range.kind else {
+            Issue.record("expected a range: \(range.kind)")
+            return
+        }
+        #expect(lower.kind == .literal(.int(1)))
+        #expect(upper.kind == .variable(VariableLookup([.key("n")])))
+        #expect(range.variables == [VariableLookup([.key("n")])])
+        #expect(nodes[2].expressions.count == 1)
+        #expect(nodes[2].options.mapValues(\.kind) == ["cols": .literal(.int(2))])
         #expect(nodes[2].variableName == "c")
         #expect(nodes[3].expressions.map(\.kind) == [.empty, .blank])
         #expect(nodes[4].expressions.map(\.kind) == [.literal(.null)])
@@ -146,5 +156,26 @@ struct TemplateVisitorTests {
         #expect(VariableLookup([.dynamic, .key("x")]).root == nil)
         #expect(VariableLookup([.key("")]).description == #"[""]"#)
         #expect(VariableLookup([]).root == nil)
+    }
+
+    @Test func partialNodesShowTheirPartial() throws {
+        let nodes = try nodes("{% render 'card' with product, size: 2 %}{% include name %}{{ x }}")
+        #expect(nodes[0].partial?.name == "card")
+        #expect(nodes[0].partial?.arguments.map(\.name) == ["size"])
+        #expect(nodes[1].partial?.kind == .include)
+        #expect(nodes[1].partial?.name == nil)
+        #expect(nodes[2].partial == nil)
+        #expect(nodes[2].options.isEmpty)
+    }
+
+    @Test func customClausesHoldTheExpressionsReadFromTheirMarkup() throws {
+        let nodes = try nodes("{% only_if a > 1 %}x{% otherwise %}y{% endonly_if %}{% cycle group: 'a', 'b' %}")
+        #expect(nodes[0].expressions.map(\.kind) == [.condition])
+        let clause = try #require(nodes.first { $0.kind == .clause })
+        #expect(clause.name == "otherwise")
+        #expect(clause.expressions.isEmpty)
+        let cycle = try #require(nodes.last)
+        #expect(cycle.options.mapValues(\.kind) == ["group": .variable(VariableLookup([.key("group")]))])
+        #expect(cycle.expressions.map(\.kind) == [.literal("a"), .literal("b")])
     }
 }

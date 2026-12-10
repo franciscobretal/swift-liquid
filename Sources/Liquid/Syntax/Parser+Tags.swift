@@ -36,7 +36,7 @@ extension Parser {
         guard let tag = customTag(head) else {
             return nil
         }
-        var tagParser = TagParser(context: context, head: head, parts: CustomParts())
+        var tagParser = TagParser(context: context, head: head, parts: CustomParts(owner: head.offset))
         return try parseCustom(tag, &tagParser, at: head.offset, isBlank: false)
     }
 

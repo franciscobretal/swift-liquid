@@ -16,4 +16,8 @@ public struct LiquidExpression: Sendable {
     /// The expression's position among those its tag's parsers returned, which analysis uses to tell which ones a
     /// node's ``LiquidNode/analyze(into:)`` read.
     let index: Int
+    /// The offset of the tag whose parsers returned it, which tells analysis it belongs to the node.
+    let owner: Int
+    /// The offset of the tag or clause whose markup it was read from, where analysis locates it.
+    let origin: Int
 }

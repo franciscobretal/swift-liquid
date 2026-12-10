@@ -77,13 +77,37 @@ private struct SilentBlock: LiquidBlock {
     }
 }
 
+/// `{% greedy value %}…{% endgreedy %}`: asks for its parts many times over, which analysis takes once.
+private struct GreedyBlock: LiquidBlock {
+    static let name = "greedy"
+
+    struct Node: LiquidNode {
+        let value: LiquidExpression
+        let body: LiquidBody
+
+        func render(into context: inout RenderContext) throws {}
+
+        func analyze(into analysis: inout NodeAnalysis) {
+            for _ in 0..<1_000 {
+                analysis.read(value)
+                analysis.analyze(body, with: ["item"])
+                analysis.analyzeRecordedParts()
+            }
+        }
+    }
+
+    static func parse(_ parser: inout TagParser) throws -> any LiquidNode {
+        Node(value: try parser.parseExpression(), body: parser.body)
+    }
+}
+
 /// Custom tags and blocks take part in analysis with no work from the host, and can add what only they know.
 @Suite("Custom node analysis")
 struct CustomNodeAnalysisTests {
     private func analyze(_ source: String, following partials: [String: String]? = nil) throws -> TemplateAnalysis {
         let environment = try AnalysisTesting.environment(
             partials: partials ?? [:],
-            tags: ExtensionTesting.tags + [LetBlock.self, StoreTag.self, SilentBlock.self])
+            tags: ExtensionTesting.tags + [LetBlock.self, StoreTag.self, SilentBlock.self, GreedyBlock.self])
         return try environment.parse(source, name: "test").analyze(followingPartials: partials != nil)
     }
 
@@ -142,5 +166,28 @@ struct CustomNodeAnalysisTests {
             "{% let a = 1 %}{% repeat 2 %}{% let b = a %}{{ a }}{{ b }}{% endlet %}{% endrepeat %}{% endlet %}")
         #expect(analysis.globals.isEmpty)
         #expect(analysis.locals.map(\.lookup.description) == ["a", "a", "b"])
+    }
+
+    @Test func repeatedRequestsForThePartsAreTakenOnce() throws {
+        let analysis = try analyze("{% greedy list %}{{ item }}{% for i in x %}{% endfor %}{% endgreedy %}")
+        #expect(analysis.globals.map(\.lookup.description) == ["list", "x"])
+        #expect(analysis.locals.map(\.lookup.description) == ["item"])
+        #expect(analysis.tags.map(\.name) == ["greedy", "for"])
+    }
+
+    @Test func whatABlockBodyAssignsIsOnlyPossiblyAssignedAfterIt() throws {
+        let analysis = try analyze(
+            "{% let a = 1 %}{% assign secret = 1 %}{{ secret }}{% endlet %}{{ secret }}{% store kept = 1 %}{{ kept }}")
+        #expect(analysis.locals.map(\.lookup.description) == ["secret", "kept"])
+        #expect(analysis.globals.map(\.lookup.description) == ["secret"])
+    }
+
+    @Test func clauseExpressionsAreLocatedAtTheirClause() throws {
+        let analysis = try analyze(
+            "{% only_if a %}\n{% otherwise %}{% endonly_if %}{% silent b, c %}{% or d %}{% endsilent %}")
+        #expect(
+            analysis.globals.map { "\($0.lookup)@\($0.location.line):\($0.location.column)" } == [
+                "a@1:1", "b@2:32", "c@2:32", "d@2:49",
+            ])
     }
 }

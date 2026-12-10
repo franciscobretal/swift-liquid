@@ -13,10 +13,12 @@ extension Template {
     ///
     /// Analysis never throws and never renders. A partial it cannot follow, because the source has no such
     /// partial or fails, its source does not parse, `include` computes its name, or a limit stops it, is listed in
-    /// ``TemplateAnalysis/problems``, and the rest of the analysis goes on. Following stays within the
-    /// environment's limits: partials nest at most ``LiquidLimits/maxPartialDepth`` deep, and once analysis has done
-    /// as much work as ``LiquidLimits/maxRenderScore`` allows a render, it follows no more partials. A partial that
-    /// names itself, directly or through others, is analysed once.
+    /// ``TemplateAnalysis/problems``, and the rest of the analysis goes on. So is an `include` that rendering would
+    /// refuse. Following stays within the environment's limits: partials nest at most
+    /// ``LiquidLimits/maxPartialDepth`` deep and no deeper than rendering allows with their blocks, work is scored
+    /// against ``LiquidLimits/maxRenderScore`` as rendering scores it, and no partial is followed after
+    /// ``LiquidLimits/maxRenderDuration``. A partial that names itself, directly or through others, is not entered
+    /// again while it is being analysed.
     ///
     /// - Parameter followingPartials: Whether to load the partials that `render` and `include` name from the
     ///   environment's ``PartialSource`` and analyse them too. Their entries are located in the partial, under the

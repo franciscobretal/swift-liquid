@@ -50,11 +50,54 @@ struct VariableAnalysisTests {
         #expect(try locals("{% assign count = count | plus: 1 %}{{ count }}") == ["count"])
     }
 
-    @Test func assignmentsInsideBlocksAndLoopsReachTheOutermostScope() throws {
+    @Test func anAssignmentThatMayNotRunLeavesLaterReadsGlobal() throws {
+        let sources = [
+            "{% if false %}{% assign secret = 1 %}{% endif %}{{ secret }}",
+            "{% if a %}{% assign secret = 1 %}{% elsif b %}{% assign secret = 2 %}{% endif %}{{ secret }}",
+            "{% if a %}{% assign secret = 1 %}{% else %}{% assign other = 2 %}{% endif %}{{ secret }}",
+            "{% unless a %}{% capture secret %}x{% endcapture %}{% endunless %}{{ secret }}",
+            "{% case a %}{% when 1 %}{% assign secret = 1 %}{% endcase %}{{ secret }}",
+            "{% case a %}{% when 1 %}{% assign secret = 1 %}{% when 2 %}{% else %}{% assign secret = 3 %}{% endcase %}{{ secret }}",
+            "{% for i in (1..0) %}{% assign secret = 1 %}{% endfor %}{{ secret }}",
+            "{% for i in a %}{% else %}{% assign secret = 1 %}{% endfor %}{{ secret }}",
+            "{% tablerow i in a %}{% assign secret = 1 %}{% endtablerow %}{{ secret }}",
+            "{% ifchanged %}{% assign secret = 1 %}{% endifchanged %}{{ secret }}",
+            "{% if a %}{% break %}{% assign secret = 1 %}{% else %}{% assign secret = 1 %}{% endif %}{{ secret }}",
+            "{% if a %}{% increment secret %}{% endif %}{{ secret }}",
+            "{% repeat a %}{% assign secret = 1 %}{% endrepeat %}{{ secret }}",
+        ]
+        for source in sources {
+            #expect(try globals(source).last == "secret", "\(source)")
+        }
+    }
+
+    @Test func anAssignmentEveryBranchMakesIsCertain() throws {
+        let sources = [
+            "{% if a %}{% assign x = 1 %}{% else %}{% assign x = 2 %}{% endif %}{{ x }}",
+            "{% if a %}{% assign x = 1 %}{% elsif b %}{% capture x %}{% endcapture %}{% else %}{% assign x = 3 %}{% endif %}{{ x }}",
+            "{% unless a %}{% assign x = 1 %}{% else %}{% assign x = 2 %}{% endunless %}{{ x }}",
+            "{% case a %}{% when 1 %}{% assign x = 1 %}{% else %}{% assign x = 2 %}{% endcase %}{{ x }}",
+            "{% if a %}{% if b %}{% assign x = 1 %}{% else %}{% assign x = 2 %}{% endif %}{% else %}{% assign x = 3 %}{% endif %}{{ x }}",
+            "{% liquid\nassign x = 1\n%}{{ x }}",
+            "{% capture c %}{% assign x = 1 %}{% endcapture %}{{ x }}",
+            "{% if a %}{% assign x = 1 %}{% endif %}{% assign x = 2 %}{{ x }}",
+        ]
+        for source in sources {
+            #expect(try locals(source).last == "x", "\(source)")
+        }
+    }
+
+    @Test func insideABranchItsOwnAssignmentsAreCertain() throws {
         let source =
-            "{% if a %}{% assign x = 1 %}{% endif %}{% for i in list %}{% assign y = i %}{% endfor %}{{ x }}{{ y }}"
-        #expect(try globals(source) == ["a", "list"])
-        #expect(try locals(source) == ["i", "x", "y"])
+            "{% if a %}{% assign x = 1 %}{{ x }}{% else %}{{ x }}{% endif %}{% for i in l %}{% assign y = 1 %}{{ y }}{% endfor %}"
+        #expect(try locals(source) == ["x", "y"])
+        #expect(try globals(source) == ["a", "x", "l"])
+    }
+
+    @Test func assignmentsBeforeABlockStayCertainInsideAndAfterIt() throws {
+        let source = "{% assign x = 1 %}{% for i in l %}{{ x }}{% endfor %}{% if a %}{% else %}{% endif %}{{ x }}"
+        #expect(try globals(source) == ["l", "a"])
+        #expect(try locals(source) == ["x", "x"])
     }
 
     @Test func loopVariablesAndLoopObjectsAreLocalOnlyInTheirBody() throws {

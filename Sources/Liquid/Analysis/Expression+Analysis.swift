@@ -1,6 +1,6 @@
 extension Expression {
-    /// Appends every variable the expression reads. The recursion follows the expression's nesting, which the
-    /// parser bounds by ``LiquidLimits/maxParseDepth``.
+    /// Appends every variable the expression reads: each lookup, then the variables of its computed keys. The
+    /// recursion follows the expression's nesting, which the parser bounds by ``LiquidLimits/maxParseDepth``.
     func appendLookups(to lookups: inout [VariableLookup]) {
         switch self {
         case .literal, .empty, .blank:
@@ -21,7 +21,8 @@ extension Expression {
         case .literal(let value): .literal(value)
         case .empty: .empty
         case .blank: .blank
-        case .range: .range
+        case .range(let lower, let upper):
+            .range(lower: ExpressionSource.expression(lower).summary, upper: ExpressionSource.expression(upper).summary)
         case .path(let path): .variable(path.lookup)
         }
     }

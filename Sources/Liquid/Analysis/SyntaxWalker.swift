@@ -1,11 +1,11 @@
 /// Goes through syntax trees in source order, one event at a time, on a stack of its own rather than the native
 /// one, so a walk takes no more native stack however deep the tree or the chain of partials it is given.
 ///
-/// It resolves each node's location as it reaches it, with one ``LocationResolver`` per template, so resolving
-/// every location costs about one pass over each source.
+/// It resolves each node's location as it reaches it, with one ``SourceLocator`` per template, so resolving every
+/// location costs about one pass over each source each time the walk goes through it.
 struct SyntaxWalker {
     private var frames: [WalkFrame] = []
-    private var resolvers: [LocationResolver] = []
+    private var locators: [SourceLocator] = []
     private var roots: [[Node]] = []
 
     /// A walker over `template`'s nodes, numbered 0.
@@ -15,9 +15,9 @@ struct SyntaxWalker {
 
     /// Numbers `template` so that items of it can be pushed, and returns its number.
     mutating func add(_ template: Template) -> Int {
-        resolvers.append(LocationResolver(source: Array(template.source.utf8), templateName: template.name))
+        locators.append(SourceLocator(source: template.source, templateName: template.name))
         roots.append(template.nodes)
-        return resolvers.count - 1
+        return locators.count - 1
     }
 
     /// The top-level nodes of the numbered template.
@@ -45,7 +45,12 @@ struct SyntaxWalker {
 
     /// The location of `offset` in the numbered template.
     mutating func location(at offset: Int, template: Int) -> TemplateLocation {
-        resolvers[template].location(at: offset)
+        locators[template].location(at: offset)
+    }
+
+    /// The size of the numbered template's source, in bytes.
+    func sourceBytes(of template: Int) -> Int {
+        locators[template].byteCount
     }
 
     /// The next event, or `nil` when the walk is over.

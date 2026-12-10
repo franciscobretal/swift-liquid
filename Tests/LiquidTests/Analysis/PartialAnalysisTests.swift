@@ -107,19 +107,48 @@ struct PartialAnalysisTests {
 
     @Test func includeSharesTheCallersScope() throws {
         let partials = [
-            "row": "{{ caller }}{{ size }}{{ row }}{{ forloop.index }}{% assign made = 1 %}{% increment n %}"
+            "row": "{{ caller }}{{ size }}{{ row }}{{ forloop.index }}{% assign made = 1 %}{{ made }}{% increment n %}"
         ]
         let source =
             "{% assign caller = 1 %}{% for i in list %}{% include 'row', size: 2 %}{% endfor %}{{ made }}{{ size }}{{ n }}"
         let analysis = try follow(source, partials)
         #expect(
             analysis.locals.map { "\($0.location.templateName):\($0.lookup)" } == [
-                "row:caller", "row:size", "row:row", "row:forloop.index", "test:made", "test:n",
+                "row:caller", "row:size", "row:row", "row:forloop.index", "row:made",
             ])
         #expect(
             analysis.globals.map { "\($0.location.templateName):\($0.lookup)" } == [
-                "test:list", "test:row", "row:n", "test:size",
+                "test:list", "test:row", "row:n", "test:made", "test:size", "test:n",
             ])
+    }
+
+    @Test func whatAnIncludeAssignsIsOnlyPossiblyAssignedAfterIt() throws {
+        // An include of an empty array renders nothing, so the caller may still read the global.
+        let analysis = try follow("{% include 'set' for list %}{{ secret }}", ["set": "{% assign secret = 1 %}"])
+        #expect(analysis.globals.map(\.lookup.description) == ["list", "secret"])
+    }
+
+    @Test func includeArgumentsReadTheArgumentsBeforeThem() throws {
+        let analysis = try AnalysisTesting.analyze("{% include 'p', a: 1, b: a, c: c %}")
+        #expect(analysis.locals.map(\.lookup.description) == ["a"])
+        #expect(analysis.globals.map(\.lookup.description) == ["p", "c"])
+        let followed = try follow("{% include 'p', a: 1, b: a %}{{ a }}", ["p": "{{ a }}{{ b }}"])
+        #expect(followed.locals.map { "\($0.location.templateName):\($0.lookup)" } == ["test:a", "p:a", "p:b"])
+        #expect(followed.globals.map { "\($0.location.templateName):\($0.lookup)" } == ["test:p", "test:a"])
+    }
+
+    @Test func includeIsNotFollowedWhereRenderingRefusesIt() throws {
+        let inRender = try follow("{% render 'outer' %}", ["outer": "{% include 'inner' %}", "inner": "{{ secret }}"])
+        #expect(inRender.problems.map(\.kind) == [.includeNotAllowed])
+        #expect(inRender.problems.map(\.partialName) == ["inner"])
+        #expect(inRender.globals.map(\.lookup.description) == ["inner"])
+        let environment = Environment(
+            partials: Rendering.Partials(["inner": "{{ secret }}"]), allowsInclude: false)
+        let disallowed = try environment.parse("{% include 'inner' %}").analyze(followingPartials: true)
+        #expect(disallowed.problems.map(\.kind) == [.includeNotAllowed])
+        #expect(!disallowed.globals.map(\.lookup.description).contains("secret"))
+        let viaInclude = try follow("{% include 'a' %}", ["a": "{% include 'b' %}", "b": "{{ fine }}"])
+        #expect(viaInclude.problems.isEmpty)
     }
 
     @Test func partialEntriesAreLocatedInThePartial() throws {
@@ -214,5 +243,44 @@ struct PartialAnalysisTests {
         #expect(analysis.problems.count == 50 - followed.count)
         let generous = try follow(source, partials)
         #expect(generous.problems.isEmpty)
+    }
+    @Test func eachPartialFollowedIsChargedItsSource() throws {
+        let partials = ["big": String(repeating: "x", count: 4_000) + "{{ y }}"]
+        let source = (0..<100).map { "{% assign a\($0) = 1 %}{% include 'big' %}" }.joined()
+        let analysis = try follow(source, partials, limits: LiquidLimits(maxRenderScore: 20_000))
+        #expect(analysis.problems.map(\.kind).contains(.limitExceeded(.renderScore)))
+        #expect(analysis.problems.count > 70 && analysis.problems.count < 100)
+    }
+
+    @Test func expressionsAreChargedForTheirLookupsAndFilterArguments() throws {
+        let arguments = (0..<1_000).map { "v\($0)" }.joined(separator: ",")
+        let partials = ["p": "{{ a | default: \(arguments) }}"]
+        let source = String(repeating: "{% include 'p' %}", count: 200)
+        let clock = ContinuousClock()
+        let start = clock.now
+        let analysis = try follow(source, partials, limits: LiquidLimits(maxRenderScore: 100_000))
+        #expect(clock.now - start < .seconds(5))
+        #expect(analysis.problems.map(\.kind).contains(.limitExceeded(.renderScore)))
+        #expect(analysis.problems.count > 150)
+    }
+
+    @Test func partialsAndTheirBlocksNestNoDeeperThanRenderingAllows() throws {
+        let loops = String(repeating: "{% for a in b %}", count: 40)
+        let ends = String(repeating: "{% endfor %}", count: 40)
+        let partials = Dictionary(
+            uniqueKeysWithValues: (0..<10).map { ("p\($0)", loops + "{{ v\($0) }}{% include 'p\($0 + 1)' %}" + ends) })
+        let analysis = try follow("{% include 'p0' %}", partials)
+        #expect(analysis.problems.map(\.kind) == [.limitExceeded(.partialDepth)])
+        #expect(analysis.problems.map(\.partialName) == ["p4"])
+        #expect(
+            Set(analysis.globals.map(\.lookup.description)) == [
+                "p0", "b", "v0", "p1", "v1", "p2", "v2", "p3", "v3", "p4",
+            ])
+    }
+
+    @Test func followingStopsAtTheDeadline() throws {
+        let analysis = try follow("{% render 'p' %}", ["p": "{{ x }}"], limits: LiquidLimits(maxRenderDuration: .zero))
+        #expect(analysis.problems.map(\.kind) == [.limitExceeded(.deadline)])
+        #expect(analysis.globals.isEmpty)
     }
 }

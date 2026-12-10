@@ -28,19 +28,19 @@ Every entry has a ``TemplateLocation``: a variable is located at the tag or outp
 
 A ``VariableReference`` holds a ``VariableLookup``: the variable and each key read after it, as ``PathComponent`` values. Its description is the path as a template could write it, such as `product.images[0].src`. A key computed when rendering, as in `pages[handle]`, is ``PathComponent/dynamic`` and written `[…]`; the variables it is computed from are listed as reads of their own.
 
-A read is global when the host must pass the variable to ``Template/render(_:)``, and local when the template set it before the read. The rules are Shopify's:
+A read is local when the template has certainly set the variable before it, whatever the data, and global otherwise: when the host's value may be read, the read is global, so a host that checks globals sees every read that can reach its data. The scopes are Shopify's:
 
-- `assign` and `capture` set a variable in the template's outermost scope, wherever they are, so it is local in everything after them, inside or outside the block that holds them. A read before the assignment is global, as it reads the global when rendering. The value of an `assign` is read before its variable is set.
-- A variable assigned in one branch of an `if` is local after the `if`, whichever branch runs.
-- `for` and `tablerow` make their loop variable and their loop object, `forloop` or `tablerowloop`, local in their body only: not in the collection, not in `else`, not after the loop.
-- `increment` and `decrement` start a counter from the global of the same name, so the first one for a name reads that global; later reads of the name are local.
-- `render` gives its partial a scope of its own, holding its arguments and the variable its `with` or `for` value is bound to, plus `forloop` for `for`. Anything else the partial reads is global: it does not see the caller's variables, and what it assigns does not leave it.
-- `include` shares the caller's scope. Its arguments and bound variable are local inside it, the caller's variables are visible, and what it assigns is local after it. Without `with` or `for`, `include` reads the variable named like the partial.
+- `assign` and `capture` set a variable in the template's outermost scope, wherever they are, so it is local in everything after them in the same branch. A read before the assignment is global, as it reads the global when rendering. The value of an `assign` is read before its variable is set.
+- What may not run only possibly sets a variable: after an `if`, `unless` or `case`, a variable is set only when every branch sets it and the tag has an `else`; after a `for` or `tablerow` body, its `else`, an `ifchanged`, an `include` or a custom block's body, it is not set by them, since each may render nothing. An assignment after a `break` or `continue` in the same branch does not count either.
+- `for` and `tablerow` make their loop variable and their loop object, `forloop` or `tablerowloop`, local in their body only: not in the collection or the options, not in `else`, not after the loop.
+- `increment` and `decrement` start a counter from the global of the same name, so one for a name not certainly counted yet reads that global; reads of the name after a counter is certainly set are local.
+- `render` gives its partial a scope of its own, holding its arguments and, with `with` or `for`, the variable its value is bound to, plus `forloop` for `for`; both are set even when nil. Anything else the partial reads is global: it does not see the caller's variables, and what it assigns does not leave it.
+- `include` shares the caller's scope. It sets its arguments one by one in a scope of its own, so each argument may read the ones before it, then its bound variable; the caller's variables are visible inside it. What it assigns is only possibly set after it. Without `with` or `for`, `include` reads the variable named like the partial.
 - A lookup whose variable is computed, as in `[name]`, may read a global, so it is listed as one.
 
 ### Partials
 
-Each `render` and `include` is a ``PartialReference``: its ``PartialReference/Kind``, its name, or `nil` for a name `include` computes when rendering, its `with` or `for` value, its `as` alias, and its arguments. Values are ``ExpressionSummary`` values, which say what kind of expression was passed, its filters and the variables it reads, so a host can check them against what the partial declares:
+Each `render` and `include` is a ``PartialReference``: its ``PartialReference/Kind``, its name, or `nil` for a name `include` computes when rendering, its `with` or `for` value, its `as` alias, and its arguments. Values are ``ExpressionSummary`` values, which say what kind of expression was passed, its filters and the variables it reads, so a host can check them against what the partial declares. Whether a variable an argument reads is global there is in the ``TemplateAnalysis/variables`` entry for the same lookup at the tag's location:
 
 ```swift
 let expected: [String: Set<String>] = ["product-card": ["product", "show_price"]]
@@ -76,7 +76,7 @@ let reads = followed.variables.map { read in
 // reads == ["article: article.author global", "byline: author.name local", "byline: site.name global"]
 ```
 
-The source is asked once for each name. A `render` partial reached again is analysed again only when it receives other arguments; an `include` is analysed each time, because what it sees depends on its caller's scope. A partial that renders itself, directly or through others, is not entered again while it is being analysed.
+The source is asked once for each name. A `render` partial reached again is analysed again only when it receives other arguments; an `include` is analysed each time, because what it sees depends on its caller's scope. A partial that renders itself, directly or through others, is not entered again while it is being analysed. An `include` that rendering would refuse, inside a `render` partial or in an environment that does not allow `include`, is not followed, and the source is not asked for it.
 
 Analysis never throws. A partial it cannot follow is listed in ``TemplateAnalysis/problems`` as an ``AnalysisProblem``, located at the tag that names it, and the rest of the analysis goes on:
 
@@ -85,11 +85,18 @@ Analysis never throws. A partial it cannot follow is listed in ``TemplateAnalysi
 | ``AnalysisProblem/Kind/partialNotFound`` | The environment has no partial source, or the source returned `nil` |
 | ``AnalysisProblem/Kind/partialFailed`` | The source threw, or the partial does not parse; ``AnalysisProblem/error`` holds the error |
 | ``AnalysisProblem/Kind/dynamicPartialName`` | `include` computes the partial's name when rendering |
+| ``AnalysisProblem/Kind/includeNotAllowed`` | Rendering would refuse the `include` |
 | ``AnalysisProblem/Kind/limitExceeded(_:)`` | Following the partial would pass a limit |
 
 An empty list of problems means the analysis saw every partial the template can render. When it is not empty, treat the analysis as incomplete: a host that rejects templates reading unknown globals should reject one it could not fully analyse.
 
-Following partials is bounded by the environment's ``LiquidLimits``, so a template whose partials name each other many times over cannot make analysis run away. Partials nest at most ``LiquidLimits/maxPartialDepth`` deep. Each step of the walk, entering or leaving a node or changing a scope, scores a point, as do each 32 bytes of text, each call to the partial source and each 4 bytes of partial source parsed, and once the score reaches ``LiquidLimits/maxRenderScore`` no further partial is followed. The template itself is always analysed in full: its size is bounded by ``LiquidLimits/maxSourceBytes`` when it is parsed. Analysis walks the syntax tree on a stack of its own, so neither deep nesting nor long chains of partials use more native stack.
+Following partials is bounded by the environment's ``LiquidLimits``, so a template whose partials name each other many times over cannot make analysis run away:
+
+- Partials nest at most ``LiquidLimits/maxPartialDepth`` deep, and partials and their blocks nest no deeper than rendering allows them to.
+- Work is scored as rendering scores it: a point for each step of the walk, each variable lookup read, each filter and filter argument, each partial argument, each 32 bytes of text and each call to the partial source, and a point for each 4 bytes of a partial's source every time it is followed, as well as when it is parsed. A partial whose cost would take the score past ``LiquidLimits/maxRenderScore`` is not followed.
+- Once analysis has run for ``LiquidLimits/maxRenderDuration``, it follows no more partials.
+
+The template itself is always analysed in full: its size is bounded by ``LiquidLimits/maxSourceBytes`` when it is parsed. Analysis walks the syntax tree on a stack of its own, so neither deep nesting nor long chains of partials use more native stack, and it reads each source without copying it.
 
 ### Custom tags
 
@@ -132,11 +139,11 @@ let localReads = remembered.locals.map(\.lookup.description)
 // localReads == ["greeting"]
 ```
 
-A ``NodeAnalysis`` takes its steps in order, as rendering does: ``NodeAnalysis/read(_:)``, ``NodeAnalysis/assign(_:)``, ``NodeAnalysis/analyze(_:with:)`` and ``NodeAnalysis/analyzeRecordedParts()``, the default. An expression or body you leave out is analysed after your steps as the default would, so an implementation adds meaning but cannot hide part of a template.
+A ``NodeAnalysis`` takes its steps in order, as rendering does: ``NodeAnalysis/read(_:)``, ``NodeAnalysis/assign(_:)``, ``NodeAnalysis/analyze(_:with:)`` and ``NodeAnalysis/analyzeRecordedParts()``, the default. An expression or body you leave out is analysed after your steps as the default would, so an implementation adds meaning but cannot hide part of a template. Pass only the node's own expressions and bodies, each once: others, and repeats, are ignored. A body may render or not, so what it assigns is only possibly set after the node; call ``NodeAnalysis/assign(_:)`` outside a body only for a variable the node sets every time it renders. ``LiquidNode/analyze(into:)`` runs once for each occurrence of the tag that analysis reaches, and must not loop over anything the template controls.
 
 ### Writing your own checks
 
-For a check analysis does not make, walk the syntax tree with a ``TemplateVisitor``. ``Template/walk(_:)`` calls ``TemplateVisitor/visit(_:)`` for each ``SyntaxNode`` in source order, before its children, and ``TemplateVisitor/leave(_:)`` after them. A node shows its ``SyntaxNode/Kind``, its name, its location, the expressions it evaluates and, for a custom tag, your own node in ``SyntaxNode/customNode``. A block's clauses, such as `elsif`, `else` and `when`, are child nodes of kind ``SyntaxNode/Kind/clause`` holding their branch:
+For a check analysis does not make, walk the syntax tree with a ``TemplateVisitor``. ``Template/walk(_:)`` calls ``TemplateVisitor/visit(_:)`` for each ``SyntaxNode`` in source order, before its children, and ``TemplateVisitor/leave(_:)`` after them. A node shows its ``SyntaxNode/Kind``, its name, its location, the expressions it evaluates, its named ``SyntaxNode/options`` such as a loop's `limit`, the ``SyntaxNode/partial`` a `render` or `include` names and, for a custom tag, your own node in ``SyntaxNode/customNode``. A block's clauses, such as `elsif`, `else` and `when`, are child nodes of kind ``SyntaxNode/Kind/clause`` holding their branch:
 
 ```swift
 struct FilterBan: TemplateVisitor {

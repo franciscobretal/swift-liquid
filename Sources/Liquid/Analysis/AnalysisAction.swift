@@ -11,4 +11,11 @@ enum AnalysisAction: Sendable {
     case pushScope([String])
     /// Closes the innermost scope.
     case popScope
+    /// Starts code of which one branch, several or none may run: what is assigned in it is only possibly assigned.
+    case beginChoice
+    /// Ends one branch of the innermost choice.
+    case endBranch
+    /// Ends the innermost choice. When `exhaustive`, some branch always runs, so what every branch assigned is
+    /// assigned after it.
+    case endChoice(exhaustive: Bool)
 }

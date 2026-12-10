@@ -64,4 +64,21 @@ struct AnalysisStackDepthTests {
         let template = try environment.parse(nest("{% render 'p0' %}"))
         #expect(await Self.onSmallStack { Self.work(template) } > 0)
     }
+
+    @Test func partialArgumentsNestedToTheParseDepthLimitFitASmallStack() async throws {
+        let depth = Self.depth - 1
+        let path = String(repeating: "a[", count: depth) + "a" + String(repeating: "]", count: depth)
+        let range = (0..<depth).reduce("1") { inner, _ in "(\(inner)..b)" }
+        let source = "{% render 'p', x: \(path), y: \(range) %}{% include 'p' with \(range) for \(path) %}"
+        let limits = LiquidLimits(maxParseDepth: Self.depth)
+        let environment = Rendering.environment(.lax, limits: limits, partials: ["p": "{% include 'q', w: \(range) %}"])
+        let template = try environment.parse(source)
+        let hashed = await Self.onSmallStack {
+            var hasher = Hasher()
+            hasher.combine(template.analyze(followingPartials: true))
+            return hasher.finalize() == 0 ? 1 : 2
+        }
+        #expect(hashed > 0)
+        #expect(await Self.onSmallStack { Self.work(template) } > 0)
+    }
 }

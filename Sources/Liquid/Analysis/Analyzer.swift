@@ -2,17 +2,24 @@
 ///
 /// Scopes follow the renderer's: `assign` and `capture` write to the outermost scope, loops push a scope for their
 /// variable and loop object, `render` starts an isolated scope with its arguments and `include` pushes one onto the
-/// caller's. Each event of the walk scores a point, and partials are followed only while the score is below
-/// ``LiquidLimits/maxRenderScore`` and their nesting below ``LiquidLimits/maxPartialDepth``.
+/// caller's. A variable counts as set only where the template certainly set it: what a branch, a loop body, an
+/// `include` or a custom block's body assigns is only possibly assigned after it, unless every branch of an `if`,
+/// `unless` or `case` with an `else` assigns it. A read of anything else is global.
+///
+/// The work is scored as rendering scores it, and partials are followed only within ``LiquidLimits/maxRenderScore``,
+/// ``LiquidLimits/maxRenderDuration``, ``LiquidLimits/maxPartialDepth`` and the renderer's nesting bound.
 struct Analyzer {
     let environment: Environment
     let followsPartials: Bool
     var walker: SyntaxWalker
-    var scopes: [Set<String>] = [[]]
-    var counters: Set<String> = []
-    var score = 0
-    /// The partials being followed, outermost first.
-    var activePartials: [String] = []
+    var state = AssignmentState()
+    var choices: [ChoiceFrame] = []
+    var scopes = ScopeNames()
+    /// The levels of nesting open, counted as the renderer counts them.
+    var nesting = 1
+    var budget: AnalysisBudget
+    /// The partials being followed, outermost first, and whether each is a `render`.
+    var activePartials: [(name: String, isRender: Bool)] = []
     /// For each `render` and `include` entered and not yet left, the partial followed there, if any.
     var openPartials: [FollowedPartial?] = []
     var loadedPartials: [String: LoadedPartial] = [:]
@@ -23,18 +30,16 @@ struct Analyzer {
     var partials = UniqueList<PartialReference>()
     var problems = UniqueList<AnalysisProblem>()
 
-    /// The bytes of text that score a point, as when rendering.
-    private static let textBytesPerPoint = 32
-
     init(_ template: Template, followingPartials: Bool) {
         environment = template.environment
         followsPartials = followingPartials
         walker = SyntaxWalker(template)
+        budget = AnalysisBudget(environment.limits)
     }
 
     mutating func run() -> TemplateAnalysis {
         while let event = walker.next() {
-            charge(1)
+            budget.charge(1)
             switch event {
             case .enter(let node): enter(node)
             case .leave(let node): leave(node)
@@ -46,15 +51,11 @@ struct Analyzer {
             partials: partials.elements, problems: problems.elements)
     }
 
-    mutating func charge(_ points: Int) {
-        let (sum, overflow) = score.addingReportingOverflow(points)
-        score = overflow ? Int.max : sum
-    }
-
     private mutating func enter(_ node: SyntaxNode) {
         let template = walker.currentTemplate
-        recordFilters(of: node.element.expressions, in: template)
+        nesting += node.element.nestingLevels
         guard case .node(let syntax) = node.element else {
+            recordFilters(of: node.element.expressions, in: template)
             return read(node.element.expressions, at: node.location)
         }
         if let name = syntax.tagName {
@@ -62,19 +63,24 @@ struct Analyzer {
         }
         switch syntax {
         case .text(let text, _):
-            charge(text.utf8.count / Self.textBytesPerPoint)
+            budget.charge(LiquidValue.textCost(text.utf8.count))
+        case .break, .continue:
+            state.isReachable = false
         case .custom(let custom):
+            recordFilters(of: custom.expressions.map(ExpressionSource.init), in: template)
             enterCustom(custom, in: template)
         case .render(let partial):
             enterPartial(partial, kind: .render, at: node)
         case .include(let partial):
             enterPartial(partial, kind: .include, at: node)
         default:
+            recordFilters(of: node.element.expressions, in: template)
             read(node.element.expressions, at: node.location)
         }
     }
 
     private mutating func leave(_ node: SyntaxNode) {
+        nesting -= node.element.nestingLevels
         switch node.element {
         case .node(.render), .node(.include): leavePartial()
         default: break
@@ -93,31 +99,60 @@ struct Analyzer {
         switch action {
         case .read(let expression, let offset):
             read([expression], at: walker.location(at: offset, template: template))
-        case .assign(let name):
-            scopes[0].insert(name)
+        case .assign(let name) where state.isReachable:
+            state.assigned.insert(name)
+        case .assign:
+            break
         case .count(let name, let offset):
             countCounter(name, at: walker.location(at: offset, template: template))
         case .pushScope(let names):
-            scopes.append(Set(names))
-        case .popScope where scopes.count > 1:
-            scopes.removeLast()
+            scopes.push(names)
         case .popScope:
+            scopes.pop()
+        case .beginChoice, .endBranch, .endChoice:
+            choose(action)
+        }
+    }
+
+    /// Opens, divides and closes code that may run or not, so that only what is certainly assigned stays assigned.
+    private mutating func choose(_ action: AnalysisAction) {
+        switch action {
+        case .beginChoice:
+            choices.append(ChoiceFrame(before: state))
+        case .endBranch:
+            guard let last = choices.indices.last else {
+                return
+            }
+            choices[last].common = choices[last].common.map { $0.meeting(state) } ?? state
+            state = choices[last].before
+        case .endChoice(let exhaustive):
+            guard let choice = choices.popLast() else {
+                return
+            }
+            state = exhaustive ? choice.common ?? choice.before : choice.before
+            state.isReachable = choice.before.isReachable
+        default:
             break
         }
     }
 
-    /// A counter starts from the global of its name, as in Shopify, so the first `increment` or `decrement` of it
-    /// reads that global; later reads of the name find the counter.
+    /// A counter starts from the global of its name, as in Shopify, so an `increment` or `decrement` of a name not
+    /// certainly counted yet reads that global; reads of the name after it are local.
     private mutating func countCounter(_ name: String, at location: TemplateLocation) {
-        guard counters.insert(name).inserted else {
-            return
+        if !state.counters.contains(name) {
+            variables.insert(
+                VariableReference(lookup: VariableLookup([.key(name)]), isGlobal: true, location: location))
         }
-        variables.insert(VariableReference(lookup: VariableLookup([.key(name)]), isGlobal: true, location: location))
+        if state.isReachable {
+            state.counters.insert(name)
+        }
     }
 
     mutating func read(_ expressions: [ExpressionSource], at location: TemplateLocation) {
         for expression in expressions {
-            for lookup in expression.lookups {
+            let lookups = expression.lookups
+            budget.charge(1 + lookups.count)
+            for lookup in lookups {
                 read(lookup, at: location)
             }
         }
@@ -131,12 +166,13 @@ struct Analyzer {
         guard let root = lookup.root else {
             return true
         }
-        return !counters.contains(root) && !scopes.contains { $0.contains(root) }
+        return !scopes.contains(root) && !state.assigned.contains(root) && !state.counters.contains(root)
     }
 
     private mutating func recordFilters(of expressions: [ExpressionSource], in template: Int) {
         for expression in expressions {
             for call in expression.filterCalls {
+                budget.charge(1 + call.positional.count + call.keyword.count)
                 let location = walker.location(at: call.sourceOffset, template: template)
                 filters.insert(FilterReference(name: call.filter.name, location: location))
             }
