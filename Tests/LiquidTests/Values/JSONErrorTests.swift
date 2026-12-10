@@ -142,10 +142,22 @@ struct JSONErrorTests {
         #expect(error.description == "JSON syntax error at line 3, column 5 (byte 18): Expected a value, found ']'")
     }
 
+    @Test func linesAndColumnsFarIntoALargeDocument() throws {
+        let lines = String(repeating: "[1,\n", count: 100) + "  é,]" + String(repeating: "]", count: 100)
+        let error = try #require(JSONHarness.error(lines))
+        #expect(error.line == 101)
+        #expect(error.column == 3)
+        #expect(error.offset == 402)
+        #expect(error.message == "Expected a value, found byte 0xC3")
+    }
+
     @Test func kindsDescribeThemselves() {
         let kinds: [LiquidJSONError.Kind] = [.syntax, .invalidUTF8, .numberOutOfRange, .depthExceeded]
         #expect(kinds.map(\.description) == ["syntax", "UTF-8", "number", "depth"])
-        let error = LiquidJSONError(kind: .depthExceeded, message: "Too deep", offset: 3, line: 1, column: 4)
-        #expect(error.description == "JSON depth error at line 1, column 4 (byte 3): Too deep")
+        let error = JSONHarness.error("\n [[[1]]]", maxDepth: 2)
+        let expected =
+            "JSON depth error at line 2, column 4 (byte 4): "
+            + "Arrays and objects are nested deeper than the limit of 2 levels"
+        #expect(error?.description == expected)
     }
 }

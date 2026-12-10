@@ -3,7 +3,7 @@ extension JSONReader {
     ///
     /// A string without escapes is built straight from the document's bytes; one with escapes is gathered into a
     /// byte buffer first. Either way the `String` is built once, from bytes already checked to be UTF-8.
-    mutating func readString() throws -> String {
+    mutating func readString() throws(LiquidJSONError) -> String {
         position += 1
         let start = position
         try skipPlainText()
@@ -24,11 +24,12 @@ extension JSONReader {
 
     /// Moves past text that needs no unescaping, up to the next quote or backslash, checking it is UTF-8 without
     /// control characters. On return, `position` is on that quote or backslash.
-    private mutating func skipPlainText() throws {
+    private mutating func skipPlainText() throws(LiquidJSONError) {
         while let byte = peek() {
             switch byte {
             case ASCII.doubleQuote, ASCII.backslash: return
-            case 0..<0x20: throw error(.syntax, "Control character U+00\(Self.hex(byte)) must be escaped in a string")
+            case 0..<0x20:
+                throw error(.syntax, "Control character U+\(Self.hex(byte, width: 4)) must be escaped in a string")
             case 0x20..<0x80: position += 1
             default: try skipMultibyteSequence(lead: byte)
             }
@@ -37,9 +38,9 @@ extension JSONReader {
     }
 
     /// Moves past one multibyte UTF-8 sequence, rejecting overlong forms, surrogates and scalars above U+10FFFF.
-    private mutating func skipMultibyteSequence(lead: UInt8) throws {
+    private mutating func skipMultibyteSequence(lead: UInt8) throws(LiquidJSONError) {
         guard let (length, second) = Self.sequenceShape(lead: lead) else {
-            throw error(.invalidUTF8, "Invalid UTF-8 lead byte 0x\(Self.hex(lead))")
+            throw error(.invalidUTF8, "Invalid UTF-8 lead byte 0x\(Self.hex(lead, width: 2))")
         }
         for offset in 1..<length {
             let expected = offset == 1 ? second : 0x80...0xBF
@@ -64,7 +65,7 @@ extension JSONReader {
         }
     }
 
-    private mutating func appendEscape(to buffer: inout [UInt8]) throws {
+    private mutating func appendEscape(to buffer: inout [UInt8]) throws(LiquidJSONError) {
         let start = position
         position += 1
         guard let marker = peek() else {
@@ -92,28 +93,30 @@ extension JSONReader {
     }
 
     /// Reads the four hexadecimal digits after `\u`, and the low surrogate's `\uXXXX` after a high one.
-    private mutating func readUnicodeEscape(from start: Int) throws -> Unicode.Scalar {
+    private mutating func readUnicodeEscape(from start: Int) throws(LiquidJSONError) -> Unicode.Scalar {
         let first = try readHex4()
         if let scalar = Unicode.Scalar(first) {
             return scalar
         }
         guard first < 0xDC00 else {
-            throw error(.syntax, "Lone low surrogate \\u\(Self.hex(first)) in a string", at: start)
+            throw error(.syntax, "Lone low surrogate \\u\(Self.hex(first, width: 4)) in a string", at: start)
         }
         guard peek() == ASCII.backslash, position + 1 < bytes.count, bytes[position + 1] == UInt8(ascii: "u") else {
-            throw error(.syntax, "High surrogate \\u\(Self.hex(first)) is not followed by a low surrogate", at: start)
+            throw error(
+                .syntax, "High surrogate \\u\(Self.hex(first, width: 4)) is not followed by a low surrogate", at: start)
         }
         position += 2
         let second = try readHex4()
         guard (0xDC00...0xDFFF).contains(second),
             let scalar = Unicode.Scalar(0x10000 + ((first - 0xD800) << 10) + (second - 0xDC00))
         else {
-            throw error(.syntax, "High surrogate \\u\(Self.hex(first)) is not followed by a low surrogate", at: start)
+            throw error(
+                .syntax, "High surrogate \\u\(Self.hex(first, width: 4)) is not followed by a low surrogate", at: start)
         }
         return scalar
     }
 
-    private mutating func readHex4() throws -> UInt32 {
+    private mutating func readHex4() throws(LiquidJSONError) -> UInt32 {
         var value: UInt32 = 0
         for _ in 0..<4 {
             guard let byte = peek(), let digit = Self.hexValue(byte) else {
@@ -134,10 +137,9 @@ extension JSONReader {
         }
     }
 
-    /// `value` in uppercase hexadecimal, at least two digits for a byte and four for a code unit.
-    static func hex<Value: BinaryInteger>(_ value: Value) -> String {
+    /// `value` in uppercase hexadecimal, padded with zeros to `width` digits.
+    static func hex(_ value: some BinaryInteger, width: Int) -> String {
         let digits = String(value, radix: 16, uppercase: true)
-        let width = Value.self == UInt8.self ? 2 : 4
         return String(repeating: "0", count: max(0, width - digits.count)) + digits
     }
 }

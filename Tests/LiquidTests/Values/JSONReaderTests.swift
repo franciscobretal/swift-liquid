@@ -84,6 +84,38 @@ struct JSONReaderTests {
         #expect(try LiquidValue(json: json) == expected)
     }
 
+    /// Numbers longer than some toolchains' `Double(_:)` accepts (16 KiB) read the same on every toolchain.
+    @Test func longNumbersReadToTheNearestDouble() throws {
+        let ones = String(repeating: "1", count: 20_000)
+        let zeros = String(repeating: "0", count: 17_000)
+        #expect(try LiquidValue(json: "0." + ones) == .double(0.1111111111111111))
+        #expect(try LiquidValue(json: "-0." + zeros + "1") == .double(-0.0))
+        #expect(try LiquidValue(json: "0." + String(repeating: "0", count: 300) + "1" + zeros) == .double(1e-301))
+        #expect(try LiquidValue(json: "1" + zeros + "e-17000") == .double(1))
+        #expect(try LiquidValue(json: "1" + zeros + ".5e-17000") == .double(1))
+        #expect(try LiquidValue(json: "0." + zeros + "1e17001") == .double(1))
+        #expect(try LiquidValue(json: "1e-" + ones) == .double(0))
+        #expect(try LiquidValue(json: "-1e-" + ones) == .double(-0.0))
+        #expect(try LiquidValue(json: "0e" + ones) == .double(0))
+        #expect(JSONHarness.error("1e" + ones)?.kind == .numberOutOfRange)
+        #expect(JSONHarness.error("-1e+" + ones)?.kind == .numberOutOfRange)
+        #expect(JSONHarness.error("1" + zeros)?.kind == .numberOutOfRange)
+    }
+
+    /// Digits dropped past the 768 kept still decide a tie: any nonzero one rounds up, and zeros leave it a tie.
+    @Test func droppedDigitsBreakTies() throws {
+        let padding = String(repeating: "0", count: 900)
+        #expect(try LiquidValue(json: "9007199254740993." + padding) == .double(9_007_199_254_740_992))
+        #expect(try LiquidValue(json: "9007199254740993." + padding + "1") == .double(9_007_199_254_740_994))
+        #expect(try LiquidValue(json: "9007199254740995." + padding) == .double(9_007_199_254_740_996))
+        let below = "9007199254740992." + String(repeating: "9", count: 900)
+        #expect(try LiquidValue(json: below) == .double(9_007_199_254_740_992))
+        #expect(try LiquidValue(json: "1.7976931348623158e308") == .double(.greatestFiniteMagnitude))
+        #expect(JSONHarness.error("1.7976931348623159e308")?.kind == .numberOutOfRange)
+        #expect(try LiquidValue(json: "2.4703282292062328e-324") == .double(5e-324))
+        #expect(try LiquidValue(json: "2.4703282292062327e-324") == .double(0))
+    }
+
     @Test func negativeZeroKeepsItsSignOnlyAsADouble() throws {
         guard case .double(let value) = try LiquidValue(json: "-0.0") else {
             Issue.record("expected a double")

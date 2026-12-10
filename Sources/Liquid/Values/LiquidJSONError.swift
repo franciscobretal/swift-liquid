@@ -1,5 +1,5 @@
-/// An error raised while reading JSON into a ``LiquidValue`` with ``LiquidValue/init(json:maxDepth:)-(Collection<UInt8>,_)``,
-/// with what went wrong and where.
+/// An error raised while reading JSON into a ``LiquidValue`` with
+/// ``LiquidValue/init(json:maxDepth:)-(Collection<UInt8>,_)``, with what went wrong and where.
 ///
 /// Its `description` joins the parts: `JSON syntax error at line 1, column 9 (byte 8): Expected ':' after an object
 /// key`. Match on ``kind`` to decide what to do; ``message`` may be reworded in any release.
@@ -16,15 +16,7 @@ public struct LiquidJSONError: Error, Sendable, Hashable {
     /// The column of ``offset``, counted from 1 in Unicode scalars.
     public let column: Int
 
-    /// Creates an error.
-    ///
-    /// - Parameters:
-    ///   - kind: The category of the error.
-    ///   - message: A human-readable explanation.
-    ///   - offset: The offset in UTF-8 bytes of the byte that could not be read.
-    ///   - line: The line of `offset`, counted from 1.
-    ///   - column: The column of `offset`, counted from 1 in Unicode scalars.
-    public init(kind: Kind, message: String, offset: Int, line: Int, column: Int) {
+    init(kind: Kind, message: String, offset: Int, line: Int, column: Int) {
         self.kind = kind
         self.message = message
         self.offset = offset

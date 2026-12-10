@@ -7,28 +7,31 @@ import Testing
 @Suite("JSON fuzzing")
 struct JSONFuzzTests {
     /// What reading produced: the value, or the error.
-    private func read(_ bytes: [UInt8]) -> Result<LiquidValue, LiquidJSONError>? {
-        do {
+    private func read(_ bytes: [UInt8]) -> Result<LiquidValue, LiquidJSONError> {
+        do throws(LiquidJSONError) {
             return .success(try LiquidValue(json: bytes))
-        } catch let error as LiquidJSONError {
+        } catch {
             #expect(error.offset >= 0 && error.offset <= bytes.count)
             #expect(error.line >= 1 && error.column >= 1)
             return .failure(error)
-        } catch {
-            Issue.record("a foreign error escaped: \(error)")
-            return nil
         }
     }
 
-    private func checkProperties(_ bytes: [UInt8]) {
+    /// Reading is deterministic; a document the reader accepts, `JSONDecoder` accepts too, with an equivalent value.
+    @discardableResult
+    private func checkProperties(_ bytes: [UInt8]) -> Result<LiquidValue, LiquidJSONError> {
         let first = read(bytes)
         #expect(read(bytes) == first, "reading is deterministic")
-        guard case .success(let value)? = first,
-            let decoded = try? JSONDecoder().decode(LiquidValue.self, from: Data(bytes))
-        else {
-            return
+        guard case .success(let value) = first else {
+            return first
         }
-        #expect(Self.equivalent(value, decoded), "\(String(decoding: bytes, as: UTF8.self))")
+        let text = String(decoding: bytes, as: UTF8.self)
+        guard let decoded = try? JSONDecoder().decode(LiquidValue.self, from: Data(bytes)) else {
+            Issue.record("JSONDecoder rejects a document the reader accepts: \(text)")
+            return first
+        }
+        #expect(Self.equivalent(value, decoded), "\(text)")
+        return first
     }
 
     /// Whether two values are equal, comparing numbers by value: `JSONDecoder` reads `1.0` as an integer.
@@ -61,12 +64,9 @@ struct JSONFuzzTests {
     func randomDocuments(batch: UInt64) {
         var generator = SplitMix64(seed: 0x15_0A + batch)
         for _ in 0..<400 {
-            let document = RandomJSON.document(&generator)
-            checkProperties(Array(document.utf8))
-            guard (try? LiquidValue(json: document)) != nil else {
-                Issue.record("a generated document failed to read: \(document)")
-                continue
-            }
+            let document = Array(RandomJSON.document(&generator).utf8)
+            let outcome = checkProperties(document)
+            #expect((try? outcome.get()) != nil, "a generated document failed to read: \(outcome)")
         }
     }
 

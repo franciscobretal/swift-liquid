@@ -3,8 +3,8 @@ import Liquid
 import LiquidTestSupport
 import Testing
 
-/// The reader never recurses, and its depth limit bounds the value it builds, which is freed, compared and rendered
-/// recursively. A failure of the small-stack test is a crash of the test process, not a failed expectation.
+/// The reader never recurses, and its depth limit bounds the value it builds, which is freed, compared, hashed and
+/// rendered recursively. A failure of a small-stack test is a crash of the test process, not a failed expectation.
 @Suite("JSON depth")
 struct JSONDepthTests {
     private static let smallStack = 512 * 1024
@@ -15,53 +15,73 @@ struct JSONDepthTests {
         return String(repeating: open, count: depth) + "1" + String(repeating: close, count: depth)
     }
 
-    private func readOnSmallStack(_ json: String) async -> Result<LiquidValue, any Error> {
+    /// Runs `body` on a thread with a 512 KiB stack.
+    private func onSmallStack<Value: Sendable>(_ body: @escaping @Sendable () -> Value) async -> Value {
         await withCheckedContinuation { continuation in
             let thread = Thread {
-                let result = Result { try LiquidValue(json: json) }
-                continuation.resume(returning: result)
+                continuation.resume(returning: body())
             }
             thread.stackSize = Self.smallStack
             thread.start()
         }
     }
 
+    private func readOnSmallStack(_ json: String, maxDepth: Int = LiquidValue.defaultMaxDecodingDepth) async
+        -> LiquidJSONError?
+    {
+        await onSmallStack { JSONHarness.error(json, maxDepth: maxDepth) }
+    }
+
+    /// Everything that recurses over a value, at the deepest nesting a host can ask for. A template that prints or
+    /// compares a value nested deeper than 64 levels fails with a render error of its own.
     @Test(arguments: [false, true])
-    func readingAtTheDefaultLimitFitsASmallStack(array: Bool) async throws {
-        let value = try await readOnSmallStack(Self.nested(LiquidValue.defaultMaxDecodingDepth, array: array)).get()
-        #expect(value != .null)
+    func aValueAtTheCeilingIsReadComparedHashedRenderedAndFreedOnASmallStack(array: Bool) async {
+        let json = Self.nested(LiquidValue.maxSafeDecodingDepth, array: array)
+        let output = await onSmallStack { () -> String? in
+            guard let value = JSONHarness.value(json), let copy = JSONHarness.value(json), value == copy,
+                value.hashValue == copy.hashValue
+            else {
+                return nil
+            }
+            let environment = Environment()
+            let compared = try? environment.parse("{% if value == copy %}{% endif %}").render([
+                "value": value, "copy": copy,
+            ])
+            let size = try? environment.parse("{{ value | size }}").render(["value": value])
+            return compared == nil ? size : nil
+        }
+        #expect(output == "1")
     }
 
     @Test(arguments: [false, true])
-    func readingOnePastTheDefaultLimitThrows(array: Bool) async throws {
-        let json = Self.nested(LiquidValue.defaultMaxDecodingDepth + 1, array: array)
-        let result = await readOnSmallStack(json)
-        guard case .failure(let error as LiquidJSONError) = result else {
-            Issue.record("expected a LiquidJSONError, got \(result)")
-            return
-        }
-        #expect(error.kind == .depthExceeded)
-        #expect(error.offset == (array ? 128 : 640))
-        #expect(error.message == "Arrays and objects are nested deeper than the limit of 128 levels")
+    func readingOnePastTheDefaultLimitThrows(array: Bool) async {
+        let error = await readOnSmallStack(Self.nested(LiquidValue.defaultMaxDecodingDepth + 1, array: array))
+        #expect(error?.kind == .depthExceeded)
+        #expect(error?.offset == (array ? 128 : 640))
+        #expect(error?.message == "Arrays and objects are nested deeper than the limit of 128 levels")
+    }
+
+    /// A host cannot raise the limit past the ceiling: the value would be read, then crash whatever recursed over it.
+    @Test(arguments: [Int.max, 129, 100_000])
+    func aLimitAboveTheCeilingIsClampedToIt(maxDepth: Int) async {
+        let error = await readOnSmallStack(Self.nested(100_000, array: true), maxDepth: maxDepth)
+        #expect(error?.kind == .depthExceeded)
+        #expect(error?.offset == LiquidValue.maxSafeDecodingDepth)
+        #expect(error?.message == "Arrays and objects are nested deeper than the limit of 128 levels")
+        #expect(JSONHarness.value(Self.nested(128, array: false), maxDepth: maxDepth) != nil)
     }
 
     /// A document nested far deeper than any limit fails without recursing, at the first bracket past the limit.
-    @Test func aHostileDepthFailsWithoutRecursing() async throws {
-        let json = String(repeating: "[", count: 1_000_000)
-        let result = await readOnSmallStack(json)
-        guard case .failure(let error as LiquidJSONError) = result else {
-            Issue.record("expected a LiquidJSONError, got \(result)")
-            return
-        }
-        #expect(error.kind == .depthExceeded)
-        #expect(error.offset == 128)
+    @Test func aHostileDepthFailsWithoutRecursing() async {
+        let error = await readOnSmallStack(String(repeating: "[", count: 1_000_000))
+        #expect(error?.kind == .depthExceeded)
+        #expect(error?.offset == 128)
     }
 
-    @Test func theLimitIsAParameter() throws {
+    @Test func theLimitCanBeLowered() throws {
         #expect(try LiquidValue(json: Self.nested(3, array: true), maxDepth: 3) == [[[1]]])
         #expect(JSONHarness.error(Self.nested(4, array: true), maxDepth: 3)?.offset == 3)
         #expect(JSONHarness.error(Self.nested(4, array: false), maxDepth: 3)?.offset == 15)
-        #expect(JSONHarness.value(Self.nested(300, array: false), maxDepth: 300) != nil)
         #expect(JSONHarness.value("[[],[],{}]", maxDepth: 2) != nil)
         #expect(JSONHarness.error("[[[]]]", maxDepth: 2)?.kind == .depthExceeded)
     }

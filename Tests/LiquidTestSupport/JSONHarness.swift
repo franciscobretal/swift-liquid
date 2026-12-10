@@ -11,13 +11,11 @@ public enum JSONHarness {
     public static func error(
         _ bytes: [UInt8], maxDepth: Int = LiquidValue.defaultMaxDecodingDepth
     ) -> LiquidJSONError? {
-        do {
+        do throws(LiquidJSONError) {
             _ = try LiquidValue(json: bytes, maxDepth: maxDepth)
             return nil
-        } catch let error as LiquidJSONError {
-            return error
         } catch {
-            return LiquidJSONError(kind: .syntax, message: "unexpected \(error)", offset: -1, line: 0, column: 0)
+            return error
         }
     }
 

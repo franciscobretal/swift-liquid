@@ -8,7 +8,7 @@ extension JSONReader {
 
     /// Reads a number: an ``LiquidValue/int(_:)`` when it is written without a fraction or exponent and fits an
     /// `Int`, a ``LiquidValue/double(_:)`` otherwise, as Ruby's `JSON.parse` returns an Integer or a Float.
-    mutating func readNumber() throws -> LiquidValue {
+    mutating func readNumber() throws(LiquidJSONError) -> LiquidValue {
         let start = position
         if peek() == ASCII.dash {
             position += 1
@@ -23,7 +23,7 @@ extension JSONReader {
         return .double(try double(in: start..<position))
     }
 
-    private mutating func skipIntegerPart() throws {
+    private mutating func skipIntegerPart() throws(LiquidJSONError) {
         guard peek() != ASCII.zero else {
             position += 1
             if let byte = peek(), ASCII.isDigit(byte) {
@@ -34,7 +34,7 @@ extension JSONReader {
         try skipDigits("Expected a digit")
     }
 
-    private mutating func skipFraction() throws {
+    private mutating func skipFraction() throws(LiquidJSONError) {
         guard peek() == ASCII.dot else {
             return
         }
@@ -42,7 +42,7 @@ extension JSONReader {
         try skipDigits("Expected a digit after '.'")
     }
 
-    private mutating func skipExponent() throws {
+    private mutating func skipExponent() throws(LiquidJSONError) {
         guard peek() == UInt8(ascii: "e") || peek() == UInt8(ascii: "E") else {
             return
         }
@@ -53,7 +53,7 @@ extension JSONReader {
         try skipDigits("Expected a digit in the exponent")
     }
 
-    private mutating func skipDigits(_ expectation: String) throws {
+    private mutating func skipDigits(_ expectation: String) throws(LiquidJSONError) {
         guard let byte = peek(), ASCII.isDigit(byte) else {
             throw unexpected(expectation)
         }
@@ -82,16 +82,18 @@ extension JSONReader {
         return value
     }
 
-    private func double(in range: Range<Int>) throws -> Double {
-        let parsed = exactDouble(in: range) ?? Double(String(decoding: bytes[range], as: UTF8.self))
-        guard let parsed, parsed.isFinite else {
+    private func double(in range: Range<Int>) throws(LiquidJSONError) -> Double {
+        guard let parsed = exactDouble(in: range) ?? JSONDecimal(bytes[range]).double else {
+            throw error(.syntax, "Number could not be read", at: range.lowerBound)
+        }
+        guard parsed.isFinite else {
             throw error(.numberOutOfRange, "Number is too large for a Double", at: range.lowerBound)
         }
         return parsed
     }
 
     /// The number in `range` when its significand and power of ten are both exact `Double`s, so one multiplication
-    /// or division rounds it correctly; `nil` sends it to the standard library's parser.
+    /// or division rounds it correctly; `nil` sends it to ``JSONDecimal``.
     private func exactDouble(in range: Range<Int>) -> Double? {
         let isNegative = bytes[range.lowerBound] == ASCII.dash
         let digitsStart = isNegative ? range.lowerBound + 1 : range.lowerBound
@@ -117,21 +119,21 @@ extension JSONReader {
         var significand: UInt64 = 0
         var significantDigits = 0
         var scale = 0
-        var index = start
         var inFraction = false
+        var index = start
         while index < end, bytes[index] == ASCII.dot || ASCII.isDigit(bytes[index]) {
-            defer { index += 1 }
-            guard bytes[index] != ASCII.dot else {
+            let byte = bytes[index]
+            index += 1
+            if byte == ASCII.dot {
                 inFraction = true
-                continue
-            }
-            significantDigits += significand == 0 && bytes[index] == ASCII.zero ? 0 : 1
-            scale -= inFraction ? 1 : 0
-            guard significantDigits <= 19 else {
+            } else if significantDigits < 19 {
+                significantDigits += significand == 0 && byte == ASCII.zero ? 0 : 1
+                scale -= inFraction ? 1 : 0
+                // At most nineteen decimal digits, below `UInt64.max`: this cannot overflow.
+                significand = significand * 10 + UInt64(byte - ASCII.zero)
+            } else {
                 return nil
             }
-            // Nineteen decimal digits are below `UInt64.max`, so this cannot overflow.
-            significand = significand * 10 + UInt64(bytes[index] - ASCII.zero)
         }
         return (significand, scale, index)
     }

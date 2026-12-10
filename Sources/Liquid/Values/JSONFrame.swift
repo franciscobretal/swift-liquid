@@ -2,36 +2,37 @@
 ///
 /// The reader keeps open containers on an explicit stack rather than recursing, so nesting never grows the call
 /// stack; `maxDepth` bounds the stack, and with it the depth of the value built.
-struct JSONFrame {
-    let isObject: Bool
-    var elements: [LiquidValue] = []
-    var members = LiquidObject()
-    /// The key whose value is being read, in an object.
-    var key = ""
-
-    init(isObject: Bool) {
-        self.isObject = isObject
-    }
+enum JSONFrame {
+    case array([LiquidValue])
+    /// An object, and the key whose value is being read.
+    case object(LiquidObject, key: String)
 
     var closingByte: UInt8 {
-        isObject ? ASCII.closeBrace : ASCII.closeSquare
+        guard case .object = self else {
+            return ASCII.closeSquare
+        }
+        return ASCII.closeBrace
     }
 
+    /// The container as a value.
+    var value: LiquidValue {
+        switch self {
+        case .array(let elements): .array(elements)
+        case .object(let members, _): .object(members)
+        }
+    }
+
+    /// Adds a member's value. The storage is moved out of `self` before it grows, so it is never copied.
     mutating func add(_ value: LiquidValue) {
-        guard isObject else {
+        switch self {
+        case .array(var elements):
+            self = .array([])
             elements.append(value)
-            return
+            self = .array(elements)
+        case .object(var members, let key):
+            self = .array([])
+            members.updateValue(value, forKey: key)
+            self = .object(members, key: key)
         }
-        members.updateValue(value, forKey: key)
-    }
-
-    /// The finished container, moving its storage out of the frame.
-    mutating func take() -> LiquidValue {
-        guard isObject else {
-            defer { elements = [] }
-            return .array(elements)
-        }
-        defer { members = LiquidObject() }
-        return .object(members)
     }
 }

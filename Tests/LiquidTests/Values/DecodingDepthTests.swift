@@ -46,11 +46,23 @@ struct DecodingDepthTests {
         }
     }
 
-    @Test func theCapIsConfigurable() throws {
+    @Test func theCapCanBeLowered() throws {
         #expect(throws: DecodingError.self) { try Self.decode(Self.nested(4, array: true), maxDepth: 3).get() }
         let value = try Self.decode(Self.nested(3, array: true), maxDepth: 3).get()
         #expect(value == [[[1]]])
-        #expect(try Self.decode(Self.nested(200, array: false), maxDepth: 300).get() != .null)
+    }
+
+    /// A cap above the ceiling is lowered to it: the value would decode, then crash whatever recursed over it.
+    @Test(arguments: [Int.max, 300])
+    func aCapAboveTheCeilingIsLoweredToIt(maxDepth: Int) throws {
+        let ceiling = LiquidValue.maxSafeDecodingDepth
+        #expect(try Self.decode(Self.nested(ceiling, array: false), maxDepth: maxDepth).get() != .null)
+        let result = Self.decode(Self.nested(ceiling + 1, array: false), maxDepth: maxDepth)
+        guard case .failure(DecodingError.dataCorrupted(let context)) = result else {
+            Issue.record("expected dataCorrupted, got \(result)")
+            return
+        }
+        #expect(context.debugDescription == "Arrays and objects are nested deeper than the limit of 128 levels")
     }
 
     @Test func theUserInfoPropertyReadsBack() {
