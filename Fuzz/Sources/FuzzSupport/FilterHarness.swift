@@ -12,7 +12,7 @@ import Liquid
 /// - The same call made from a template, where its work is scored, renders within the output limit, and takes no
 ///   more CPU time than ``WorkTime/bound(score:)`` allows its render score.
 ///
-/// One input in eight uses the default limits, the rest tight ones.
+/// One input in eight uses ``FuzzLimits/defaults``, the rest tight limits.
 public enum FilterHarness {
     /// The standard filters' names, in a fixed order.
     static let names = environment.filters.keys.sorted()

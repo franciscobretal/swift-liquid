@@ -15,11 +15,13 @@ public enum FuzzLimits {
             maxAssignBytes: input.pick([16_384, 256, 0, 100_000]), maxRenderDuration: nil)
     }
 
-    /// The default limits without the deadline, so that a render ends the same way however slow the build: the
-    /// render score stops it.
-    public static let defaults = LiquidLimits(maxRenderDuration: nil)
+    /// The default limits, with a tenth of the default render score so an input that spends it all takes a fraction
+    /// of a second under the sanitizers, and no deadline, so that a render ends the same way however slow the build.
+    /// Every other render limit is as high as a host's, so large data reaches work the tight limits stop first.
+    public static let defaults = LiquidLimits(
+        maxRenderScore: LiquidLimits.default.maxRenderScore / 10, maxRenderDuration: nil)
 
-    /// The default limits one input in eight, and tight limits the rest of the time.
+    /// ``defaults`` one input in eight, and tight limits the rest of the time.
     public static func chosen(_ input: inout FuzzInput) -> LiquidLimits {
         input.byte() % 8 == 0 ? defaults : tight(&input)
     }

@@ -15,7 +15,8 @@ import Liquid
 ///   markup, and every `&` starts an entity.
 /// - A render takes no more CPU time than ``WorkTime/bound(score:)`` allows its render score.
 ///
-/// The environment registers custom tags and blocks, which render through the extension API. One input in eight renders with the default limits, without the deadline; the rest with tight limits.
+/// The environment registers custom tags and blocks, which render through the extension API. One input in eight
+/// renders with ``FuzzLimits/defaults``, the rest with tight limits.
 public enum RenderHarness {
     struct Setup {
         let environment: Environment
@@ -83,7 +84,7 @@ public enum RenderHarness {
     }
 
     private static func checkLooserLimits(_ template: Template, _ setup: Setup, _ outcome: Outcome<String>) {
-        guard setup.limits.maxRenderScore < FuzzLimits.defaults.maxRenderScore,
+        guard setup.limits != FuzzLimits.defaults,
             outcome.error == nil || outcome.breachedLimit == .outputBytes
         else {
             return

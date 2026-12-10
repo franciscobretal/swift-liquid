@@ -83,8 +83,8 @@ fuzz() {
     seeds "$target"
     mkdir -p "Fuzz/.corpus/$target" "Fuzz/Findings/$target"
     echo "fuzz: $target for ${seconds}s"
-    # -timeout: an input taking 30 s is a hang: the default limits, used for one input in eight, stop a render
-    # within seconds, and every other limit is tight. -rss_limit_mb: a render that builds gigabytes is a finding even
+    # -timeout: an input taking 30 s is a hang: the near-default limits used for one input in eight stop a render
+    # within a second, and the others are tight. -rss_limit_mb: a render that builds gigabytes is a finding even
     # when it would end. -detect_leaks=0: as ASAN_OPTIONS above, for each input.
     "$binary" "Fuzz/.corpus/$target" "Fuzz/Corpus/$target" "$scratch/seeds/$target" \
         -dict="$(dictionary "$target")" -max_total_time="$seconds" -timeout=30 -rss_limit_mb=2048 \
