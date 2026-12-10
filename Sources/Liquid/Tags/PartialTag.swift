@@ -171,7 +171,7 @@ extension Renderer {
         }
         let name = try partialName(node.name, tag: "include")
         let partial = try loadPartial(name)
-        let value = try node.binding.map { try evaluate($0.expression) } ?? variable(named: name)
+        let value = try node.binding.map { try evaluate($0.expression) } ?? (try variable(named: name))
         state.frames.append(Frame())
         for argument in node.arguments {
             state.frames[state.frames.count - 1].variables[argument.name] = try evaluate(argument.value)
@@ -217,9 +217,13 @@ extension Renderer {
         return signal
     }
 
+    /// Enters the partial, scoring a point per ``sourceBytesPerPoint`` bytes of its source each time: setting up
+    /// its scope and walking its nodes cost in proportion to its size, however few of them render, so a template
+    /// that renders small partials many times over is bounded by the score as one that renders large ones.
     @inline(never)
     private func enterPartial(_ partial: Template, name: String) throws -> (Template, Int) {
         try checkPartialDepth()
+        try charge(Self.partialEntryCost)
         try openNesting(Renderer.partialNesting)
         let caller = (state.template, state.offset)
         state.partials.append(name)
@@ -270,6 +274,10 @@ extension Renderer {
             throw failure(.render, "Could not find partial '\(name)'")
         }
     }
+
+    /// What entering a partial scores, beside its tag and the nodes it renders: setting up its scope, isolated or
+    /// not, and finding it among the loaded partials take about as long as this many nodes.
+    static let partialEntryCost = 16
 
     /// How many bytes of partial source one point of render score pays for: parsing takes about as long per four
     /// bytes as rendering one node.

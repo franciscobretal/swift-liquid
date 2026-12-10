@@ -19,8 +19,8 @@ extension Renderer {
     }
 
     /// The value of the variable `name` as `include` reads it when given no value: `nil` when it does not exist.
-    func variable(named name: String) -> LiquidValue {
-        find(name).map(value) ?? .null
+    func variable(named name: String) throws -> LiquidValue {
+        try find(name).map(value) ?? .null
     }
 
     private func rootName(_ root: PathSegment) throws -> String? {
@@ -42,19 +42,40 @@ extension Renderer {
     /// Scopes from the innermost out, then the `increment` counters, then the globals. In a scope, a variable comes
     /// before the loop object, so `{% for forloop in … %}` and a `render` argument named `forloop` win, as in
     /// Shopify, where they are set after it.
-    private func find(_ name: String) -> Reached? {
+    ///
+    /// Each scope searched is a hash lookup, so a read deep inside nested loops and partials costs in proportion to
+    /// their depth, and scores so past ``freeScopes``.
+    private func find(_ name: String) throws -> Reached? {
+        var searched = 0
         for frame in state.frames.reversed() {
             if let value = frame.variables[name] {
+                try chargeSearch(of: searched)
                 return .value(value)
             }
             if let loop = frame.loop, loop.name == name {
+                try chargeSearch(of: searched)
                 return .loop(loop.index)
             }
+            searched += 1
         }
+        try chargeSearch(of: searched)
         if let counter = state.counters[name] {
             return .value(.int(counter))
         }
         return globals[name].map(Reached.value)
+    }
+
+    /// How many scopes a variable lookup searches before the rest score: a read inside a loop, or a loop and an
+    /// `include`, searches no further than a template's own scope for free.
+    static let freeScopes = 2
+
+    /// Scores a point for each scope searched past ``freeScopes``, each a hash lookup that takes about as long as a
+    /// node.
+    private func chargeSearch(of scopes: Int) throws {
+        guard scopes > Self.freeScopes else {
+            return
+        }
+        try charge(scopes - Self.freeScopes)
     }
 
     @inline(never)
