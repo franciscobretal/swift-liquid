@@ -139,10 +139,10 @@ let environment = Environment(limits: limits)
 | `maxParseDepth` | 100 (at most 128) | nesting of blocks, and separately of expressions | when parsing, before each nested level |
 | `maxPartialDepth` | 32 | the chain of `render` and `include` | when rendering, before each partial loads |
 | `maxLoopIterations` | 1,000,000 | loop iterations across one render | when rendering, before each iteration |
-| `maxRenderScore` | 10,000,000 | work: nodes, iterations, comparisons, filter calls, and each 32 bytes of text scanned | when rendering, before the work |
+| `maxRenderScore` | 10,000,000 | work: nodes, iterations, comparisons, filter calls, path steps, and each 32 bytes of text scanned or hashed; about 1.5 s of a release build at most | when rendering, before the work |
 | `maxOutputBytes` | 8 MiB | UTF-8 bytes of output | when rendering, before each write |
 | `maxAssignBytes` | 8 MiB | all `assign` and `capture` values of one render, added up; each filter result | when rendering, before the value is stored |
-| `maxRenderDuration` | none | wall-clock time of one render | when rendering, as the render score grows, when a loop starts and after loading a partial |
+| `maxRenderDuration` | 5 seconds | wall-clock time of one render, and of one analysis | when rendering, as the render score grows, on each loop iteration, after loading a partial, and within long filter calls |
 
 `maxParseDepth` is clamped to `LiquidLimits.maxSafeParseDepth` (128), the depth at which parsing and freeing a template fit in a 512 KiB thread stack; rendering bounds how deeply partials and their blocks nest in the same way. Rendering at that bound fits 512 KiB in release builds; a debug build needs a 1 MiB stack. Going over a limit throws a `LiquidError` whose kind is `.limitExceeded(_:)`, naming the limit, located where the template reached it.
 
@@ -390,7 +390,7 @@ Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first; [ARCHI
 
 A template that crashes the process, gets past a limit, or reads data it should not is a vulnerability. Report it privately as described in [SECURITY.md](SECURITY.md), never in a public issue.
 
-The threat model, what the library defends against and what stays the host's job, is in the *Security* article of the documentation. The parser, renderer, JSON reader, analysis and filters are fuzzed with libFuzzer (`scripts/fuzz`), and the tests run under the address, thread and undefined-behaviour sanitizers.
+The threat model, what the library defends against and what stays the host's job, is in the *Security* article of the documentation. The parser, renderer, JSON reader, analysis and filters are fuzzed with libFuzzer (`scripts/fuzz`), and the tests run under the address and undefined-behaviour sanitizers, and under the thread sanitizer except for the suites that time renders.
 
 ## License
 

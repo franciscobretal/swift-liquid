@@ -88,13 +88,14 @@ Analysis never throws. A partial it cannot follow is listed in ``TemplateAnalysi
 | ``AnalysisProblem/Kind/includeNotAllowed`` | Rendering would refuse the `include` |
 | ``AnalysisProblem/Kind/limitExceeded(_:)`` | Following the partial would pass a limit |
 
-An empty list of problems means the analysis saw every partial the template can render. When it is not empty, treat the analysis as incomplete: a host that rejects templates reading unknown globals should reject one it could not fully analyse.
+An empty list of problems, with ``TemplateAnalysis/omittedProblemCount`` at 0, means the analysis saw every partial the template can render. When it is not empty, treat the analysis as incomplete: a host that rejects templates reading unknown globals should reject one it could not fully analyse.
 
 Following partials is bounded by the environment's ``LiquidLimits``, so a template whose partials name each other many times over cannot make analysis run away:
 
 - Partials nest at most ``LiquidLimits/maxPartialDepth`` deep, and partials and their blocks nest no deeper than rendering allows them to.
-- Work is scored as rendering scores it: a point for each step of the walk, each variable lookup read, each filter and filter argument, each partial argument, each 32 bytes of text and each call to the partial source, and a point for each 4 bytes of a partial's source every time it is followed, as well as when it is parsed. A partial whose cost would take the score past ``LiquidLimits/maxRenderScore`` is not followed.
-- Once analysis has run for ``LiquidLimits/maxRenderDuration``, it follows no more partials.
+- Work is scored as rendering scores it: a point for each step of the walk, each variable lookup read, each filter and filter argument, each partial argument, each 32 bytes of text and each call to the partial source, and a point for each byte of a partial's source every time it is followed, as well as when it is parsed. A partial whose cost would take the score past ``LiquidLimits/maxRenderScore`` is neither parsed nor followed.
+- Once analysis has run for ``LiquidLimits/maxRenderDuration``, 5 seconds by default, it follows no more partials.
+- The result lists at most 100 problems and 10,000 partial references; ``TemplateAnalysis/omittedProblemCount`` and ``TemplateAnalysis/omittedPartialCount`` count the rest.
 
 The template itself is always analysed in full: its size is bounded by ``LiquidLimits/maxSourceBytes`` when it is parsed. Analysis walks the syntax tree on a stack of its own, so neither deep nesting nor long chains of partials use more native stack, and it reads each source without copying it.
 
