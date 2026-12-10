@@ -273,7 +273,7 @@ report.filters      // ["excerpt", …]
 
 ## Compatibility
 
-The target is **Shopify Liquid 5**. Conformance is measured by the [Golden Liquid](https://github.com/jg-rp/golden-liquid) suite, vendored in `Tests/ConformanceTests`. Today its runner is parse-only: every valid template must parse, and every invalid one must fail. Cases that fail only when rendering are listed in [`skip-list.json`](Tests/ConformanceTests/Resources/skip-list.json), each with its reason, and a test fails when a listed case starts passing, so the list cannot go stale.
+The target is **Shopify Liquid 5**. Conformance is measured by the [Golden Liquid](https://github.com/jg-rp/golden-liquid) suite, vendored in `Tests/ConformanceTests`. Its runner renders every case with Shopify's behaviour: each valid template must render Shopify's output, and each invalid one must fail, when parsed or when rendered. All 1,132 cases that apply pass; the other 2 are for a stricter mode Shopify added after 5.10. A case that differs on purpose would be listed in [`skip-list.json`](Tests/ConformanceTests/Resources/skip-list.json) with its reason; the list is empty, and a test fails when a listed case starts passing, so it cannot go stale.
 
 Two defaults differ from Shopify on purpose, because both fail safe for templates you did not write:
 
@@ -308,7 +308,7 @@ let environment = Environment(syntax: .lax, outputEscaping: .none)
 | [1–2. Foundation, lexer, parser and AST](https://github.com/franciscobretal/swift-liquid/pull/1) | done |
 | [3. Renderer](https://github.com/franciscobretal/swift-liquid/issues/2) | done |
 | [4. Standard filters](https://github.com/franciscobretal/swift-liquid/issues/3) | done |
-| [5. Conformance](https://github.com/franciscobretal/swift-liquid/issues/4) | parse-only runner done; the rendering runner is next |
+| [5. Conformance](https://github.com/franciscobretal/swift-liquid/issues/4) | Golden Liquid done; liquid-spec follows |
 | [6. Extension API](https://github.com/franciscobretal/swift-liquid/issues/5) | planned |
 | [7. Static analysis](https://github.com/franciscobretal/swift-liquid/issues/6) | planned |
 | [8. Hardening](https://github.com/franciscobretal/swift-liquid/issues/7) | planned |

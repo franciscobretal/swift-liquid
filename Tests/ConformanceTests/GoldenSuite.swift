@@ -1,4 +1,14 @@
-/// The Golden Liquid file: `{"description": …, "tests": [GoldenCase]}`.
-struct GoldenSuite: Decodable {
-    let tests: [GoldenCase]
+import Liquid
+
+/// The vendored Golden Liquid file, `{"description": …, "tests": […]}`, read with its objects' keys in order: tests
+/// such as `first of a hash` depend on it.
+enum GoldenSuite {
+    /// Every test in the file, `strict2` ones included.
+    static func load() throws -> [GoldenCase] {
+        let suite = try OrderedJSON.parse(String(decoding: try GoldenResources.data("golden_liquid"), as: UTF8.self))
+        guard case .object(let root) = suite, case .array(let tests) = root["tests"] else {
+            return []
+        }
+        return tests.compactMap(GoldenCase.init)
+    }
 }
