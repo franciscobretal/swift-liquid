@@ -7,8 +7,8 @@ struct CaseBuilder: BlockBuilder {
     /// What the body being parsed belongs to.
     private enum Section {
         case preamble
-        case when([Expression])
-        case otherwise
+        case when([Expression], offset: Int)
+        case otherwise(offset: Int)
     }
 
     let opening: TagHead
@@ -27,13 +27,13 @@ struct CaseBuilder: BlockBuilder {
         isBlank = isBlank && body.isBlank
         switch section {
         case .preamble: break
-        case .when(let values): blocks.append(.when(values, body: body.nodes))
-        case .otherwise: blocks.append(.otherwise(body.nodes))
+        case .when(let values, let offset): blocks.append(.when(values, body: body.nodes, offset: offset))
+        case .otherwise(let offset): blocks.append(.otherwise(body.nodes, offset: offset))
         }
         switch next.keyword {
         case .endcase: return true
-        case .when: section = .when(try parser.parseWhenValues(next))
-        case .elseTag: section = .otherwise
+        case .when: section = .when(try parser.parseWhenValues(next), offset: next.offset)
+        case .elseTag: section = .otherwise(offset: next.offset)
         default: throw parser.unexpectedTag(next, inBlock: blockName)
         }
         return false
@@ -42,8 +42,10 @@ struct CaseBuilder: BlockBuilder {
     func build(parser: Parser) -> ParsedNode {
         let finished = blocks.map { block in
             switch block {
-            case .when(let values, let body): CaseBlock.when(values, body: parser.strippingBlank(body, if: isBlank))
-            case .otherwise(let body): CaseBlock.otherwise(parser.strippingBlank(body, if: isBlank))
+            case .when(let values, let body, let offset):
+                CaseBlock.when(values, body: parser.strippingBlank(body, if: isBlank), offset: offset)
+            case .otherwise(let body, let offset):
+                CaseBlock.otherwise(parser.strippingBlank(body, if: isBlank), offset: offset)
             }
         }
         return ParsedNode(
@@ -99,7 +101,7 @@ extension Renderer {
 
     private func renderCaseBlock(_ block: CaseBlock, of node: CaseNode, matched: inout Bool) throws -> RenderSignal {
         switch block {
-        case .when(let values, let body):
+        case .when(let values, let body, _):
             for value in values where try whenMatches(value, node) {
                 matched = true
                 let signal = try renderBlock(body)
@@ -108,7 +110,7 @@ extension Renderer {
                 }
             }
             return .normal
-        case .otherwise(let body):
+        case .otherwise(let body, _):
             return matched ? .normal : try renderBlock(body)
         }
     }

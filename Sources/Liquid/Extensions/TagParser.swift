@@ -38,7 +38,8 @@ public struct TagParser {
     /// What this parser and those of the same tag's clauses handed out, kept in the tag's node for analysis.
     let parts: CustomParts
     private let markupRange: Range<Int>
-    private let tagOffset: Int
+    /// The offset of the tag, or of the clause, whose markup this is.
+    let tagOffset: Int
     private var cursor: ExpressionParser
     /// Where the strict grammar last failed, outside strict mode. Expressions before it are read the lax way at
     /// once, so that a long markup the strict grammar reads to its end before failing is not read again for each
@@ -94,7 +95,7 @@ public struct TagParser {
     public mutating func parseExpression() throws -> LiquidExpression {
         let context = self.context
         let expression = try Self.locating(context) { try readExpression() }
-        return parts.record(LiquidExpression(storage: .value(FilteredExpression(expression: expression))))
+        return parts.record(.value(FilteredExpression(expression: expression)))
     }
 
     /// Reads the rest of the markup as an output reads its markup: a value followed by filters, such as
@@ -110,7 +111,7 @@ public struct TagParser {
             try Parser(context: context).parseFilteredMarkup(range, tagOffset: tagOffset)
         }
         moveToEnd()
-        return parts.record(LiquidExpression(storage: .value(value)))
+        return parts.record(.value(value))
     }
 
     /// Reads the rest of the markup as `if` reads its condition: comparisons joined by `and` and `or`, such as
@@ -123,7 +124,7 @@ public struct TagParser {
         let range = remainder
         let condition = try Self.locating(context) { try readCondition(in: range) }
         moveToEnd()
-        return parts.record(LiquidExpression(storage: .condition(condition)))
+        return parts.record(.condition(condition))
     }
 
     /// Reads a keyword argument, `name: expression`, if the markup has one here.

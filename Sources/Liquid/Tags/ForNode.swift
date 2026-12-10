@@ -14,6 +14,8 @@ package struct ForNode: Sendable {
     package let body: [Node]
     /// What renders when the collection is empty, if anything.
     package let elseBody: [Node]?
+    /// The offset of the last `else` tag, whose body ``elseBody`` is; the tag's own offset when there is none.
+    package let elseOffset: Int
     /// The key `offset: continue` remembers its position under: the variable and the collection as written.
     package let continueKey: String
     /// The offset of the tag.

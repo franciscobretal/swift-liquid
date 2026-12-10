@@ -27,4 +27,24 @@ public protocol LiquidNode: Sendable {
     /// - Parameter context: The render the node is part of.
     /// - Throws: ``LiquidError`` when a limit is reached or the node cannot render, or any error of your own.
     func render(into context: inout RenderContext) throws
+
+    /// Tells template analysis what the node reads, assigns and renders.
+    ///
+    /// Analysis cannot run a node, so it asks the node instead. The default, which most nodes keep, reads every
+    /// expression the tag's ``TagParser`` returned and analyzes every body with no variables of its own:
+    /// ``NodeAnalysis/analyzeRecordedParts()``. Implement it to add what only the node knows, such as a variable it
+    /// assigns or the variables it renders a body with. Whatever it leaves out is still analyzed after it, so an
+    /// implementation can add meaning but cannot hide part of the template. <doc:Analysis> has the details.
+    ///
+    /// - Parameter analysis: The analysis of this occurrence of the tag.
+    func analyze(into analysis: inout NodeAnalysis)
+}
+
+extension LiquidNode {
+    /// Reads every expression the tag's parsers returned and analyzes every body with no variables of its own.
+    ///
+    /// - Parameter analysis: The analysis of this occurrence of the tag.
+    public func analyze(into analysis: inout NodeAnalysis) {
+        analysis.analyzeRecordedParts()
+    }
 }

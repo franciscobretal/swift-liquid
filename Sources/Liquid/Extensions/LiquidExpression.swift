@@ -13,4 +13,7 @@ public struct LiquidExpression: Sendable {
     }
 
     let storage: Storage
+    /// The expression's position among those its tag's parsers returned, which analysis uses to tell which ones a
+    /// node's ``LiquidNode/analyze(into:)`` read.
+    let index: Int
 }

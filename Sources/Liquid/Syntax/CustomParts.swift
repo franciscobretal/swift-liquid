@@ -4,8 +4,9 @@
 final class CustomParts {
     private(set) var expressions: [LiquidExpression] = []
 
-    /// Keeps `expression` and returns it.
-    func record(_ expression: LiquidExpression) -> LiquidExpression {
+    /// Keeps an expression of `storage`, numbered in the order it was read, and returns it.
+    func record(_ storage: LiquidExpression.Storage) -> LiquidExpression {
+        let expression = LiquidExpression(storage: storage, index: expressions.count)
         expressions.append(expression)
         return expression
     }

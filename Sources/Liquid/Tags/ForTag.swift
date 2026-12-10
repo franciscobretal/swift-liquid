@@ -6,7 +6,7 @@ struct ForBuilder: BlockBuilder {
     private let header: ForHeader
     private var body: [Node] = []
     private var elseBody: [Node]?
-    private var inElse = false
+    private var elseOffset: Int?
     private var isBlank = true
 
     init(opening: TagHead, parser: Parser) throws {
@@ -16,7 +16,7 @@ struct ForBuilder: BlockBuilder {
 
     mutating func endSection(_ section: ParsedBody, at next: TagHead, parser: Parser) throws -> Bool {
         isBlank = isBlank && section.isBlank
-        if inElse {
+        if elseOffset != nil {
             elseBody = section.nodes
         } else {
             body = section.nodes
@@ -27,7 +27,7 @@ struct ForBuilder: BlockBuilder {
         guard next.keyword == .elseTag else {
             throw parser.unexpectedTag(next, inBlock: blockName)
         }
-        inElse = true
+        elseOffset = next.offset
         return false
     }
 
@@ -40,6 +40,7 @@ struct ForBuilder: BlockBuilder {
             reversed: header.reversed,
             body: parser.strippingBlank(body, if: isBlank),
             elseBody: elseBody.map { parser.strippingBlank($0, if: isBlank) },
+            elseOffset: elseOffset ?? opening.offset,
             continueKey: header.continueKey,
             sourceOffset: opening.offset
         )

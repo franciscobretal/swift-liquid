@@ -1,0 +1,14 @@
+/// A step of analysis that is not a node: what a tag does to the variables in scope, or what a custom node asked
+/// for.
+enum AnalysisAction: Sendable {
+    /// Reads the variables of an expression, located at `offset`.
+    case read(ExpressionSource, offset: Int)
+    /// Assigns a variable in the outermost scope.
+    case assign(String)
+    /// `increment` or `decrement` of a counter, at `offset`.
+    case count(String, offset: Int)
+    /// Opens a scope holding `names`.
+    case pushScope([String])
+    /// Closes the innermost scope.
+    case popScope
+}
