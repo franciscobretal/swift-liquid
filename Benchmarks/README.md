@@ -187,7 +187,7 @@ its runs next to RhoeLiquid agree within 5 %.
 | layout-partials | 1.2 ms · 4.9K | 15 ms · 114K | not run |
 | deep-lookups | 1.4 ms · 16 | 29 ms · 153K | 6.8 ms · 38K |
 | filters-string | 11 ms · 102K | 47 ms · 218K | output differs |
-| filters-math | 4.3 ms · 34K | 24 ms · 117K | 5.4 ms · 21K |
+| filters-math | 4.3 ms · 33K | 24 ms · 117K | 5.4 ms · 21K |
 | filters-date | 4.2 ms · 36K | 41 ms · 179K | output differs |
 | filters-html | 6.9 ms · 36K | 50 ms · 248K | 85 ms · 476K |
 | filters-array | 12 ms · 114K | 46 ms · 189K | 19 ms · 70K |
