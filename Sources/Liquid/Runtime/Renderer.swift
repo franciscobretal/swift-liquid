@@ -29,18 +29,25 @@ struct Renderer {
     var output: OutputBuffer
     /// The buffers set aside while a body renders into another, innermost last.
     private var setAside: [OutputBuffer] = []
-    /// The globals by their bytes, built the first time a name that is not ASCII is looked up.
+    /// Whether every global's name is ASCII, worked out once, when the render starts.
+    private let globalNamesAreASCII: Bool
+    /// The globals by their bytes, built the first time one is looked up when some global's name is not ASCII.
     private lazy var globalsByBytes: [ByteKey: LiquidValue] = Dictionary(
         globals.map { (ByteKey(text: $0.key), $0.value) }, uniquingKeysWith: { first, _ in first })
     /// The hosts custom nodes rendered through and gave back, kept so that a template of many custom tags allocates
     /// one for each level they nest to, not one per tag.
     private var spareHosts: [RenderHost] = []
 
-    /// The global named `name`, matched by its bytes. An ASCII name is looked up as it is, since `String` hashes and
-    /// compares ASCII byte for byte; any other name in a table keyed by bytes, so a name the data spells with a long
-    /// run of combining marks is hashed in one pass rather than normalised first.
+    /// The global named `name`, matched by its bytes. `String` hashes and compares two ASCII strings byte for byte,
+    /// so when every global's name is ASCII an ASCII name is looked up as it is, and any other name is no global.
+    /// When some global's name is not ASCII, every name is looked up in a table keyed by bytes: `String` would
+    /// compare an ASCII name with such a global by canonical equivalence, which holds `K` equal to the Kelvin sign
+    /// and takes time that grows with the square of a run of combining marks.
     mutating func global(_ name: Name) -> LiquidValue? {
-        name.isASCII ? globals[name.text] : globalsByBytes[ByteKey(text: name.text)]
+        guard globalNamesAreASCII else {
+            return globalsByBytes[ByteKey(text: name.text)]
+        }
+        return name.isASCII ? globals[name.text] : nil
     }
 
     /// The environment the render follows: its undefined-variable mode, its partials and whether `include` runs.
@@ -51,6 +58,7 @@ struct Renderer {
     private init(root: Template, globals: [String: LiquidValue], state: RenderState) {
         self.root = root
         self.globals = globals
+        globalNamesAreASCII = globals.keys.allSatisfy(\.isASCII)
         self.state = state
         output = OutputBuffer()
     }
@@ -59,6 +67,7 @@ struct Renderer {
     private init(hollowLike renderer: Renderer) {
         root = renderer.root
         globals = [:]
+        globalNamesAreASCII = true
         state = RenderState(
             hollowIn: renderer.state.template, deadline: renderer.state.deadline,
             filterContext: renderer.state.filterContext)

@@ -47,6 +47,31 @@ struct ByteWiseNameTests {
                 == "1global 2global ")
     }
 
+    /// A dictionary of globals holds one of the two, since `String` holds them equal; whichever it holds is read
+    /// only by its own bytes.
+    @Test func aGlobalNamedByTheKelvinSignIsNotTheGlobalK() throws {
+        let kelvinOnly: [String: LiquidValue] = [Self.kelvin: "kelvin", "name": .string(Self.kelvin)]
+        #expect(try Rendering.render("{{ K }}|{{ ['K'] }}", kelvinOnly) == "|")
+        #expect(try Rendering.render("{{ ['\(Self.kelvin)'] }}|{{ [name] }}", kelvinOnly) == "kelvin|kelvin")
+        #expect(try Rendering.render("{% increment K %}{% increment K %}", [Self.kelvin: 5]) == "01")
+        #expect(try Rendering.render("{% increment K %}{% increment K %}", ["K": 5]) == "56")
+        let letterOnly: [String: LiquidValue] = ["K": "letter", "name": .string(Self.kelvin)]
+        #expect(try Rendering.render("{{ K }}|{{ [name] }}|{{ ['\(Self.kelvin)'] }}", letterOnly) == "letter||")
+    }
+
+    /// A host's global named by a long run of combining marks after an ASCII letter: `String` would normalise it
+    /// each time an ASCII name landed beside it in the globals. A 20-iteration loop took 8 to 16 s, unscored.
+    @Test func readingBesideAGlobalNamedByCombiningMarksTakesOnePass() throws {
+        let hostile = "a" + String(repeating: "\u{301}\u{316}", count: 20_000)
+        let globals: [String: LiquidValue] = [hostile: "hostile", "name": .string(hostile)]
+        let names = (0..<64).map { "{{ v\($0) }}{% increment c\($0) %}" }.joined()
+        let source = "{% for i in (1..20) %}\(names){% endfor %}{{ [name] }}"
+        var rendered = ""
+        let elapsed = try ContinuousClock().measure { rendered = try Rendering.render(source, globals) }
+        #expect(elapsed < .seconds(LimitTiming.budget), "took \(elapsed)")
+        #expect(rendered.hasSuffix("hostile"))
+    }
+
     @Test func objectKeysMatchByBytesHoweverManyTheObjectHolds() throws {
         for count in [1, 8, 9, 40] {
             var pairs: [(String, LiquidValue)] = (0..<count - 1).map { ("key\($0)", .int($0)) }
