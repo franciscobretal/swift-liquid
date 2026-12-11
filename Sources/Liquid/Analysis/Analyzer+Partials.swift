@@ -47,7 +47,7 @@ extension Analyzer {
     }
 
     /// Records the partial a custom node renders and, when partials are followed, goes through it as through a
-    /// `render` partial, one level of nesting deeper, as the renderer counts it.
+    /// `render` partial, as the renderer counts it.
     mutating func enterCustomPartial(_ partial: CustomPartial, in template: Int) {
         let location = walker.location(at: partial.offset, template: template)
         budget.charge(1 + partial.arguments.count)
@@ -55,7 +55,6 @@ extension Analyzer {
             PartialReference(
                 kind: .render, name: partial.name, binding: nil, alias: nil, arguments: partial.arguments,
                 location: location))
-        nesting += 1
         guard followsPartials else {
             return openPartials.append(nil)
         }
@@ -64,11 +63,6 @@ extension Analyzer {
             return openPartials.append(nil)
         }
         openPartials.append(follow(named: name, kind: .render, names: partial.names, at: location))
-    }
-
-    mutating func leaveCustomPartial() {
-        leavePartial()
-        nesting -= 1
     }
 
     mutating func leavePartial() {

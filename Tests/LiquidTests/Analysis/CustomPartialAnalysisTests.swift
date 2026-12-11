@@ -138,7 +138,7 @@ struct CustomPartialAnalysisTests {
     }
 
     @Test func nestingBoundsFollowingAsRenderingDoes() throws {
-        // Each partial a custom tag renders takes one level more than a `render` partial, as the renderer counts it.
+        // Each partial a custom tag renders takes as many levels as a `render` partial, as the renderer counts it.
         var partials: [String: String] = [:]
         for index in 0..<60 {
             partials["p\(index)"] = "{% component 'p\(index + 1)' %}"
@@ -151,8 +151,8 @@ struct CustomPartialAnalysisTests {
         let error = thrownLiquidError { try environment.parse("{% component 'p0' %}").render() }
         // Both stop at the same partial: analysis does not follow it, and rendering fails as its body opens.
         #expect(error?.kind == .limitExceeded(.partialDepth))
-        #expect(analysis.problems.first?.partialName == "p31")
-        #expect(error?.location?.templateName == "p31")
+        #expect(analysis.problems.first?.partialName == "p39")
+        #expect(error?.location?.templateName == "p39")
     }
 
     @Test func renderScoreBoundsFollowing() throws {

@@ -200,14 +200,32 @@ struct CustomPartialTests {
         #expect(try render("{% render 'b' %}", partials: partials, limits: limits) == "d")
     }
 
-    @Test func nestingTakesOneLevelMoreThanRender() throws {
+    /// A chain of partials rendered by custom tags reaches the default partial depth, as a chain of `render` does.
+    @Test func aChainReachesTheDefaultPartialDepth() throws {
+        let limit = LiquidLimits.default.maxPartialDepth
+        let limits = LiquidLimits(maxRenderDuration: nil)
+        var partials = (0..<limit).reduce(into: [:]) { $0["p\($1)"] = "{% component 'p\($1 + 1)' %}" }
+        partials["p\(limit - 1)"] = "end"
+        #expect(try render("{% component 'p0' %}", partials: partials, limits: limits) == "end")
+        partials["p\(limit - 1)"] = "{% component 'p\(limit)' %}"
+        partials["p\(limit)"] = "end"
+        let error = try failure("{% component 'p0' %}", partials: partials, limits: limits)
+        #expect(error?.kind == .limitExceeded(.partialDepth))
+        #expect(error?.message == "Partials nest more than the limit of \(limit) levels")
+        #expect(error?.location?.templateName == "p\(limit - 1)")
+    }
+
+    @Test func nestingCountsAsRenderDoes() throws {
         let limits = LiquidLimits(maxPartialDepth: 1_000, maxRenderDuration: nil)
-        let byRender = try failure("{% render 'p' %}", partials: ["p": "{% render 'p' %}"], limits: limits)
-        let byComponent = try failure("{% component 'p' %}", partials: ["p": "{% component 'p' %}"], limits: limits)
+        func chain(_ tag: String) -> [String: String] {
+            (0..<100).reduce(into: [:]) { $0["p\($1)"] = "{% \(tag) 'p\($1 + 1)' %}" }
+        }
+        let byRender = try failure("{% render 'p0' %}", partials: chain("render"), limits: limits)
+        let byComponent = try failure("{% component 'p0' %}", partials: chain("component"), limits: limits)
         #expect(byRender?.message.hasPrefix("Nesting too deep") == true)
         #expect(byComponent?.message.hasPrefix("Nesting too deep") == true)
-        #expect(byRender?.kind == .limitExceeded(.partialDepth))
         #expect(byComponent?.kind == .limitExceeded(.partialDepth))
+        #expect(byComponent?.location?.templateName == byRender?.location?.templateName)
     }
 
     @Test func renderScoreChargesAtLeastWhatRenderDoes() throws {

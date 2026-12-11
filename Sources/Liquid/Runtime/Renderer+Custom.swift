@@ -64,9 +64,10 @@ extension Renderer {
 
     /// The partial `name`, rendered for a custom node as `render` renders one: loaded through the render's partial
     /// cache within ``LiquidLimits/maxPartialDepth``, in an isolated scope holding `variables` and the globals, its
-    /// name and each variable scored as `render` scores its name and arguments. It nests one level more than a
-    /// `render` partial, for the host's frames that stay on the stack while it renders. ``RenderContext`` scores the
-    /// point each call costs before it calls this.
+    /// name and each variable scored as `render` scores its name and arguments. It nests as many levels as a `render`
+    /// partial, so that a chain of custom tags' partials reaches ``LiquidLimits/maxPartialDepth`` at the default
+    /// limits as a chain of `render` does; the host's frames below it are covered by the margin the stack-depth tests
+    /// measure. ``RenderContext`` scores the point each call costs before it calls this.
     @inline(never)
     mutating func renderCustomPartial(named name: String, with variables: [String: LiquidValue], at offset: Int)
         throws
@@ -82,9 +83,7 @@ extension Renderer {
         let call = PartialCall(
             partial: partial, name: name, alias: name, value: .null, binding: nil, arguments: arguments,
             elements: nil, scopeCost: scopeCost)
-        try openNesting(1)
         try renderIsolated(call, value: .null, loop: nil)
-        state.nesting -= 1
         state.offset = offset
     }
 

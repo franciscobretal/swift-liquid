@@ -120,7 +120,7 @@ struct Analyzer {
         case .renderPartial(let partial):
             enterCustomPartial(partial, in: template)
         case .leavePartial:
-            leaveCustomPartial()
+            leavePartial()
         }
     }
 
