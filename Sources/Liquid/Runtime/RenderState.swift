@@ -4,8 +4,7 @@ struct RenderState {
     /// How often, in render-score points, the deadline is checked against the clock.
     static let deadlineCheckInterval = 1_024
 
-    let limits: LiquidLimits
-    let deadline: ContinuousClock.Instant?
+    let deadline: Deadline?
     let filterContext: FilterContext
     let escapesHTML: Bool
 
@@ -30,7 +29,7 @@ struct RenderState {
     var includeAllowed = true
 
     /// The scopes of the current template, outermost first. `assign` and `capture` write to the first.
-    var frames = [Frame()]
+    var frames: [Frame]
     /// `increment` and `decrement` counters, which `render` starts afresh and `include` shares.
     var counters: [ByteKey: Int] = [:]
     /// The loops being rendered, outermost first.
@@ -40,13 +39,27 @@ struct RenderState {
     /// The registers of `cycle`, `offset: continue` and `ifchanged`, which `render` starts afresh and `include` shares.
     var registers = Registers()
 
-    init(template: Template, limits: LiquidLimits, deadline: ContinuousClock.Instant?, filterContext: FilterContext) {
+    init(template: Template, deadline: Deadline?, filterContext: FilterContext) {
         self.template = template
-        self.limits = limits
         self.deadline = deadline
         self.filterContext = filterContext
         escapesHTML = template.environment.outputEscaping == .html
+        frames = [Frame()]
         registers.custom = filterContext.registers
+    }
+
+    /// A state whose only scope is empty, for the renderer that stands in while a custom node renders through a host.
+    init(hollowIn template: Template, deadline: Deadline?, filterContext: FilterContext) {
+        self.template = template
+        self.deadline = deadline
+        self.filterContext = filterContext
+        escapesHTML = false
+        frames = [Frame()]
+    }
+
+    /// The render's limits: the environment's, or those the render was given.
+    var limits: LiquidLimits {
+        filterContext.limits
     }
 
     /// The points of render score still allowed.

@@ -1,5 +1,6 @@
 import Foundation
 import Liquid
+import LiquidTestSupport
 import Testing
 
 /// Random and mutated JSON never crashes the reader, fails only with a `LiquidJSONError`, reads the same way twice,

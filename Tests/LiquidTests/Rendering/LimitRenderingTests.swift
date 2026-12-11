@@ -137,6 +137,17 @@ struct LimitRenderingTests {
         #expect(try Rendering.render("{{ 1 }}", options: RenderOptions(deadline: past)) == "1")
     }
 
+    /// The deadline is kept as a distance from a moment the process fixes, so one long before that moment has passed
+    /// and one far beyond it never does.
+    @Test func aDeadlineFarFromNowIsPassedOrNeverReached() throws {
+        let source = "{% for i in (1..5000) %}{{ i }}{% endfor %}"
+        let untimed = Rendering.environment(limits: LiquidLimits(maxRenderDuration: nil))
+        let ancient = RenderOptions(deadline: .now - .seconds(Int64(1) << 40))
+        #expect(Rendering.error(source, in: untimed, options: ancient)?.kind == .limitExceeded(.deadline))
+        let distant = RenderOptions(deadline: .now + .seconds(Int64(1) << 40))
+        #expect(throws: Never.self) { try Rendering.render(source, in: untimed, options: distant) }
+    }
+
     @Test func perRenderLimitsOverrideTheEnvironment() throws {
         let source = "{% for i in (1..3) %}{% endfor %}"
         let options = RenderOptions(limits: LiquidLimits(maxLoopIterations: 2, maxRenderDuration: nil))

@@ -7,7 +7,7 @@ import Testing
 /// builds too. A failure here is a crash of the test process, not a failed expectation.
 @Suite("Stack depth")
 struct StackDepthTests {
-    private static let smallStack = 512 * 1024
+    private static let smallStack = TestStack.size(512 * 1024)
 
     private func parseOnSmallStack(_ source: String, _ mode: SyntaxMode, maxParseDepth: Int) async -> LiquidError? {
         let environment = Environment(

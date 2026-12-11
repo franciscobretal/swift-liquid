@@ -2,7 +2,7 @@ extension Renderer {
     /// `{% increment name %}` writes the counter, then adds one; `{% decrement name %}` subtracts one, then writes
     /// it. A counter starts at 0, or at the global of the same name when that is an integer, as in Shopify, where
     /// counters live beside the globals. Assigned variables of the same name are separate.
-    func renderCounter(_ node: CounterNode, increments: Bool) throws {
+    mutating func renderCounter(_ node: CounterNode, increments: Bool) throws {
         try enter(node.sourceOffset)
         try chargeName(node.name, times: Self.counterNameUses)
         let current = state.counters[ByteKey(text: node.name)] ?? initialCounter(node.name)
@@ -19,8 +19,8 @@ extension Renderer {
     /// store the counter.
     static let counterNameUses = 3
 
-    private func initialCounter(_ name: String) -> Int {
-        guard case .int(let value)? = global(name) else {
+    private mutating func initialCounter(_ name: String) -> Int {
+        guard case .int(let value)? = global(Name(name)) else {
             return 0
         }
         return value

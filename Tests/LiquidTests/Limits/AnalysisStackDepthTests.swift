@@ -24,7 +24,7 @@ struct AnalysisStackDepthTests {
             let thread = Thread {
                 continuation.resume(returning: body())
             }
-            thread.stackSize = 512 * 1024
+            thread.stackSize = TestStack.size(512 * 1024)
             thread.start()
         }
     }

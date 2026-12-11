@@ -11,20 +11,34 @@ enum URLFilters {
 
     /// `text` as Ruby's `CGI.escape` writes it: letters, digits and `_.-~` as they are, a space as `+`, any other
     /// byte as `%XX`. The length is counted first and checked once; text that needs no change is returned as it is.
+    /// Encoded text is never shorter than the text, so text that does not fit as it is, is refused before its bytes
+    /// are copied: a copy of the bytes is read much faster than the string a byte at a time, but short text is not
+    /// worth the allocation.
     private static func encoded(_ text: String, _ run: FilterRun) throws -> String {
-        let percentEncoded = text.utf8.reduce(0) { $0 + (isKept($1) || $1 == 0x20 ? 0 : 1) }
+        try run.check(bytes: text.utf8.count)
+        guard text.utf8.count > TextScanning.shortText else {
+            return try encoded(text.utf8, of: text, run)
+        }
+        return try encoded(Array(text.utf8), of: text, run)
+    }
+
+    /// `text`, whose bytes are `source`, encoded.
+    private static func encoded<Bytes: Collection<UInt8>>(_ source: Bytes, of text: String, _ run: FilterRun) throws
+        -> String
+    {
+        let percentEncoded = source.count { !isKept($0) && $0 != 0x20 }
         let (extra, overflow) = percentEncoded.multipliedReportingOverflow(by: 2)
-        let (length, sumOverflow) = text.utf8.count.addingReportingOverflow(extra)
+        let (length, sumOverflow) = source.count.addingReportingOverflow(extra)
         guard !overflow, !sumOverflow else {
             throw FilterError.assignBytes(run.name, limit: run.limit)
         }
         try run.check(bytes: length)
-        guard length != text.utf8.count || text.utf8.contains(0x20) else {
+        guard length != source.count || source.contains(0x20) else {
             return text
         }
         var bytes: [UInt8] = []
         bytes.reserveCapacity(length)
-        for byte in text.utf8 {
+        for byte in source {
             appendEncoded(byte, to: &bytes)
         }
         return TextScanning.text(bytes)

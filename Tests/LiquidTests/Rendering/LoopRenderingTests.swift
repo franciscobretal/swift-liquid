@@ -54,6 +54,8 @@ struct LoopRenderingTests {
         #expect(try Rendering.render(table, globals).contains(">Liquid::TablerowloopDrop<"))
         let shadowed = "{% for forloop in tags %}{{ forloop }}{% endfor %}"
         #expect(try Rendering.render(shadowed, globals) == "xy")
+        let shadowedInTable = "{% tablerow tablerowloop in tags %}{{ tablerowloop }}{% endtablerow %}"
+        #expect(try Rendering.render(shadowedInTable, globals).contains(">x</td>"))
         #expect(
             try Rendering.render("{% for t in tags %}{{ forloop.missing }}{{ forloop[0] }}{% endfor %}", globals) == "")
     }

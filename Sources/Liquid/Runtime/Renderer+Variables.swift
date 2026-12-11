@@ -3,7 +3,7 @@ extension Renderer {
     ///
     /// Each step after the root scores a point, as a node does, and a key scores its text as a name does: a key is
     /// hashed whole, or compared, to find it.
-    func evaluate(_ path: VariablePath) throws -> LiquidValue {
+    mutating func evaluate(_ path: VariablePath) throws -> LiquidValue {
         try charge(path.lookups.count)
         var reached = try root(path)
         var index = 0
@@ -18,29 +18,17 @@ extension Renderer {
     }
 
     @inline(never)
-    private func root(_ path: VariablePath) throws -> Reached? {
-        try rootName(path.root).flatMap(find)
+    private mutating func root(_ path: VariablePath) throws -> Reached? {
+        switch path.root {
+        case .key(let name), .command(let name): return try find(name)
+        case .index: return nil
+        case .expression(let expression): return try evaluate(expression).stringValue.flatMap { try find(Name($0)) }
+        }
     }
 
     /// The value of the variable `name` as `include` reads it when given no value: `nil` when it does not exist.
-    func variable(named name: String) throws -> LiquidValue {
-        try find(name).map(value) ?? .null
-    }
-
-    private func rootName(_ root: PathSegment) throws -> String? {
-        switch root {
-        case .key(let name), .command(let name): return name
-        case .index: return nil
-        case .expression(let expression): return try evaluate(expression).stringValue
-        }
-    }
-
-    private func key(of segment: PathSegment) throws -> LiquidValue {
-        switch segment {
-        case .key(let key), .command(let key): .string(key)
-        case .index(let index): .int(index)
-        case .expression(let expression): try evaluate(expression)
-        }
+    mutating func variable(named name: String) throws -> LiquidValue {
+        try find(Name(name)).map { try value(of: $0) } ?? .null
     }
 
     /// Scopes from the innermost out, then the `increment` counters, then the globals. In a scope, a variable comes
@@ -49,33 +37,58 @@ extension Renderer {
     ///
     /// Each scope searched is a hash lookup, so a read deep inside nested loops and partials costs in proportion to
     /// their depth, and scores so past ``freeScopes``.
-    private func find(_ name: String) throws -> Reached? {
+    private mutating func find(_ name: Name) throws -> Reached? {
         try chargeName(name, times: state.frames.count + Self.tablesPastScopes)
-        var searched = 0
-        let key = ByteKey(text: name)
-        for frame in state.frames.reversed() {
-            if let value = frame.variables[key] {
-                try chargeSearch(of: searched)
-                return .value(value)
-            }
-            if let loop = frame.loop, loop.name.hasSameBytes(as: name) {
-                try chargeSearch(of: searched)
-                return .loop(loop.index)
-            }
-            searched += 1
-        }
+        let (found, searched) = findInScopes(name)
         try chargeSearch(of: searched)
-        if let counter = state.counters[key] {
+        if let found {
+            return found
+        }
+        if !state.counters.isEmpty, let counter = state.counters[ByteKey(text: name.text)] {
             return .value(.int(counter))
         }
         return global(name).map(Reached.value)
     }
 
+    /// What `name` reads in the scopes, searched from the innermost out, and how many scopes were searched before
+    /// the one that holds it: all of them when none does.
+    ///
+    /// A scope answers with its loop variable, then a variable set in it, then its loop object. A table that holds
+    /// nothing is not searched, so a read inside loops hashes its name only for the scopes that hold variables. Each
+    /// field is read where the scope is stored: a scope is never copied to be searched.
+    private mutating func findInScopes(_ name: Name) -> (found: Reached?, searched: Int) {
+        var searched = 0
+        while searched < state.frames.count {
+            let index = state.frames.count - 1 - searched
+            if let elementName = state.frames[index].elementName, elementName.hasSameBytes(as: name) {
+                return (.value(state.frames[index].element), searched)
+            }
+            if !state.frames[index].variables.isEmpty,
+                let value = state.frames[index].variables[ByteKey(text: name.text)]
+            {
+                return (.value(value), searched)
+            }
+            if let loop = state.frames[index].loop, loop.isNamed(name.text) {
+                return (.loop(loop.index), searched)
+            }
+            searched += 1
+        }
+        return (nil, searched)
+    }
+
+    /// Scores the hashing of a name the template spells `times` over, as ``chargeName(_:times:)-(String,_)`` does.
+    mutating func chargeName(_ name: Name, times: Int = 1) throws {
+        try chargeHashing(costing: name.cost, times: times)
+    }
+
     /// Scores the hashing of a name from the template `times` over, as text read: a name is hashed whole each time
     /// it is looked up or stored, and a template may name a variable, counter, loop variable or partial with up to
     /// ``LiquidLimits/maxSourceBytes`` of text. A name shorter than ``LiquidValue/textBytesPerPoint`` costs nothing.
-    func chargeName(_ name: String, times: Int = 1) throws {
-        let cost = LiquidValue.textCost(name.utf8.count)
+    mutating func chargeName(_ name: String, times: Int = 1) throws {
+        try chargeHashing(costing: LiquidValue.textCost(name.utf8.count), times: times)
+    }
+
+    private mutating func chargeHashing(costing cost: Int, times: Int) throws {
         guard cost > 0 else {
             return
         }
@@ -91,26 +104,52 @@ extension Renderer {
 
     /// Scores a point for each scope searched past ``freeScopes``, each a hash lookup that takes about as long as a
     /// node.
-    private func chargeSearch(of scopes: Int) throws {
+    private mutating func chargeSearch(of scopes: Int) throws {
         guard scopes > Self.freeScopes else {
             return
         }
         try charge(scopes - Self.freeScopes)
     }
 
+    /// One step of a path. A key that is an expression may hold a path as deep as the parser allows, and this
+    /// function's frame stays on the stack for each level, so each kind of step is taken in a function of its own.
     @inline(never)
-    private func step(_ reached: Reached, _ segment: PathSegment) throws -> Reached? {
-        let key = try key(of: segment)
+    private mutating func step(_ reached: Reached, _ segment: PathSegment) throws -> Reached? {
+        switch segment {
+        case .key(let name): return try step(reached, named: name)
+        case .command(let key): return try step(reached, key: .string(key.text), commands: true)
+        case .index(let index): return try step(reached, key: .int(index), commands: false)
+        case .expression(let expression): return try step(reached, computing: expression)
+        }
+    }
+
+    /// A step by a key the template spells. The common one, a key read from an object, is taken without the key
+    /// made a value first.
+    private mutating func step(_ reached: Reached, named name: Name) throws -> Reached? {
+        guard case .value(.object(let object)) = reached else {
+            return try step(reached, key: .string(name.text), commands: false)
+        }
+        try chargeName(name)
+        return object.value(for: name).map(Reached.value)
+    }
+
+    /// A step by a key that is an expression, evaluated here.
+    @inline(never)
+    private mutating func step(_ reached: Reached, computing expression: Expression) throws -> Reached? {
+        try step(reached, key: evaluate(expression), commands: false)
+    }
+
+    private mutating func step(_ reached: Reached, key: LiquidValue, commands: Bool) throws -> Reached? {
         if let text = key.stringValue {
             try chargeName(text)
         }
         switch reached {
         case .loop(let index): return lookup(key, inLoop: index)
-        case .value(let value): return try lookup(key, in: value, commands: segment.isCommand)
+        case .value(let value): return try lookup(key, in: value, commands: commands)
         }
     }
 
-    private func lookup(_ key: LiquidValue, in value: LiquidValue, commands: Bool) throws -> Reached? {
+    private mutating func lookup(_ key: LiquidValue, in value: LiquidValue, commands: Bool) throws -> Reached? {
         try chargeLookup(of: key, in: value, commands: commands)
         if case .drop = value {
             // The host's code runs for the key, so the call counts as a node does.
@@ -127,7 +166,7 @@ extension Renderer {
     }
 
     /// Counting a string's characters for `size` reads all of it, so it is charged for its bytes.
-    private func chargeLookup(of key: LiquidValue, in value: LiquidValue, commands: Bool) throws {
+    private mutating func chargeLookup(of key: LiquidValue, in value: LiquidValue, commands: Bool) throws {
         guard commands, let text = value.stringValue, key.stringValue?.asKeyword == "size" else {
             return
         }
@@ -135,7 +174,7 @@ extension Renderer {
     }
 
     /// A field of a loop object, or its `parentloop`.
-    private func lookup(_ key: LiquidValue, inLoop index: Int) -> Reached? {
+    private mutating func lookup(_ key: LiquidValue, inLoop index: Int) -> Reached? {
         let loop = state.loops[index]
         guard key.stringValue?.asKeyword == "parentloop", case .forLoop = loop.kind else {
             return key.stringValue.flatMap { loop.field($0.asKeyword) }.map(Reached.value)
@@ -144,7 +183,7 @@ extension Renderer {
     }
 
     @inline(never)
-    private func value(of reached: Reached) throws -> LiquidValue {
+    private mutating func value(of reached: Reached) throws -> LiquidValue {
         switch reached {
         case .value(let value): return value
         case .loop(let index):
@@ -155,7 +194,7 @@ extension Renderer {
 
     /// Scores building a loop object whole: a point for each field of it and of each `parentloop` it holds, so that
     /// reading `forloop` deep inside nested loops costs what building the chain does.
-    private func chargeLoopObject(_ index: Int) throws {
+    private mutating func chargeLoopObject(_ index: Int) throws {
         var fields = 0
         var current: Int? = index
         while let position = current {
@@ -168,18 +207,18 @@ extension Renderer {
 
     /// A loop object as a whole, for a template that outputs it or passes it on. Its recursion follows
     /// `parentloop`, which is bounded by the nesting of loops.
-    private func loopObject(_ index: Int) -> LiquidValue {
+    private mutating func loopObject(_ index: Int) -> LiquidValue {
         let loop = state.loops[index]
         var fields = LiquidObject(loop.fieldNames.compactMap { name in loop.field(name).map { (name, $0) } })
         if case .forLoop = loop.kind {
-            fields["parentloop"] = loop.parent.map(loopObject) ?? .null
+            fields["parentloop"] = loop.parent.map { loopObject($0) } ?? .null
         }
         let className = loop.isTablerow ? "Liquid::TablerowloopDrop" : "Liquid::ForloopDrop"
         return .drop(AnyLiquidDrop(LoopDrop(fields: fields, className: className)))
     }
 
     @inline(never)
-    private func undefined(_ path: VariablePath) throws -> LiquidValue {
+    private mutating func undefined(_ path: VariablePath) throws -> LiquidValue {
         guard environment.undefined == .strict else {
             return .null
         }
@@ -190,20 +229,10 @@ extension Renderer {
     private static func describe(_ path: VariablePath) -> String {
         ([path.root] + path.lookups).enumerated().map { position, segment in
             switch segment {
-            case .key(let key), .command(let key): position == 0 ? key : ".\(key)"
+            case .key(let key), .command(let key): position == 0 ? key.text : ".\(key.text)"
             case .index(let index): "[\(index)]"
             case .expression: "[…]"
             }
         }.joined()
-    }
-}
-
-extension PathSegment {
-    /// Whether this is `.size`, `.first` or `.last`, which fall back to the command of that name.
-    fileprivate var isCommand: Bool {
-        guard case .command = self else {
-            return false
-        }
-        return true
     }
 }

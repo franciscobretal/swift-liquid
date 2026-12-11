@@ -13,32 +13,72 @@
 /// A template renders with the environment it was parsed with: its limits, undefined-variable mode, escaping and
 /// partials.
 public struct Template: Sendable {
+    /// What a template holds, behind one reference. A render keeps the template it is in, and puts another in its
+    /// place for as long as it is inside a partial, so copying a template costs one reference count rather than one
+    /// for each of its fields and its environment's.
+    private final class Storage: Sendable {
+        let name: String
+        let source: String
+        let environment: Environment
+        let nodes: [Node]
+        let warnings: [LiquidError]
+        let omittedWarningCount: Int
+
+        init(
+            name: String, source: String, environment: Environment, nodes: [Node], warnings: [LiquidError],
+            omittedWarningCount: Int
+        ) {
+            self.name = name
+            self.source = source
+            self.environment = environment
+            self.nodes = nodes
+            self.warnings = warnings
+            self.omittedWarningCount = omittedWarningCount
+        }
+    }
+
+    private let storage: Storage
+
     /// The name the template was parsed with, used in error locations.
-    public let name: String
+    public var name: String {
+        storage.name
+    }
+
     /// The problems recovered from in ``SyntaxMode/warn``, in source order. Empty in the other modes.
     ///
     /// At most the first 100 are kept, so that a template cannot make the parser store one warning per tag;
     /// ``omittedWarningCount`` counts the rest.
-    public let warnings: [LiquidError]
+    public var warnings: [LiquidError] {
+        storage.warnings
+    }
+
     /// How many warnings were recorded after the first 100 and not kept in ``warnings``.
-    public let omittedWarningCount: Int
+    public var omittedWarningCount: Int {
+        storage.omittedWarningCount
+    }
+
     /// The root of the syntax tree.
-    package let nodes: [Node]
+    package var nodes: [Node] {
+        storage.nodes
+    }
+
     /// The environment the template was parsed with, and renders with.
-    let environment: Environment
+    var environment: Environment {
+        storage.environment
+    }
+
     /// The source, kept to work out the line and column of a render error.
-    let source: String
+    var source: String {
+        storage.source
+    }
 
     init(
         name: String, source: String, environment: Environment, nodes: [Node], warnings: [LiquidError],
         omittedWarningCount: Int
     ) {
-        self.name = name
-        self.source = source
-        self.environment = environment
-        self.nodes = nodes
-        self.warnings = warnings
-        self.omittedWarningCount = omittedWarningCount
+        storage = Storage(
+            name: name, source: source, environment: environment, nodes: nodes, warnings: warnings,
+            omittedWarningCount: omittedWarningCount)
     }
 
     /// Renders the template with `globals` as its variables.

@@ -93,7 +93,7 @@ package enum ASTDump {
         guard case .key(let key) = segment else {
             return lookup(segment)
         }
-        return key
+        return key.text
     }
 
     private static func lookup(_ segment: PathSegment) -> String {

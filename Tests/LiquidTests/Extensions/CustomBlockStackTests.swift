@@ -8,9 +8,9 @@ import Testing
 @Suite("Custom block stack depth")
 struct CustomBlockStackTests {
     #if DEBUG
-        private static let stackSize = 1_024 * 1_024
+        private static let stackSize = TestStack.size(1_024 * 1_024)
     #else
-        private static let stackSize = 512 * 1_024
+        private static let stackSize = TestStack.size(512 * 1_024)
     #endif
 
     private static let depth = LiquidLimits.maxSafeParseDepth

@@ -24,7 +24,7 @@ struct TablerowBuilder: BlockBuilder {
 
     func build(parser: Parser) -> ParsedNode {
         let node = TablerowNode(
-            variable: header.variable,
+            variable: Name(header.variable),
             collection: header.collection,
             columns: header.columns,
             limit: header.limit,
@@ -76,7 +76,7 @@ extension Renderer {
     /// `tablerow`: an HTML table row per `cols` cells, one cell per element, with `tablerowloop` in scope. A `nil` or
     /// `false` collection writes nothing; any other writes at least one row. `break` ends the table; `continue`
     /// ends the cell. `cols`, `limit` and `offset` are read with Ruby's `to_i`, as Shopify reads them.
-    func renderTablerow(_ node: TablerowNode) throws {
+    mutating func renderTablerow(_ node: TablerowNode) throws {
         guard let run = try startTablerow(node) else {
             return
         }
@@ -86,7 +86,7 @@ extension Renderer {
     }
 
     @inline(never)
-    private func startTablerow(_ node: TablerowNode) throws -> LoopRun? {
+    private mutating func startTablerow(_ node: TablerowNode) throws -> LoopRun? {
         try enter(node.sourceOffset)
         let collection = try evaluate(node.collection)
         guard collection.isTruthy else {
@@ -101,18 +101,18 @@ extension Renderer {
         return startLoop(segment, loop, variable: node.variable, body: node.body, sourceOffset: node.sourceOffset)
     }
 
-    private func tablerowLimit(_ expression: Expression, from: Int) throws -> Int {
+    private mutating func tablerowLimit(_ expression: Expression, from: Int) throws -> Int {
         LoopSegment.end(from: from, limit: try truncatedInteger(try evaluate(expression)))
     }
 
     /// One cell: the body between `<td>` and `</td>`, then a new row after the last column.
-    func renderCell(_ body: [Node]) throws -> RenderSignal {
+    mutating func renderCell(_ body: [Node]) throws -> RenderSignal {
         try openCell()
         return try closeCell(after: try renderBlock(body))
     }
 
     @inline(never)
-    private func openCell() throws {
+    private mutating func openCell() throws {
         try write("<td class=\"col")
         try write(String(state.loops[state.loops.count - 1].column))
         try write("\">")
@@ -120,7 +120,7 @@ extension Renderer {
 
     /// Closes the cell, and turns a `continue`, which only ends the cell, into going on with the next one.
     @inline(never)
-    private func closeCell(after signal: RenderSignal) throws -> RenderSignal {
+    private mutating func closeCell(after signal: RenderSignal) throws -> RenderSignal {
         let loop = state.loops[state.loops.count - 1]
         try write("</td>")
         if loop.endsRow(after: signal) {

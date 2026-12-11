@@ -33,7 +33,7 @@ struct ForBuilder: BlockBuilder {
 
     func build(parser: Parser) -> ParsedNode {
         let node = ForNode(
-            variable: header.variable,
+            variable: Name(header.variable),
             collection: header.collection,
             limit: header.limit,
             offset: header.offset,
@@ -108,18 +108,18 @@ extension Renderer {
     /// `for`: renders the body once per element of the collection's segment, in a scope holding the loop variable
     /// and `forloop`, or the `else` body when the segment is empty. The segment's end is remembered for a later
     /// `offset: continue` over the same collection.
-    func renderFor(_ node: ForNode) throws -> RenderSignal {
+    mutating func renderFor(_ node: ForNode) throws -> RenderSignal {
         switch try startFor(node) {
         case .loop(let run):
             try renderLoop(run)
             return .normal
         case .otherwise(let body):
-            return try body.map(renderBlock) ?? .normal
+            return try body.map { try renderBlock($0) } ?? .normal
         }
     }
 
     @inline(never)
-    private func startFor(_ node: ForNode) throws -> LoopStart {
+    private mutating func startFor(_ node: ForNode) throws -> LoopStart {
         try enter(node.sourceOffset)
         let segment = try forSegment(node)
         guard segment.count > 0 else {
@@ -133,7 +133,7 @@ extension Renderer {
 
     /// Each loop records where it ended under its variable and collection's markup, hashing that text: a loop over a
     /// 500 KB literal, started 400,000 times, took two minutes with no limit reached, so the text is scored.
-    private func forSegment(_ node: ForNode) throws -> LoopSegment {
+    private mutating func forSegment(_ node: ForNode) throws -> LoopSegment {
         try charge(LiquidValue.textCost(node.continueKey.utf8.count))
         let from = try forOffset(node)
         let collection = try evaluate(node.collection)
@@ -144,7 +144,7 @@ extension Renderer {
         return segment
     }
 
-    private func forOffset(_ node: ForNode) throws -> Int {
+    private mutating func forOffset(_ node: ForNode) throws -> Int {
         switch node.offset {
         case nil: return 0
         case .continue: return state.registers.forOffsets[ByteKey(text: node.continueKey)] ?? 0
@@ -157,7 +157,7 @@ extension Renderer {
         }
     }
 
-    private func forLimit(_ expression: Expression, from: Int) throws -> Int? {
+    private mutating func forLimit(_ expression: Expression, from: Int) throws -> Int? {
         let value = try evaluate(expression)
         if case .null = value {
             return nil
@@ -178,13 +178,13 @@ extension Renderer {
 
     /// Pushes the loop and a scope holding its object, ready for ``renderLoop(_:)``.
     @inline(never)
-    func startLoop(_ segment: LoopSegment, _ loop: LoopState, variable: String, body: [Node], sourceOffset: Int)
+    mutating func startLoop(_ segment: LoopSegment, _ loop: LoopState, variable: Name, body: [Node], sourceOffset: Int)
         -> LoopRun
     {
         let index = state.loops.count
         state.loops.append(loop)
         let isTablerow = loop.isTablerow
-        state.frames.append(Frame(loop: (isTablerow ? "tablerowloop" : "forloop", index)))
+        state.frames.append(Frame(loopAt: index, isTablerow: isTablerow, variable: variable))
         return LoopRun(
             segment: segment, loopIndex: index, variable: variable, body: body, isTablerow: isTablerow,
             sourceOffset: sourceOffset)
@@ -193,7 +193,7 @@ extension Renderer {
     /// Renders the loop's body once per element, counting each iteration, then pops what ``startLoop`` pushed. A
     /// `break` from the body ends the loop; a `continue` moves to the next element. The deadline is checked as the
     /// loop starts, since slicing its collection is work the score does not count.
-    func renderLoop(_ run: LoopRun) throws {
+    mutating func renderLoop(_ run: LoopRun) throws {
         try checkDeadline()
         for position in 0..<run.segment.count {
             try beginIteration(run, at: position)
@@ -209,11 +209,11 @@ extension Renderer {
 
     /// Counts the iteration at the loop's tag, so that the loop limit is reported there, and sets the variable.
     @inline(never)
-    private func beginIteration(_ run: LoopRun, at position: Int) throws {
+    private mutating func beginIteration(_ run: LoopRun, at position: Int) throws {
         state.offset = run.sourceOffset
         try countIteration()
         state.loops[run.loopIndex].index0 = position
         try chargeName(run.variable)
-        state.frames[state.frames.count - 1].variables[ByteKey(text: run.variable)] = run.segment.element(at: position)
+        state.frames[state.frames.count - 1].element = run.segment.element(at: position)
     }
 }

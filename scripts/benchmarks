@@ -155,6 +155,11 @@ compare() {
         printf '> [!CAUTION]\n> **%s**\n' "$message" >>"$summary"
         return 1
     fi
+    # package-benchmark also exits non-zero when a metric improved beyond its tolerance; that is not a failure.
+    if [ "$status" -ne 0 ] && grep -q "benchmarkThresholdImprovement" <<<"$output"; then
+        echo "benchmarks: better than on $ref beyond its tolerance, and nothing worse"
+        return 0
+    fi
     if [ "$status" -ne 0 ]; then
         echo "::error::The comparison with $ref failed without a result (see the output above)."
         return 1

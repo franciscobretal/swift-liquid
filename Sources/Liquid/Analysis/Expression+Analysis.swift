@@ -38,7 +38,7 @@ extension VariablePath {
 extension PathSegment {
     fileprivate var component: PathComponent {
         switch self {
-        case .key(let key), .command(let key): .key(key)
+        case .key(let key), .command(let key): .key(key.text)
         case .index(let index): .index(index)
         case .expression: .dynamic
         }

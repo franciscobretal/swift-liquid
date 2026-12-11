@@ -13,6 +13,8 @@ public struct LiquidObject: Sendable {
     private var index: [ByteKey: Int]
     /// At least the UTF-8 length of the longest key, so a longer key is known to be missing without hashing it.
     private var longestKey = 0
+    /// Whether every key ever stored is ASCII, so `String` compares the keys with ASCII text byte for byte.
+    private var keysAreASCII = true
 
     /// Creates an empty object.
     public init() {
@@ -74,6 +76,7 @@ public struct LiquidObject: Sendable {
         storedKeys.append(key)
         storedValues.append(value)
         longestKey = Swift.max(longestKey, key.utf8.count)
+        keysAreASCII = keysAreASCII && key.isASCII
         indexNewKey(key)
         return nil
     }
@@ -98,6 +101,20 @@ public struct LiquidObject: Sendable {
             return storedKeys.firstIndex { $0.hasSameBytes(as: key) }
         }
         return index[ByteKey(text: key)]
+    }
+
+    /// The value for a key the template spells, found as ``subscript(_:)`` finds it. A small object of ASCII keys,
+    /// the common case, is searched with `String`'s own comparison, which is byte for byte between ASCII strings:
+    /// whether the name is ASCII was worked out when it was parsed, and whether the keys are when they were stored.
+    func value(for name: Name) -> LiquidValue? {
+        guard keysAreASCII, storedKeys.count <= Self.linearSearchLimit else {
+            return self[name.text]
+        }
+        let length = name.text.utf8.count
+        guard name.isASCII, length <= longestKey else {
+            return nil
+        }
+        return storedKeys.firstIndex { $0.utf8.count == length && $0 == name.text }.map { storedValues[$0] }
     }
 
     private mutating func indexNewKey(_ key: String) {

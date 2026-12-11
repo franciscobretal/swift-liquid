@@ -24,6 +24,11 @@ public struct OutputBuffer: Sendable {
     var limit = Int.max
     /// The limit reported when a write would go past ``limit``.
     var limitKind = LimitKind.outputBytes
+    /// The most bytes of storage the scratch a piece's bytes are copied to keeps between writes.
+    private static let keptScratchCapacity = 16_384
+    /// The longest piece, in bytes, escaped without copying its bytes out: what a string holds inline on a 64-bit
+    /// platform.
+    private static let shortPiece = HTMLEscaping.inlineBytes
 
     /// Creates an empty buffer.
     public init() {
@@ -66,36 +71,57 @@ public struct OutputBuffer: Sendable {
 
     /// Appends `piece` with `&`, `<`, `>`, `"` and `'` escaped as HTML, or returns `false` and appends nothing when
     /// the escaped text would take the buffer past its limit.
-    mutating func appendEscapingHTML(_ piece: String) -> Bool {
-        let utf8 = piece.utf8
-        let escapedCount = utf8.reduce(0) { $0 + HTMLEscaping.escapedLength(of: $1) }
+    ///
+    /// Reading a string a byte at a time costs far more than reading an array, and copying the bytes out is one
+    /// `memcpy`, which pays for itself on all but short text. They are copied to `scratch`, which the renderer owns
+    /// and hands to every buffer it writes to; it is empty between writes, and keeps its storage from one to the
+    /// next. Escaped text is never shorter than the piece, so a piece that does not fit as it is, is refused before
+    /// its bytes are copied.
+    mutating func appendEscapingHTML(_ piece: String, scratch: inout [UInt8]) -> Bool {
+        let count = piece.utf8.count
+        guard count <= limit - byteCount else {
+            return false
+        }
+        guard count > Self.shortPiece else {
+            return appendEscapingShort(piece)
+        }
+        scratch.append(contentsOf: piece.utf8)
+        defer { Self.empty(&scratch) }
+        let escapedCount = HTMLEscaping.escapedLength(of: scratch)
         guard escapedCount <= limit - byteCount else {
             return false
         }
-        guard escapedCount != utf8.count else {
+        byteCount += escapedCount
+        guard escapedCount != count else {
             text += piece
-            byteCount += escapedCount
             return true
         }
-        appendEscaped(utf8)
-        byteCount += escapedCount
+        HTMLEscaping.append(piece, whoseBytesAre: &scratch, escapedTo: &text)
         return true
     }
 
-    private mutating func appendEscaped(_ utf8: String.UTF8View) {
-        var start = utf8.startIndex
-        var index = start
-        while index != utf8.endIndex {
-            let replacement = HTMLEscaping.replacement(for: utf8[index])
-            guard replacement.isEmpty else {
-                text += Substring(utf8[start..<index])
-                text += replacement
-                index = utf8.index(after: index)
-                start = index
-                continue
-            }
-            index = utf8.index(after: index)
+    /// ``appendEscapingHTML(_:scratch:)`` for a piece of a few bytes, read from the string itself.
+    private mutating func appendEscapingShort(_ piece: String) -> Bool {
+        let utf8 = piece.utf8
+        let escapedCount = HTMLEscaping.escapedLength(of: utf8)
+        guard escapedCount <= limit - byteCount else {
+            return false
         }
-        text += Substring(utf8[start..<index])
+        byteCount += escapedCount
+        guard escapedCount != utf8.count else {
+            text += piece
+            return true
+        }
+        HTMLEscaping.append(utf8, escapedTo: &text)
+        return true
+    }
+
+    /// Empties `scratch`, keeping its storage for the next piece unless that piece was a large one.
+    private static func empty(_ scratch: inout [UInt8]) {
+        guard scratch.capacity <= keptScratchCapacity else {
+            scratch = []
+            return
+        }
+        scratch.removeAll(keepingCapacity: true)
     }
 }

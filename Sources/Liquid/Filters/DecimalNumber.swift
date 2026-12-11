@@ -25,13 +25,12 @@ struct DecimalNumber: Equatable {
     /// The decimal Ruby reads a float as (`BigDecimal(float.to_s)`): its shortest round-tripping digits. `nil` for
     /// NaN, infinities and numbers whose digits do not fit.
     init?(_ number: Double) {
-        guard number.isFinite, case (let digits, let exponent) = RubyFloat.shortestDigits(number.magnitude),
-            let magnitude = Int(digits)
-        else {
+        guard number.isFinite else {
             return nil
         }
-        let scale = digits.count - exponent
-        let signed = number.sign == .minus ? -magnitude : magnitude
+        let shortest = ShortestDigits(number.magnitude)
+        let scale = shortest.count - shortest.exponent
+        let signed = number.sign == .minus ? -shortest.value : shortest.value
         guard scale < 0 else {
             guard scale <= Self.maxScale else {
                 return nil
@@ -49,10 +48,21 @@ struct DecimalNumber: Equatable {
         self.init(significand: value, scale: 0)
     }
 
-    /// The nearest `Double`.
+    /// The nearest `Double`. A significand of at most 53 bits and a power of ten up to `10^22` are both doubles
+    /// exactly, so dividing one by the other rounds once, to the nearest double, as reading the digits does; any
+    /// other decimal is read from its digits.
     var double: Double {
-        Double("\(significand)e-\(scale)") ?? Double(significand)
+        guard significand.magnitude <= 1 << 53, Self.exactPowersOfTen.indices.contains(scale) else {
+            return Double("\(significand)e-\(scale)") ?? Double(significand)
+        }
+        return Double(significand) / Self.exactPowersOfTen[scale]
     }
+
+    /// `10^0` through `10^22`, the powers of ten a `Double` holds exactly.
+    private static let exactPowersOfTen: [Double] = [
+        1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19,
+        1e20, 1e21, 1e22,
+    ]
 
     /// `10^0` through `10^18`, every power of ten an `Int` holds.
     private static let powersOfTen: [Int] = (0...18).reduce(into: []) { powers, _ in

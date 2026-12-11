@@ -1,15 +1,18 @@
 extension Renderer {
     /// A custom tag's node, rendered through a ``RenderContext``. An error the node throws, or one it caught from
     /// the context and did not rethrow, fails the render at the tag.
-    func renderCustom(_ custom: CustomNode) throws -> RenderSignal {
+    mutating func renderCustom(_ custom: CustomNode) throws -> RenderSignal {
         try enter(custom.sourceOffset)
-        var context = RenderContext(renderer: self, offset: custom.sourceOffset)
+        let host = lend()
+        var context = RenderContext(host: host, offset: custom.sourceOffset)
+        var thrown: (any Error)?
         do {
             try custom.node.render(into: &context)
         } catch {
-            throw located(context.failure ?? error, at: custom.sourceOffset)
+            thrown = error
         }
-        if let failure = context.failure {
+        takeBack(from: host)
+        if let failure = context.failure ?? thrown {
             throw located(failure, at: custom.sourceOffset)
         }
         state.offset = custom.sourceOffset
@@ -17,7 +20,7 @@ extension Renderer {
     }
 
     /// An expression a custom tag parsed, counted as one node.
-    func evaluateCustom(_ expression: LiquidExpression) throws -> LiquidValue {
+    mutating func evaluateCustom(_ expression: LiquidExpression) throws -> LiquidValue {
         try countNode()
         switch expression.storage {
         case .value(let value): return try evaluate(value)
@@ -26,13 +29,13 @@ extension Renderer {
     }
 
     /// `value` written by a custom tag, counted as one node and then by its size.
-    func writeCustom(_ value: LiquidValue) throws {
+    mutating func writeCustom(_ value: LiquidValue) throws {
         try countNode()
         try writeValue(value)
     }
 
     /// `value` assigned by a custom tag to the outermost scope, as `assign` does.
-    func assignCustom(_ value: LiquidValue, to name: String) throws {
+    mutating func assignCustom(_ value: LiquidValue, to name: String) throws {
         try countNode()
         try chargeAssignment(value.assignCost)
         try chargeName(name)
@@ -43,7 +46,7 @@ extension Renderer {
     /// levels: the body's, and one for the host's frames, whose size the engine cannot know, that stay on the stack
     /// while it renders. ``RenderContext`` scores the point each call costs before it calls this.
     @inline(never)
-    func renderCustomBody(_ body: LiquidBody, with variables: [String: LiquidValue], at offset: Int) throws
+    mutating func renderCustomBody(_ body: LiquidBody, with variables: [String: LiquidValue], at offset: Int) throws
         -> RenderSignal
     {
         try openNesting(Self.customBodyNesting - 1)
@@ -62,7 +65,7 @@ extension Renderer {
     /// A custom block's body rendered aside, as `capture` renders its body, bounded by what the render may still
     /// assign.
     @inline(never)
-    func captureCustomBody(_ body: LiquidBody, with variables: [String: LiquidValue], at offset: Int) throws
+    mutating func captureCustomBody(_ body: LiquidBody, with variables: [String: LiquidValue], at offset: Int) throws
         -> (LiquidValue, RenderSignal)
     {
         beginAside(.assignment(limit: state.remainingAssignBytes))

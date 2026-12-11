@@ -15,31 +15,38 @@ enum HTMLFilters {
     }
 
     /// `text` escaped as ``appendEscaped(_:to:)`` escapes each byte. The length is counted first and checked once;
-    /// text with nothing to escape is returned as it is.
+    /// text with nothing to escape is returned as it is. Escaped text is never shorter than the text, so text that
+    /// does not fit as it is, is refused before its bytes are copied to be read.
     private static func escaped(_ text: String, _ run: FilterRun) throws -> String {
-        var extra = 0
-        for byte in text.utf8 {
-            extra += max(HTMLEscaping.replacement(for: byte).utf8.count - 1, 0)
-        }
-        let (length, overflow) = text.utf8.count.addingReportingOverflow(extra)
-        guard !overflow else {
-            throw FilterError.assignBytes(run.name, limit: run.limit)
-        }
-        try run.check(bytes: length)
-        guard extra > 0 else {
-            return text
+        try run.check(bytes: text.utf8.count)
+        guard text.utf8.count > TextScanning.shortText else {
+            return try escapedShort(text, run)
         }
         var bytes: [UInt8] = []
-        bytes.reserveCapacity(length)
-        for byte in text.utf8 {
-            let replacement = HTMLEscaping.replacement(for: byte)
-            if replacement.isEmpty {
-                bytes.append(byte)
-            } else {
-                bytes.append(contentsOf: replacement.utf8)
-            }
+        bytes.reserveCapacity(text.utf8.count + HTMLEscaping.gatheringRoom)
+        bytes.append(contentsOf: text.utf8)
+        let length = HTMLEscaping.escapedLength(of: bytes)
+        try run.check(bytes: length)
+        guard length != bytes.count else {
+            return text
         }
-        return TextScanning.text(bytes)
+        var escaped = ""
+        escaped.reserveCapacity(length)
+        HTMLEscaping.append(text, whoseBytesAre: &bytes, escapedTo: &escaped)
+        return escaped
+    }
+
+    /// ``escaped(_:_:)`` for short text, read from the string itself.
+    private static func escapedShort(_ text: String, _ run: FilterRun) throws -> String {
+        let length = HTMLEscaping.escapedLength(of: text.utf8)
+        try run.check(bytes: length)
+        guard length != text.utf8.count else {
+            return text
+        }
+        var escaped = ""
+        escaped.reserveCapacity(length)
+        HTMLEscaping.append(text.utf8, escapedTo: &escaped)
+        return escaped
     }
 
     static let escapeOnce = FilterBuilder.make("escape_once") { input, run in

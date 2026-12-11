@@ -26,7 +26,7 @@ struct IfchangedBuilder: BlockBuilder {
 extension Renderer {
     /// `{% ifchanged %}…{% endifchanged %}`: renders the body aside and writes it only when it differs from what the
     /// last `ifchanged` of the render wrote.
-    func renderIfchanged(_ body: [Node], at offset: Int) throws -> RenderSignal {
+    mutating func renderIfchanged(_ body: [Node], at offset: Int) throws -> RenderSignal {
         try enter(offset)
         var aside = OutputBuffer()
         aside.limit = output.limit - output.byteCount
@@ -38,7 +38,7 @@ extension Renderer {
     }
 
     @inline(never)
-    private func writeIfChanged(_ text: String, at offset: Int) throws {
+    private mutating func writeIfChanged(_ text: String, at offset: Int) throws {
         state.offset = offset
         try charge(LiquidValue.textCost(text.utf8.count))
         guard state.registers.lastIfchanged.map(text.hasSameBytes) != true else {

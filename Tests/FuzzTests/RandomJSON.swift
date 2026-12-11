@@ -1,3 +1,5 @@
+import LiquidTestSupport
+
 /// Builds random JSON documents from the grammar's own pieces, and mutates them byte by byte.
 enum RandomJSON {
     static let numbers = [

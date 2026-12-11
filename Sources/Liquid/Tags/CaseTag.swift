@@ -87,7 +87,7 @@ extension Renderer {
     /// `case`: each `when` value is compared with the subject in order, and every one that is equal renders its
     /// block then and there, once per matching value, as in Shopify; an `else` renders when no `when` before it
     /// matched. A body that assigns the subject changes what later values compare with.
-    func renderCase(_ node: CaseNode) throws -> RenderSignal {
+    mutating func renderCase(_ node: CaseNode) throws -> RenderSignal {
         try enter(node.sourceOffset)
         var matched = false
         for block in node.blocks {
@@ -99,7 +99,9 @@ extension Renderer {
         return .normal
     }
 
-    private func renderCaseBlock(_ block: CaseBlock, of node: CaseNode, matched: inout Bool) throws -> RenderSignal {
+    private mutating func renderCaseBlock(_ block: CaseBlock, of node: CaseNode, matched: inout Bool) throws
+        -> RenderSignal
+    {
         switch block {
         case .when(let values, let body, _):
             for value in values where try whenMatches(value, node) {
@@ -117,7 +119,7 @@ extension Renderer {
 
     /// Compares one `when` value with the subject, at the `case` tag.
     @inline(never)
-    private func whenMatches(_ value: Expression, _ node: CaseNode) throws -> Bool {
+    private mutating func whenMatches(_ value: Expression, _ node: CaseNode) throws -> Bool {
         state.offset = node.sourceOffset
         return try equal(node.subject, value)
     }

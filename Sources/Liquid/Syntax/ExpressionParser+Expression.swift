@@ -20,7 +20,7 @@ extension ExpressionParser {
         if lookups.isEmpty, let literal = LiteralKeyword.expression(token.range, in: context.source) {
             return literal
         }
-        return .path(VariablePath(root: .key(context.text(token.range)), lookups: lookups))
+        return .path(VariablePath(root: .key(Name(context.text(token.range))), lookups: lookups))
     }
 
     private mutating func parseBracketedPath() throws -> Expression {

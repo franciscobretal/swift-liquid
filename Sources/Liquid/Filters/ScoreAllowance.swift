@@ -4,5 +4,5 @@ struct ScoreAllowance: Sendable {
     /// The points of render score left; a filter outside a render has no limit.
     var remainingScore = Int.max
     /// When the render must end, if it has a deadline.
-    var deadline: ContinuousClock.Instant?
+    var deadline: Deadline?
 }
