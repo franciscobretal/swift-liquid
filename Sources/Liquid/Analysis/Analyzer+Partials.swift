@@ -46,6 +46,31 @@ extension Analyzer {
         }
     }
 
+    /// Records the partial a custom node renders and, when partials are followed, goes through it as through a
+    /// `render` partial, one level of nesting deeper, as the renderer counts it.
+    mutating func enterCustomPartial(_ partial: CustomPartial, in template: Int) {
+        let location = walker.location(at: partial.offset, template: template)
+        budget.charge(1 + partial.arguments.count)
+        partials.insert(
+            PartialReference(
+                kind: .render, name: partial.name, binding: nil, alias: nil, arguments: partial.arguments,
+                location: location))
+        nesting += 1
+        guard followsPartials else {
+            return openPartials.append(nil)
+        }
+        guard let name = partial.name else {
+            report(.dynamicPartialName, nil, at: location)
+            return openPartials.append(nil)
+        }
+        openPartials.append(follow(named: name, kind: .render, names: partial.names, at: location))
+    }
+
+    mutating func leaveCustomPartial() {
+        leavePartial()
+        nesting -= 1
+    }
+
     mutating func leavePartial() {
         switch openPartials.popLast() {
         case .render(let savedState, let savedScopes)?:
@@ -78,6 +103,13 @@ extension Analyzer {
             report(.dynamicPartialName, nil, at: location)
             return nil
         }
+        return follow(named: name, kind: kind, names: partial.boundNames(kind: kind, name: name), at: location)
+    }
+
+    /// Starts going through the partial `name`, whose scope starts with `names`, or records why it cannot.
+    private mutating func follow(
+        named name: String, kind: PartialReference.Kind, names: Set<String>, at location: TemplateLocation
+    ) -> FollowedPartial? {
         guard kind == .render || includeIsAllowed else {
             report(.includeNotAllowed, name, at: location)
             return nil
@@ -86,7 +118,6 @@ extension Analyzer {
             // A partial that names itself, directly or not, adds nothing its first pass did not find.
             return nil
         }
-        let names = partial.boundNames(kind: kind, name: name)
         let rendered = RenderedScope(name: ByteKey(text: name), names: names)
         guard kind == .include || !renderedScopes.contains(rendered) else {
             return nil
@@ -159,7 +190,6 @@ extension Analyzer {
         }
         activePartials.append((name, kind == .render))
         nesting += Self.partialNesting
-        walker.skipChildren()
         walker.push(items, template: template)
         return followed
     }

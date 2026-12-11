@@ -23,6 +23,7 @@ struct HostileTag: LiquidTag {
             case "throw": throw Failure()
             case "throw_unlocated": throw LiquidError(kind: .argument, message: "bad argument", location: nil)
             case "swallow": try swallow(count, &context)
+            case "partial": try? context.renderPartial(named: "missing")
             case "stop": context.interrupt = .break
             case "skip": context.interrupt = .continue
             default: break

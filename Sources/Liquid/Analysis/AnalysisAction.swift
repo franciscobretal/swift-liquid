@@ -18,4 +18,8 @@ enum AnalysisAction: Sendable {
     /// Ends the innermost choice. When `exhaustive`, some branch always runs, so what every branch assigned is
     /// assigned after it.
     case endChoice(exhaustive: Bool)
+    /// A partial a custom node renders, as `render` renders one.
+    case renderPartial(CustomPartial)
+    /// The end of the partial of the last ``renderPartial(_:)``.
+    case leavePartial
 }
