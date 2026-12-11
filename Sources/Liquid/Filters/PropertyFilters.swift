@@ -6,22 +6,23 @@
 enum PropertyFilters {
     static let all: [Filter] = [whereFilter, reject, has, find, findIndex]
 
-    static let whereFilter = FilterBuilder.make("where", required: 1, optional: 1) { input, run in
+    static let whereFilter = FilterBuilder.make("where", required: 1, optional: 1, readsProperties: true) {
+        input, run in
         try selecting(input, run, keepMatches: true)
     }
 
-    static let reject = FilterBuilder.make("reject", required: 1, optional: 1) { input, run in
+    static let reject = FilterBuilder.make("reject", required: 1, optional: 1, readsProperties: true) { input, run in
         try selecting(input, run, keepMatches: false)
     }
 
-    static let has = FilterBuilder.make("has", required: 1, optional: 1) { input, run in
+    static let has = FilterBuilder.make("has", required: 1, optional: 1, readsProperties: true) { input, run in
         guard let index = try firstMatch(input, run) else {
             return .null
         }
         return .bool(index >= 0)
     }
 
-    static let find = FilterBuilder.make("find", required: 1, optional: 1) { input, run in
+    static let find = FilterBuilder.make("find", required: 1, optional: 1, readsProperties: true) { input, run in
         let elements = try FilterValues.elements(input, run)
         guard let index = try firstMatch(in: elements, run), index >= 0 else {
             return .null
@@ -29,7 +30,8 @@ enum PropertyFilters {
         return elements[index]
     }
 
-    static let findIndex = FilterBuilder.make("find_index", required: 1, optional: 1) { input, run in
+    static let findIndex = FilterBuilder.make("find_index", required: 1, optional: 1, readsProperties: true) {
+        input, run in
         guard let index = try firstMatch(input, run), index >= 0 else {
             return .null
         }

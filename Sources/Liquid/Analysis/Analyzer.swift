@@ -183,20 +183,16 @@ struct Analyzer {
     }
 
     /// A read through the scope's `self` object as the read of the variable it reaches, as rendering reads it:
-    /// `self.title` and `self["title"]` read `title`, `self[key]` a variable whose name is computed. `self` read
-    /// whole or by an index stays as it is written, and so does every read once the template has set `self` itself,
-    /// which then hides the object. Analysis cannot tell whether a global named `self` hides it.
+    /// `self.title` and `self["title"]` read `title`, `self[key]` a variable whose name is computed, and
+    /// `self.self.title` the variable `self`, which only a global may hold here. `self` read whole or by an index
+    /// stays as it is written, and so does every read once the template has set `self` itself, which then hides the
+    /// object. Analysis cannot tell whether a global named `self` hides it.
     private func readingThroughSelf(_ lookup: VariableLookup) -> VariableLookup {
-        guard lookup.root == "self", !isSet("self") else {
+        let components = lookup.components
+        guard lookup.root == "self", components.count > 1, Self.namesVariable(components[1]), !isSet("self") else {
             return lookup
         }
-        var components = lookup.components[...]
-        while components.count > 1, components.first == .key("self"),
-            Self.namesVariable(components[components.startIndex + 1])
-        {
-            components.removeFirst()
-        }
-        return VariableLookup(Array(components))
+        return VariableLookup(Array(components.dropFirst()))
     }
 
     /// Whether a step read from `self` names a variable: a key does, and a computed key may; an index does not.

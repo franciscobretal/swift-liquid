@@ -53,6 +53,9 @@ public struct Filter: Sendable {
 
     /// The metered function of a standard filter; `nil` for a host's filter, charged by what it returns alone.
     package let metered: MeteredFunction?
+    /// Whether the filter is a standard filter that reads a property of the values it is given, as `map` and
+    /// `where` do, and so may read a variable through `self`.
+    let readsProperties: Bool
 
     /// Creates a filter that reads the render's ``FilterContext``.
     ///
@@ -74,8 +77,9 @@ public struct Filter: Sendable {
 
     /// Creates a filter that reports the work it does, for the standard filters. ``function`` runs it without the
     /// report.
-    package init(name: String, metered: @escaping MeteredFunction) {
+    package init(name: String, readsProperties: Bool = false, metered: @escaping MeteredFunction) {
         self.name = name
+        self.readsProperties = readsProperties
         self.function = { input, arguments, context in
             var work = 0
             return try metered(input, arguments, context, &work)
@@ -89,6 +93,7 @@ public struct Filter: Sendable {
         self.function = function
         self.isUndefined = isUndefined
         self.metered = nil
+        self.readsProperties = false
     }
 
     static func undefined(named name: String) -> Filter {

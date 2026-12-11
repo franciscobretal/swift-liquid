@@ -136,8 +136,9 @@ extension Renderer {
         }
         if call.binding != nil {
             // A nil value leaves an argument of the same name in place, as in Shopify; otherwise the alias is bound
-            // to nil, so that the partial reads nil rather than a global of the same name.
-            if value != .null || frame.variables[ByteKey(text: call.alias)] == nil {
+            // to nil, so that the partial reads nil rather than a global of the same name. `self` is left unbound,
+            // so that it stays the partial's `self` object, as in Shopify, which never binds a nil value.
+            if value != .null || (frame.variables[ByteKey(text: call.alias)] == nil && call.alias != "self") {
                 frame.variables[ByteKey(text: call.alias)] = value
             }
         }

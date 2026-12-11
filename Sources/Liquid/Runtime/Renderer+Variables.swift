@@ -31,13 +31,13 @@ extension Renderer {
         try find(Name(name)).map { try value(of: $0) } ?? .null
     }
 
-    /// Scopes from the innermost out, then the `increment` counters, then the globals, then, for `self`, the
-    /// scope's `self` object. In a scope, a variable comes before the loop object, so `{% for forloop in … %}` and a
+    /// Scopes from the innermost out, then the `increment` counters, then the globals, then, for `self` and unless
+    /// a key read from a `self` object asks, the scope's `self` object. In a scope, a variable comes before the loop object, so `{% for forloop in … %}` and a
     /// `render` argument named `forloop` win, as in Shopify, where they are set after it.
     ///
     /// Each scope searched is a hash lookup, so a read deep inside nested loops and partials costs in proportion to
     /// their depth, and scores so past ``freeScopes``.
-    mutating func find(_ name: Name) throws -> Reached? {
+    mutating func find(_ name: Name, fallingBackToSelf: Bool = true) throws -> Reached? {
         try chargeName(name, times: state.frames.count + Self.tablesPastScopes)
         let (found, searched) = state.frames.variable(named: name)
         try chargeSearch(of: searched)
@@ -48,7 +48,7 @@ extension Renderer {
             return .value(.int(counter))
         }
         guard let value = global(name) else {
-            return selfObject(for: name)
+            return fallingBackToSelf ? selfObject(for: name) : nil
         }
         // A global `self` of nil leaves `self` the scope's object, as Shopify's lookup treats nil as not found.
         if case .null = value, name.isSelf {
@@ -135,7 +135,7 @@ extension Renderer {
         if case .drop(let drop) = value {
             // The host's code runs for the key, so the call counts as a node does.
             try countNode()
-            if let selfDrop = drop.base as? SelfDrop {
+            if hasSelfObject, let selfDrop = drop.base as? SelfDrop {
                 return try lookup(key, inSelf: selfDrop)
             }
         }

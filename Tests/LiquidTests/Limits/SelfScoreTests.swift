@@ -50,6 +50,9 @@ struct SelfScoreTests {
             let outer = try score(source, partials: last("o.x"))
             let current = try score(source, partials: last("s.x"))
             #expect(outer - current == depth, "at depth \(depth)")
+            let outerByFilter = try score(source, partials: last("o | map: 'x'"))
+            let currentByFilter = try score(source, partials: last("s | map: 'x'"))
+            #expect(outerByFilter - currentByFilter == depth, "a filter at depth \(depth)")
         }
     }
 
@@ -62,7 +65,9 @@ struct SelfScoreTests {
         }
     }
 
-    @Test func aChainOfSelfIsAPathAndStopsAtTheScore() {
+    /// Every step of a path is scored before the path is read, so a long chain stops at the score even though its
+    /// second step, `self` read from a `self` object, already reads nothing.
+    @Test func aLongPathThroughSelfStopsAtTheScore() {
         let steps = String(repeating: ".self", count: 10_000)
         let error = Rendering.error(
             "{% for i in (1..1000000) %}{{ self\(steps).i }}{% endfor %}",

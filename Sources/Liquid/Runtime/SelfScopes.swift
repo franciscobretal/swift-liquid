@@ -1,11 +1,18 @@
-/// The scopes `self` objects read, as they stand when a standard filter is called, so that a filter reading a
-/// property of one, as `map` and `where` do, reads the variable of that name as the template would there.
+/// The scopes `self` objects read, as they stand when a standard filter that reads properties is called, so that a
+/// property of a `self` object, read by `map` or `where`, is the variable of that name as the template would read it
+/// there.
 ///
-/// The renderer builds one only for a render that has made a `self` object. It holds the scopes, the globals and
-/// the loops by reference, so building it copies none of them.
-final class SelfScopes: Sendable {
-    /// The scopes, outermost first, each with its `self` object.
-    let scopes: [SelfScope]
+/// The renderer binds one to ``current`` only around a call of a filter that reads properties, in a render that has
+/// made a `self` object; any other filter call, and every call in a render without one, binds nothing. It holds the
+/// scopes, the globals and the loops by reference, so making one copies none of them.
+struct SelfScopes: Sendable {
+    /// The scopes that hold a `self` object, bound around a standard filter call that may read through one.
+    @TaskLocal static var current: SelfScopes?
+
+    /// The scopes set aside by `render`, outermost first, as the renderer keeps them.
+    let outer: [SelfScope]
+    /// The current scope, when it has a `self` object.
+    let innermost: SelfScope?
     /// The render's globals.
     let globals: [String: LiquidValue]
     /// The globals by their bytes when some global's name is not ASCII, as the renderer looks them up then.
@@ -13,21 +20,14 @@ final class SelfScopes: Sendable {
     /// The loops being rendered, which a loop object in a scope refers to.
     let loops: [LoopState]
 
-    init(
-        scopes: [SelfScope], globals: [String: LiquidValue], globalsByBytes: [ByteKey: LiquidValue]?,
-        loops: [LoopState]
-    ) {
-        self.scopes = scopes
-        self.globals = globals
-        self.globalsByBytes = globalsByBytes
-        self.loops = loops
-    }
-
     /// The variable `key` in the scope of `drop`, or `nil` when there is none, scored to `budget` as the renderer
-    /// scores a variable read: the name hashed once per scope and table searched, a point per scope past the first
-    /// two, and a point per field of a loop object built whole.
+    /// scores a key read through `self`: a point per scope set aside that is searched to find the drop's, the name
+    /// hashed once per scope and table searched, a point per scope past the first two, and a point per field of a
+    /// loop object built whole.
+    ///
+    /// The variable `self`, when nothing holds it, is the drop itself, as Shopify's `SelfDrop#[]` reads it.
     func value(of key: String, in drop: SelfDrop, _ budget: WorkBudget) throws -> LiquidValue? {
-        guard let scope = scopes.last(where: { $0.drop === drop }) else {
+        guard let scope = try scope(of: drop, budget) else {
             return nil
         }
         let name = Name(key)
@@ -45,6 +45,17 @@ final class SelfScopes: Sendable {
         case nil:
             return global(name, orSelfOf: scope.drop)
         }
+    }
+
+    /// The scope `drop` reads: the current one, or one set aside, found by a search scored a point per scope it
+    /// passes, the whole list when the drop's scope has ended or belongs to another render.
+    private func scope(of drop: SelfDrop, _ budget: WorkBudget) throws -> SelfScope? {
+        if let innermost, innermost.drop === drop {
+            return innermost
+        }
+        let position = outer.lastIndex { $0.drop === drop }
+        try budget.step(reading: (outer.count - (position ?? 0)) * LiquidValue.textBytesPerPoint)
+        return position.map { outer[$0] }
     }
 
     /// The global `name`, matched by its bytes as the renderer matches it, or for `self`, when no global holds a

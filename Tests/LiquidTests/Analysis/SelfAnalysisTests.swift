@@ -14,7 +14,7 @@ struct SelfAnalysisTests {
 
     @Test func aKeyKnownWhenParsingReadsTheVariableOfThatName() throws {
         #expect(try globals("{{ self.product.title }}{{ self['article'] }}") == ["product.title", "article"])
-        #expect(try globals("{{ self.self['blog'].posts[0] }}") == ["blog.posts[0]"])
+        #expect(try globals("{{ self.self['blog'].posts[0] }}") == ["self.blog.posts[0]"])
         #expect(try globals("{{ self.size }}{{ self.first.title }}") == ["size", "first.title"])
         #expect(
             try globals("{% if self.user.admin %}{% endif %}{% for p in self.products %}{% endfor %}") == [

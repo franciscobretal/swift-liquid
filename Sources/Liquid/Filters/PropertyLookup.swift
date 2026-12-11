@@ -27,8 +27,8 @@ enum PropertyLookup {
             let key = try dropKey(property, run)
             try run.budget.step(reading: key.utf8.count)
             try run.readDrop()
-            if let scopes = run.context.selfScopes, let selfDrop = drop.base as? SelfDrop {
-                return try scopes.value(of: key, in: selfDrop, run.budget) ?? .null
+            if let selfDrop = drop.base as? SelfDrop {
+                return try SelfScopes.current?.value(of: key, in: selfDrop, run.budget) ?? .null
             }
             return drop.base.value(for: key) ?? .null
         case .string(let text), .safe(let text): return try substring(of: text, at: property, run)

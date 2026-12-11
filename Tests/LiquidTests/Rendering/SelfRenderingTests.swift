@@ -23,7 +23,7 @@ struct SelfRenderingTests {
         ("{{ self['product'].tags[1] }}", "b"), ("{{ self.product.tags.size }}", "2"), ("{{ self.missing }}", ""),
         ("{{ self[0] }}", ""), ("{{ self[1.5] }}", ""), ("{{ self[nothing] }}", ""),
         ("{{ self[self['key']].title }}", "Shoes"),
-        ("{{ product[self['article']] }}", ""), ("{{ self.self.self.article }}", "Hello"),
+        ("{{ product[self['article']] }}", ""), ("{{ self.self.self.article }}", ""),
         ("{{ ['self'].article }}", "Hello"),
         ("{% assign k = 'article' %}{{ self[k] }}", "Hello"), ("{{ self.nothing }}", ""),
     ])
@@ -180,11 +180,53 @@ struct SelfRenderingTests {
             "show": "{% increment n %}{{ outer.n }}|{{ outer.article }}|{{ outer.self.n }}|{{ outer.missing }}"
         ]
         let source = "{% increment n %}{% increment n %}{% render 'show', outer: self %}"
-        #expect(try render(source, partials: partials) == "0102|Hello|2|")
-        let globalSelf = ["show": "{{ outer.self }}"]
+        #expect(try render(source, partials: partials) == "0102|Hello||")
+        let globalSelf = ["show": "{{ outer.self }}|{{ outer['self'] }}|{{ outer.self.article }}"]
         #expect(
-            try render("{% render 'show', outer: self %}", ["self": .null], partials: globalSelf) == "Liquid::SelfDrop")
-        #expect(try render("{% render 'show', outer: self %}", [:], partials: globalSelf) == "Liquid::SelfDrop")
+            try render("{% render 'show', outer: self %}", ["self": .null, "article": "A"], partials: globalSelf)
+                == "Liquid::SelfDrop|Liquid::SelfDrop|A")
+        #expect(try render("{% render 'show', outer: self %}", [:], partials: globalSelf) == "||")
+        let assigned = "{% assign s = self %}{% assign self = 'mine' %}{% render 'show', outer: s %}"
+        #expect(try render(assigned, partials: globalSelf) == "mine|mine|")
+    }
+
+    /// As in Shopify, where a path step asks the object whether it has the key first: `self` read from a `self`
+    /// object is the variable `self`, which reads nothing unless something holds it, and the object only when a
+    /// global of nil does.
+    @Test func selfReadFromSelfIsTheVariableSelf() throws {
+        #expect(try render("{{ self.self.article }}|{{ self['self'] }}|{{ self.self }}") == "||")
+        #expect(
+            try render("{{ self.self.article }}|{{ self['self'] }}", ["self": .null, "article": "A"])
+                == "A|Liquid::SelfDrop")
+        #expect(
+            try render("{% assign s = self %}{% assign self = 'mine' %}{{ s.self }}|{{ s['self'] }}") == "mine|mine")
+        #expect(try render("{% assign s = self %}{% increment self %}{{ s.self }}") == "01")
+        #expect(try render("{{ self | map: 'self' | first | map: 'article' | join }}") == "Hello")
+        let error = thrownLiquidError { try render("{{ self.self }}", undefined: .strict) }
+        #expect(error?.kind == .undefinedVariable)
+        #expect(error?.message == "undefined variable self.self")
+    }
+
+    @Test func aTablerowsVariablesAreReadThroughSelf() throws {
+        let source =
+            "{% tablerow p in products cols: 1 %}{{ self.p.title }}{{ self.tablerowloop.col }}{{ self | map: 'tablerowloop' | map: 'row' | join }}{% endtablerow %}"
+        #expect(
+            try render(source)
+                == "<tr class=\"row1\">\n<td class=\"col1\">A11</td></tr>\n<tr class=\"row2\"><td class=\"col1\">B12</td></tr>\n"
+        )
+    }
+
+    @Test func aNilBoundAsSelfLeavesThePartialsSelfObject() throws {
+        let partials = ["p": "[{{ self }}]"]
+        #expect(try render("{% render 'p' with nil as self %}", partials: partials) == "[Liquid::SelfDrop]")
+        #expect(try render("{% render 'p' with nothing as self %}", partials: partials) == "[Liquid::SelfDrop]")
+        #expect(try render("{% render 'p' with 'set' as self %}", partials: partials) == "[set]")
+        #expect(try render("{% render 'p' with nil as other %}", partials: ["p": "[{{ other }}]"]) == "[]")
+    }
+
+    @Test func aCustomTagReadsVariablesByNameThroughSelf() throws {
+        let source = "{% assign title = 'quiet' %}{% loud self[name] %}|{% loud self | map: 'title' | first %}"
+        #expect(try ExtensionTesting.render(source, ["name": "title"]) == "QUIET|QUIET")
     }
 
     @Test func includeSharesTheCallersSelf() throws {

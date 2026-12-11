@@ -93,12 +93,25 @@ extension Renderer {
         guard let metered = filter.metered else {
             return try filter.function(input, arguments, state.filterContext)
         }
+        guard !filter.readsProperties || !hasSelfObject else {
+            return try runReadingSelf(metered, input, arguments, work: &work)
+        }
         var context = state.filterContext
         context.allowance = ScoreAllowance(remainingScore: state.remainingScore, deadline: state.deadline)
-        if let scopes = selfScopesForFilters() {
-            context.selfScopes = scopes
-        }
         return try metered(input, arguments, context, &work)
+    }
+
+    /// Runs a standard filter that reads properties in a render that has a `self` object, with the scopes `self`
+    /// objects read bound for the call, so that a property of one reads a variable.
+    @inline(never)
+    private mutating func runReadingSelf(
+        _ metered: Filter.MeteredFunction, _ input: LiquidValue, _ arguments: FilterArguments, work: inout Int
+    ) throws -> LiquidValue {
+        var context = state.filterContext
+        context.allowance = ScoreAllowance(remainingScore: state.remainingScore, deadline: state.deadline)
+        return try SelfScopes.$current.withValue(selfScopes()) {
+            try metered(input, arguments, context, &work)
+        }
     }
 
     private mutating func arguments(of call: FilterCall) throws -> FilterArguments {
