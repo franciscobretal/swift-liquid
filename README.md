@@ -12,29 +12,7 @@
 
 </div>
 
-> [!NOTE]
-> **Status: 0.1.** The engine is complete for Shopify Liquid 5: every standard tag and filter, partials, HTML escaping, the three syntax modes, every limit, the extension API and template analysis. Before 1.0, a minor version may change the public API; the [changelog](CHANGELOG.md) says when one does.
-
-## Contents
-
-- [At a glance](#at-a-glance)
-- [Why swift-liquid](#why-swift-liquid)
-- [Installation](#installation)
-- [Quick start](#quick-start)
-- [Rendering untrusted templates](#rendering-untrusted-templates)
-- [Errors and locations](#errors-and-locations)
-- [Syntax modes](#syntax-modes)
-- [Data](#data)
-- [Filters](#filters)
-- [Extending](#extending)
-- [Analysis](#analysis)
-- [Compatibility](#compatibility)
-- [Performance](#performance)
-- [Requirements](#requirements) · [Documentation](#documentation) · [Roadmap](#roadmap) · [Contributing](#contributing) · [Security](#security) · [License](#license)
-
-## At a glance
-
-Parse a template once, then render it as many times as you need, from any number of tasks:
+swift-liquid parses and renders Liquid templates as Shopify Liquid 5 does, in pure Swift with no dependencies. It is built for one hard case: rendering templates written by other people, inside a long-running process. Whatever the template, a render ends with output or an error, within limits that are on by default; it does not hang, crash or exhaust memory or the stack.
 
 ```swift
 import Liquid
@@ -45,20 +23,18 @@ let output = try template.render(["author": ["name": "Ada"]])
 // Hello, Ada.
 ```
 
-Parsing checks the whole template and reports every problem with its location, so a template is checked once, when it is saved, not each time it renders.
+**[Documentation](https://franciscobretal.com/swift-liquid/documentation/liquid/)** · [Changelog](CHANGELOG.md) · [Benchmarks](Benchmarks/README.md)
 
-## Why swift-liquid
+## Features
 
-| | |
-|---|---|
-| **Bounded by default** | Every limit is on without configuration: source size, nesting, loop iterations, work done, output size, memory built by `assign` and `capture`, partial depth and time. A template that goes over one fails with an error. Whatever the template, and whatever cyclic or oversized values the application passes in, a render ends with output or an error, within the limits; it does not hang, crash or exhaust the process's stack. |
-| **Errors you can act on** | Every error and warning carries a kind, a message and a location (template, line, column, byte offset). Where Shopify reports the same problem, the message uses Shopify's wording. |
-| **Shopify-compatible** | The target is Shopify Liquid 5, measured by the [Golden Liquid](https://github.com/jg-rp/golden-liquid) suite and Shopify's [liquid-spec](https://github.com/Shopify/liquid-spec). Every case that does not pass is listed with its reason. |
-| **Safe output** | HTML escaping of every `{{ }}` is the default, with a `.safe` value for HTML you have already sanitized. |
-| **Extensible** | Custom filters, tags, blocks, drops and partial sources, with names checked when the environment is built, and every custom tag held to the same limits as the standard ones. |
-| **Inspectable** | `analyze` lists the variables, filters, tags and partials a template uses, following its partials, before it ever renders, and a visitor walks the syntax tree for checks of your own. |
-| **Built for concurrency** | `Environment` and `Template` are immutable and `Sendable`. Parse once, share the template, use it from any task. |
-| **No dependencies** | One module, Swift 6 language mode, strict concurrency, Linux and Apple platforms. |
+- **Bounded by default.** Source size, nesting, loop iterations, work done, output size, memory and time each have a limit that is on without configuration.
+- **Shopify-compatible.** Every standard tag and all 61 standard filters of Shopify Liquid 5, measured by the [Golden Liquid](https://github.com/jg-rp/golden-liquid) suite and Shopify's [liquid-spec](https://github.com/Shopify/liquid-spec).
+- **Errors you can act on.** Every error and warning has a kind, a message and a location: template, line, column and byte offset.
+- **Safe output.** Every `{{ }}` is HTML-escaped by default, with a `.safe` value for HTML you have already sanitized.
+- **Extensible.** Custom filters, tags, blocks, drops and partial sources, each held to the same limits as the standard ones.
+- **Inspectable.** `analyze` lists the variables, filters, tags and partials a template uses, before it ever renders.
+- **Built for concurrency.** `Environment` and `Template` are immutable and `Sendable`: parse once, render from any task.
+- **No dependencies.** One module, Swift 6 language mode, strict concurrency, Linux and Apple platforms.
 
 ## Installation
 
@@ -76,11 +52,11 @@ targets: [
 ]
 ```
 
-Then `import Liquid`. The package has no dependencies of its own.
+Then `import Liquid`.
 
 ## Quick start
 
-Build one `Environment` per configuration and share it. Parse each template once and keep the `Template`: it is immutable, so it can be cached and used from any task.
+Build one `Environment` per configuration and share it. Parse each template once and keep the `Template`: it is immutable, so it can be cached and rendered from any task.
 
 ```swift
 import Liquid
@@ -108,7 +84,7 @@ do {
 }
 ```
 
-`render` is synchronous and bounded by every limit below. To build one response from several renders, append to an `OutputBuffer` with `render(_:into:)`; to change the limits or set a deadline for one render, pass `RenderOptions`:
+Parsing checks the whole template, so a problem is reported once, when a template is saved, not each time it renders. [Getting started](https://franciscobretal.com/swift-liquid/documentation/liquid/gettingstarted) and [Rendering](https://franciscobretal.com/swift-liquid/documentation/liquid/rendering) cover the rest: scopes, missing variables, and settings for a single render, such as a deadline:
 
 ```swift
 let options = RenderOptions(deadline: .now + .milliseconds(100))
@@ -116,13 +92,9 @@ let preview = try environment.parse("<h1>{{ post.title }}</h1>", name: "preview"
 let html = try preview.render(["post": ["title": "Draft"]], options: options)
 ```
 
-Partials come from a `PartialSource` you give the environment: `{% render 'name' %}` renders one in a scope of its own, and `{% include 'name' %}`, deprecated in Shopify, shares the caller's scope unless you turn it off with `allowsInclude: false`.
+## Limits and security
 
-Every environment has Shopify's standard filters, so `{{ post.title | upcase }}` parses in strict mode; a filter the environment does not define is an error when the template is parsed, not when it is shown.
-
-## Rendering untrusted templates
-
-swift-liquid is built for templates written by people you do not fully trust. Every limit has a default, and you lower or raise them in `LiquidLimits`:
+Every limit has a default, and you lower or raise them in `LiquidLimits`:
 
 ```swift
 var limits = LiquidLimits.default
@@ -145,11 +117,13 @@ let environment = Environment(limits: limits)
 | `maxAssignBytes` | 8 MiB | all `assign` and `capture` values of one render, added up; each filter result | when rendering, before the value is stored |
 | `maxRenderDuration` | 5 seconds | wall-clock time of one render, and of one analysis | when rendering, as the render score grows, every 64 loop iterations, after loading a partial, and within long filter calls |
 
-`maxParseDepth` is clamped to `LiquidLimits.maxSafeParseDepth` (128), the depth at which parsing and freeing a template fit in a 512 KiB thread stack; rendering bounds how deeply partials and their blocks nest in the same way. Rendering at that bound fits 512 KiB in release builds; a debug build needs a 1 MiB stack. Going over a limit throws a `LiquidError` whose kind is `.limitExceeded(_:)`, naming the limit, located where the template reached it.
+Going over a limit throws a `LiquidError` whose kind is `.limitExceeded(_:)`, naming the limit and where the template reached it. [Bounding templates](https://franciscobretal.com/swift-liquid/documentation/liquid/boundingtemplates) explains each limit and how to choose it, and [Security](https://franciscobretal.com/swift-liquid/documentation/liquid/security) states the threat model: what a template cannot do, and what stays your application's job.
 
-## Errors and locations
+The library has no forced unwraps, `fatalError`, `precondition` or unsafe APIs. Its parser, renderer, JSON reader, analysis and filters are fuzzed with libFuzzer, and its tests run under the address, thread and undefined-behaviour sanitizers.
 
-Parsing fails with a `LiquidError`: a `kind` to match on, a `message`, and a `location` with the template name, line, column and byte offset.
+## Errors and syntax modes
+
+A `LiquidError` has a `kind` to match on, a `message`, and a `location` with the template name, line, column and byte offset:
 
 ```swift
 do {
@@ -160,53 +134,11 @@ do {
 }
 ```
 
-| Kind | Raised when |
-|---|---|
-| `.syntax` | the template is not valid Liquid |
-| `.undefinedFilter` | a filter the environment does not define, in strict mode |
-| `.limitExceeded(_:)` | a limit was breached; the payload names which |
-| `.argument` | a value cannot be used: a custom tag whose name is taken, or, while rendering, a value a tag or filter cannot use, with Shopify's message where it has one: `wrong number of arguments (given 1, expected 2)` |
-| `.undefinedVariable` | a missing variable was read, with `undefined: .strict` |
-| `.render` | rendering failed for another reason, such as a missing partial, a filter dividing by zero, or an error thrown by your own filter |
+Parsing is strict by default: malformed markup and unknown filters are errors. `Environment(syntax: .warn)` recovers as Shopify's lax parser does and records each problem in `Template.warnings`; `.lax` recovers silently. See [Errors and locations](https://franciscobretal.com/swift-liquid/documentation/liquid/errorsandlocations) and [Syntax modes](https://franciscobretal.com/swift-liquid/documentation/liquid/syntaxmodes).
 
-Messages that Shopify also produces use Shopify's wording and are kept stable. Other messages may be reworded, so match on `kind`, not on `message`.
+## Values
 
-## Syntax modes
-
-| Mode | Malformed markup | Unknown filter | Use it for |
-|---|---|---|---|
-| `.strict` *(default)* | error | error | templates you accept from others: problems surface when the template is saved, not when it is shown |
-| `.warn` | recovered as Shopify's lax parser recovers it, and recorded | kept, and recorded | moving templates written for Shopify, while you fix what it reports |
-| `.lax` | recovered silently | kept | exact Shopify behaviour |
-
-In `.warn` mode, `Template.warnings` holds the first 100 problems, each a `LiquidError` with its location; `omittedWarningCount` counts the rest, so a hostile template cannot make the parser store one warning per tag.
-
-```swift
-let environment = Environment(syntax: .warn)
-let template = try environment.parse("{{ post.title post.author }}", name: "post")
-
-for warning in template.warnings {
-    print(warning)
-    // Liquid syntax error (post:1:15): Expected the end of the markup but found 'post'
-}
-```
-
-## Data
-
-Templates read `LiquidValue`s: `nil`, booleans, integers, doubles, strings, arrays, insertion-ordered objects, ranges, HTML marked safe, and *drops* (your own objects, read key by key). Swift literals build them directly:
-
-```swift
-let globals: [String: LiquidValue] = [
-    "post": [
-        "title": "Parsing Liquid in Swift",
-        "tags": ["swift", "liquid"],
-        "word_count": 1_200,
-        "draft": false,
-    ]
-]
-```
-
-`LiquidValue(json:)` reads JSON into values, from UTF-8 bytes or a `String`, and keeps every object's keys in the document's order, as Ruby's hashes do, so `for` loops over objects, `first` and printed objects match Shopify's output. Numbers and repeated keys are read as Ruby reads them; the grammar is strict RFC 8259. Reading never recurses, takes linear time, and caps nesting at 128 levels, a cap a host may lower but not raise. A template's globals are a dictionary, so unwrap a document's top-level object into it:
+Templates read `LiquidValue`s: `nil`, booleans, integers, doubles, strings, arrays, insertion-ordered objects, ranges, HTML marked safe, and *drops*, your own objects read key by key. Swift literals build them directly, and `LiquidValue(json:)` reads JSON keeping every object's keys in the document's order, as Shopify's Ruby does:
 
 ```swift
 import Liquid
@@ -222,33 +154,17 @@ let html = try Environment().parse("{{ post.title }}: {{ post.tags | join: ', ' 
 // html == "Hello: swift, liquid"
 ```
 
-A malformed document throws `LiquidJSONError` with the byte offset, line and column of the problem. `LiquidValue` is also `Decodable`, for data that already goes through `JSONDecoder`, though `JSONDecoder` does not keep the order of an object's keys; `decoder.userInfo.liquidMaxDecodingDepth` lowers its nesting cap.
+`LiquidValue` is also `Decodable`. See [Working with values](https://franciscobretal.com/swift-liquid/documentation/liquid/workingwithvalues).
 
-## Filters
+## Partials and escaping
 
-Every environment defines the 61 standard filters of Shopify Liquid 5: text (`append`, `capitalize`, `replace`, `split`, `truncate`, …), HTML and URL (`escape`, `strip_html`, `url_encode`, `base64_encode`, …), arrays (`where`, `map`, `sort`, `uniq`, `sum`, …), math (`plus`, `divided_by`, `round`, …), `default` and `date`. Each follows Shopify's Ruby, with its defaults and its error messages, and passes every Golden Liquid filter case; the few deliberate differences are listed in the [Filters](https://franciscobretal.com/swift-liquid/documentation/liquid/filters) article.
+`{% render 'name' %}` renders a partial in a scope of its own, and `{% include 'name' %}` shares the caller's scope. Partials come from a `PartialSource` you give the environment, so the library never touches the file system. See [Partials](https://franciscobretal.com/swift-liquid/documentation/liquid/partials).
 
-They are built for input you do not control:
+Every `{{ }}` output is HTML-escaped unless its value is `.safe`; the escaping filters return safe HTML, so nothing is escaped twice. `Environment(outputEscaping: .none)` turns escaping off. See [Escaping](https://franciscobretal.com/swift-liquid/documentation/liquid/escaping).
 
-- Every string or array a filter builds is checked against `maxAssignBytes` before it is allocated, and a range is never expanded past it.
-- Integer arithmetic is checked: overflow and division by zero are errors, never a crash or a wrong number.
-- No filter uses regular expressions, and every search is linear, whatever the pattern.
-- Under HTML escaping, no plain text comes out unescaped and safe HTML is not escaped twice: `escape` returns `.safe` HTML, `append`, `prepend`, `join` and `newline_to_br` escape the plain text they join to safe HTML, and filters that could rewrite markup, such as `replace` or `truncate`, return plain text that output escapes whole.
+## Filters and extending
 
-Dates need no Foundation and no time zone database. `"now"` is the moment you pass in `RenderOptions`, or the moment the render started, and dates are shown at the UTC offset you pass, or the one a date string names. A filter can be called directly with the context a render would give it:
-
-```swift
-let date = Environment().filters["date"]
-let context = FilterContext(now: 1_700_000_000, utcOffset: 3600)
-let stamp = try date?.function("now", FilterArguments(positional: ["%b %-d, %Y %H:%M"]), context)
-// "Nov 14, 2023 23:13"
-```
-
-The *Filters* article of the documentation lists every filter with its arguments and errors, the date forms that are read, and the few behaviours that differ from Shopify.
-
-## Extending
-
-Filters are values you add to an environment. The parser resolves them, and rendering calls them with their input and arguments.
+Every environment has Shopify's 61 standard filters, each with Shopify's arguments, results and error messages; [Filters](https://franciscobretal.com/swift-liquid/documentation/liquid/filters) lists them. Add your own by passing them to the environment:
 
 ```swift
 let excerpt = Filter(name: "excerpt") { input, _ in
@@ -264,45 +180,11 @@ let html = try template.render(["post": ["body": "A short body"]])
 // <p>A short body</p>
 ```
 
-A filter that needs the render's limits, the moment and UTC offset to work with dates, or values you pass per render in `RenderOptions(registers:)`, takes a third parameter, a `FilterContext`. A filter with a standard filter's name replaces it, as Shopify allows.
-
-A custom tag reads its markup with a `TagParser`, the same reader the standard tags use, and returns a node that renders through a `RenderContext`:
-
-```swift
-struct ShoutTag: LiquidTag {
-    static let name = "shout"
-
-    static func parse(_ parser: inout TagParser) throws -> any LiquidNode {
-        ShoutNode(value: try parser.parseFilteredExpressionToEnd())
-    }
-}
-```
-
-```swift
-struct ShoutNode: LiquidNode {
-    let value: LiquidExpression
-
-    func render(into context: inout RenderContext) throws {
-        guard case .string(let text) = try context.evaluate(value) else {
-            return
-        }
-        try context.write(.string(text.uppercased()))
-    }
-}
-```
-
-```swift
-let environment = try Environment(tags: [ShoutTag.self])
-let template = try environment.parse("{% shout product.title | append: '!' %}")
-let output = try template.render(["product": ["title": "Hat"]])
-// output == "HAT!"
-```
-
-A `LiquidBlock` is a tag with a body, `{% repeat 3 %}…{% else %}…{% endrepeat %}`, whose node renders its bodies as often as it needs. Everything a node does through its context counts against the render's limits: the output size, the render score, the deadline, loop iterations, assignments and nesting, so a template cannot use your tags to escape them. A tag whose name is taken, by a standard tag or another of yours, is an error when the environment is built. Drops (`LiquidDrop`) and partial sources (`PartialSource`) complete the extension points; the [Extending](https://franciscobretal.com/swift-liquid/documentation/liquid/extending) article of the documentation covers all five.
+Custom tags and blocks read their markup with the same parser the standard tags use, and render through a context that counts everything they do against the render's limits. [Extending](https://franciscobretal.com/swift-liquid/documentation/liquid/extending) covers filters, tags, blocks, drops and partial sources.
 
 ## Analysis
 
-`analyze` reads a template without rendering it: the variables it reads, split into globals, which may read the host's data, and locals the template has certainly set itself (with Shopify's scoping for `assign`, loops, `render` and `include`), the filters and tags it uses, and every partial with its arguments. Following partials loads them from the partial source and analyses them where they render, within the environment's limits:
+`analyze` reads a template without rendering it: the variables it reads, split into globals, which may read your data, and locals the template has set itself; the filters and tags it uses; and every partial with its arguments.
 
 ```swift
 struct Snippets: PartialSource {
@@ -326,77 +208,48 @@ let filters = report.filters.map(\.name)
 // filters == ["escape"]
 ```
 
-A partial that cannot be followed is listed in `report.problems` rather than thrown. Custom tags take part with no extra code, and a `TemplateVisitor` walks the syntax tree for checks of your own; the [Analysis](https://franciscobretal.com/swift-liquid/documentation/liquid/analysis) article of the documentation covers both.
+A `TemplateVisitor` walks the syntax tree for checks of your own. See [Analysis](https://franciscobretal.com/swift-liquid/documentation/liquid/analysis).
 
-## Compatibility
+## Shopify compatibility
 
-The target is **Shopify Liquid 5**. Conformance is measured by two suites, vendored in `Tests/ConformanceTests`, whose runner renders every case with Shopify's behaviour: each valid template must render Shopify's output, and each invalid one must fail, when parsed or when rendered.
+The target is **Shopify Liquid 5**. Two suites, vendored in `Tests/ConformanceTests`, render every case with Shopify's behaviour:
 
-- [Golden Liquid](https://github.com/jg-rp/golden-liquid): all 1,132 cases that apply pass; the other 2 are for a stricter mode Shopify added after 5.10.
-- Shopify's [liquid-spec](https://github.com/Shopify/liquid-spec), converted to JSON by `scripts/convert-liquid-spec` at a pinned commit: 2,709 of the 2,754 runs that apply pass. Cases that need Ruby's own test objects or data JSON cannot hold, inline errors, strict2 or Shopify's platform are left out by category; the [Shopify Compatibility](https://franciscobretal.com/swift-liquid/documentation/liquid/shopifycompatibility) article counts them.
+- [Golden Liquid](https://github.com/jg-rp/golden-liquid): all 1,132 cases that apply pass.
+- Shopify's [liquid-spec](https://github.com/Shopify/liquid-spec): 2,709 of the 2,754 runs that apply pass.
 
-Every case that runs and does not pass is listed in [`skip-list.json`](Tests/ConformanceTests/Resources/skip-list.json) with its reason: 31 for `self`, which is not implemented yet ([#20](https://github.com/franciscobretal/swift-liquid/issues/20)), 9 for an unknown filter, which strict mode rejects on purpose, and 5 others. A test fails when a listed case starts passing, so the list cannot go stale.
+Every case that does not pass is listed with its reason in [`skip-list.json`](Tests/ConformanceTests/Resources/skip-list.json): 31 for the `self` object, which is not supported ([#20](https://github.com/franciscobretal/swift-liquid/issues/20)), 9 for an unknown filter, which strict mode rejects on purpose, and 5 others.
 
-Two defaults differ from Shopify on purpose, because both fail safe for templates you did not write:
-
-| Setting | swift-liquid | Shopify |
-|---|---|---|
-| `syntax` | `.strict` | lax |
-| `outputEscaping` | `.html` | never escapes |
-
-Shopify's behaviour is one line away:
+Two defaults differ from Shopify on purpose, because both fail safe for templates you did not write: parsing is strict where Shopify's is lax, and output is HTML-escaped where Shopify never escapes. Shopify's behaviour is one line away:
 
 ```swift
 let environment = Environment(syntax: .lax, outputEscaping: .none)
 ```
 
+[Shopify compatibility](https://franciscobretal.com/swift-liquid/documentation/liquid/shopifycompatibility) lists every deliberate difference.
+
 ## Performance
 
-Templates are parsed once and rendered many times, so parsing and rendering are measured apart, on realistic workloads: a collection page of 1,000 products, nested loops, an escaped page of output, a layout with partials, deep lookups, chains of each group of filters, a 230 KB template, and decoding a 1.2 MB JSON catalog. [`Benchmarks/`](Benchmarks) is a package of its own, so the library keeps no dependencies; its [README](Benchmarks/README.md) explains how to run the benchmarks, compare a change with `main`, and update the baseline, and [compares swift-liquid with the other Liquid engines for Swift](Benchmarks/README.md#results).
+Templates are parsed once and rendered many times. On an Apple M4, a collection page of 1,000 products renders in 6.7 ms, and its template parses in 12 µs. On the same workloads, with each output checked to be the same byte for byte, swift-liquid renders 1.3 to 21 times faster than the other Liquid engines for Swift and parses about 3 times faster.
 
-A profiling pass took each render workload through a profiler and removed what did not need doing: run-time exclusivity checks on the renderer's state, hashing a name to find a loop variable, arithmetic and escaping that went through text. Rendering now executes 16 % to 58 % fewer instructions than before the pass, depending on the workload, with every limit and charge as it was: each workload's render score and output are the same, byte for byte.
-
-Every pull request is checked against a regression: allocation counts must stay within 1 % of the stored baseline, and no median render or parse time may be more than 25 % slower than on the base branch.
+[`Benchmarks/`](Benchmarks/README.md) has the workloads, the [full comparison](Benchmarks/README.md#results), and the regression guard that every pull request passes: allocation counts held to a stored baseline, and time compared with the base branch.
 
 ## Requirements
 
 | | |
 |---|---|
 | Swift | 6.0 or later |
-| Linux | Ubuntu 22.04 and later, and other distributions with a Swift toolchain |
+| Linux | any distribution with a Swift 6 toolchain; CI runs Swift 6.0 to 6.4 on Ubuntu 24.04 |
 | Apple | macOS 13, iOS 16, tvOS 16, watchOS 9 |
 
-## Documentation
-
-- **[API reference and guides](https://franciscobretal.com/swift-liquid/documentation/liquid/)**: the DocC documentation of `main`, with an article for each part of the library: getting started, rendering, partials, escaping, values, limits, security, errors, syntax modes, filters, extending, analysis and Shopify compatibility. The [Swift Package Index](https://swiftpackageindex.com/franciscobretal/swift-liquid/documentation) hosts it for each release. To build it yourself, run `scripts/docs`; the source is in `Sources/Liquid/Liquid.docc`.
-- [Changelog](CHANGELOG.md): what each release adds and changes.
-- [Architecture](ARCHITECTURE.md): the design, the limits, and the rules every change follows.
-
-## Roadmap
-
-| Milestone | Status |
-|---|---|
-| [1–2. Foundation, lexer, parser and AST](https://github.com/franciscobretal/swift-liquid/pull/1) | done |
-| [3. Renderer](https://github.com/franciscobretal/swift-liquid/issues/2) | done |
-| [4. Standard filters](https://github.com/franciscobretal/swift-liquid/issues/3) | done |
-| [5. Conformance](https://github.com/franciscobretal/swift-liquid/issues/4) | done: Golden Liquid and liquid-spec |
-| [6. Extension API](https://github.com/franciscobretal/swift-liquid/issues/5) | done |
-| [7. Static analysis](https://github.com/franciscobretal/swift-liquid/issues/6) | done |
-| [8. Hardening](https://github.com/franciscobretal/swift-liquid/issues/7) | done: coverage-guided fuzzing, sanitizers, limit torture tests and a security review |
-| [9. Performance](https://github.com/franciscobretal/swift-liquid/issues/8) | done: benchmarks, the regression guard, a comparison with the other engines and a profiling pass |
-| [10. 0.1 release](https://github.com/franciscobretal/swift-liquid/issues/9) | done: the documentation published, and 0.1.0 as the first tagged release |
-
-Every milestone to 0.1 is complete. Next: the `self` object ([#20](https://github.com/franciscobretal/swift-liquid/issues/20)), and whatever the [issues](https://github.com/franciscobretal/swift-liquid/issues) of the first users ask for.
+Before 1.0, a minor version may change the public API; the [changelog](CHANGELOG.md) says when one does.
 
 ## Contributing
 
-Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first; [ARCHITECTURE.md](ARCHITECTURE.md) has the rules every review checks.
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first; [ARCHITECTURE.md](ARCHITECTURE.md) has the design and the rules every review checks.
 
 ## Security
 
 A template that crashes the process, gets past a limit, or reads data it should not is a vulnerability. Report it privately as described in [SECURITY.md](SECURITY.md), never in a public issue.
-
-The threat model, what the library defends against and what stays the host's job, is in the [Security](https://franciscobretal.com/swift-liquid/documentation/liquid/security) article of the documentation. The parser, renderer, JSON reader, analysis and filters are fuzzed with libFuzzer (`scripts/fuzz`), and the tests run under the address and undefined-behaviour sanitizers, and under the thread sanitizer except for the suites that time renders.
 
 ## License
 
