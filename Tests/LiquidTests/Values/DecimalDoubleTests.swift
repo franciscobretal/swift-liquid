@@ -132,8 +132,9 @@ struct DecimalDoubleTests {
         #expect(nearest("1", -421) == 0)
         #expect(nearest("1", .min) == 0)
         #expect(nearest("12345678901234567890123", -500) == 0)
-        #expect(nearest("1", -310) == 1e-310)
-        #expect(nearest("12345678901234567890123", -333) == 1.2345678901233e-311)
+        // 1e-310 and 1.2345678901233e-311, by their bits: Linux toolchains reject subnormal literals.
+        #expect(nearest("1", -310) == Double(bitPattern: 0x1_2688_B70E_62B))
+        #expect(nearest("12345678901234567890123", -333) == Double(bitPattern: 0x245_CBAE_C7BA))
     }
 
     @Test func zeroKeepsItsSign() {
