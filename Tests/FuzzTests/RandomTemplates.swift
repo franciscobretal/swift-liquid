@@ -14,7 +14,7 @@ enum RandomTemplates {
         "include",
         "with", "as", "ifchanged", "endifchanged", "upcase", "nope", "empty", "blank", "nil", "true", "é", "\u{0}", "{",
         "}",
-        "%", "-", "[", "]", "'", "\"", "@", "\t",
+        "%", "-", "[", "]", "'", "\"", "@", "\t", "self",
     ]
 
     static func template(_ generator: inout SplitMix64, length: Int) -> String {

@@ -14,6 +14,7 @@ struct RendererFuzzTests {
     private static let partials = Rendering.Partials([
         "p": "{% for x in b.c %}{{ x }}{% render 'q', a: x %}{% endfor %}", "q": "{{ a }}{% include 'p' %}",
         "s": "{% cycle 'x', 'y' %}{% increment k %}{% render 's' %}",
+        "t": "{% assign a = self %}{{ o.a }}{{ o[b] | size }}{{ o | map: 'b' | join }}{% render 't', o: self %}",
     ])
 
     private static let pieces =
@@ -26,7 +27,9 @@ struct RendererFuzzTests {
             " cols: 2.5", "{% for i in (9223372036854775807..9223372036854775807) offset: 1 %}{{ i }}{% endfor %}",
             "{% tablerow i in (1..9223372036854775807) offset: 9223372036854775807 %}{% endtablerow %}",
             "c.parent", "c.child", "{{ c }}", "{% if c == c %}{% endif %}", "{% if 'x' contains c %}{% endif %}",
-            "{% cycle c: 1 %}", "{% render 's' %}",
+            "{% cycle c: 1 %}", "{% render 's' %}", "self", "self[a]", "self.b.c", "{{ self }}",
+            "{% assign s = self %}", "s.a", "{% render 't', o: self %}", "{% include 'q', o: s %}", "| map: 'a'",
+            "{% if self == s %}{% endif %}",
         ]
 
     private static func randomTemplate(_ generator: inout SplitMix64) -> String {
@@ -95,6 +98,7 @@ struct RendererFuzzTests {
             "{% case a %}{% when 1, 2 or 3 %}{% render 'p' with a as y, k: 1 %}{% else %}{{ b[0] }}{% endcase %}",
             "{% tablerow i in (1..a) cols: 2 %}{% ifchanged %}{{ i }}{% endifchanged %}{% increment k %}{% endtablerow %}",
             "{% capture c %}{% for i in b offset: continue %}{{ forloop.parentloop }}{% break %}{% endfor %}{% endcapture %}{{ c }}",
+            "{% assign s = self %}{% for a in b %}{{ self[a] }}{{ s | where: 'a' | map: 'b' }}{% render 't', o: s %}{% endfor %}",
         ]
         var generator = SplitMix64(seed: 0xBEEF)
         for _ in 0..<1_500 {

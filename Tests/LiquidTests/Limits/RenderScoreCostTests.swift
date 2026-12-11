@@ -261,6 +261,7 @@ struct RenderScoreCostTests {
     @Test(arguments: [
         "{{ o[k] }}", "{% if o contains k %}{% endif %}", "{{ list | map: k | size }}",
         "{{ list | where: k | size }}", "{% for x in (1..1) %}{% assign f = forloop %}{% endfor %}{{ f[k] }}",
+        "{{ self[k] }}", "{{ self | map: k | size }}",
     ])
     func keysScoreTheirText(template: String) throws {
         let object = LiquidValue.object(LiquidObject((0..<20).map { ("k\($0)", .int($0)) }))
