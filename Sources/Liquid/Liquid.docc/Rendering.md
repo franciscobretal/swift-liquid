@@ -24,6 +24,30 @@ Rendering is synchronous. A render does not wait for anything, so the data it re
 
 Globals are visible everywhere in the template and in its partials. `assign` and `capture` create variables visible from that point on, in the template and in the partials it renders with `include`. A loop variable, `forloop` and `tablerowloop` are visible only inside their loop. `increment` and `decrement` keep counters of their own, which start at 0, or at the value of a global integer of the same name, and do not change the variable that `assign` sets.
 
+### Variables read by name: self
+
+`self` is the scope as an object: a key read from it is the variable of that name, so a template can read a variable whose name it computes. `self.title` and `self['title']` read `title`, and `self[name]` the variable named by `name`:
+
+```swift
+let environment = Environment()
+let template = try environment.parse(
+    "{% for name in page.sections %}<h2>{{ self[name].title }}</h2>{% endfor %}",
+    name: "page"
+)
+let html = try template.render([
+    "page": ["sections": ["intro", "contact"]],
+    "intro": ["title": "Welcome"],
+    "contact": ["title": "Write to us"],
+])
+// html == "<h2>Welcome</h2><h2>Write to us</h2>"
+```
+
+A key is read as the template would read the variable there and then: an assigned variable before a global, a loop variable inside its loop, a counter, then a global. `size`, `first` and `last` are variables like any other: `self.size` reads `size`. A key that is not a string reads nothing. `self` captured with `{% assign scope = self %}` keeps reading the scope it came from, as it stands when a key is read, so a variable assigned after the capture is there too.
+
+Each scope has one `self`, so two reads of it are equal, and `self` read in another scope is not. Partials follow their scope: `self` in a partial that `render` entered reads that partial's own scope, while a `self` the caller passes in as an argument keeps reading the caller's, and `include` shares the caller's `self`. Written out, `self` is `Liquid::SelfDrop`, the name of Shopify's class; it has no size and no elements, so `{{ self | size }}` is 0 and a loop over it renders its `else`. The standard filters that read a property of each value, such as `map`, `where` and `sort`, read a variable from it; a filter of your own receives a ``LiquidDrop`` that reads nothing.
+
+A variable, counter or global named `self` hides the object, as in Shopify: `{% assign self = page %}` makes `self.title` read `page.title`. A global `self` that is nil does not. A key read through `self` scores what reading the variable scores, plus a point for the step of the path and one for the drop read: `self.title` scores two points more than `title`. <doc:BoundingTemplates> lists every cost.
+
 ### Missing variables
 
 What reading a variable that does not exist does depends on ``Environment/undefined``. In ``UndefinedMode/lenient``, the default and Shopify's behaviour, it is `nil`: it writes nothing, and is false in a condition. In ``UndefinedMode/strict`` it throws ``LiquidError/Kind/undefinedVariable``, with the path that was read:
@@ -40,7 +64,7 @@ do {
 }
 ```
 
-The check applies wherever the template reads a variable: in output, in a condition, in a loop's collection and in a filter's arguments.
+The check applies wherever the template reads a variable: in output, in a condition, in a loop's collection and in a filter's arguments. A key read through `self` that names no variable fails the same way; `self` itself never does.
 
 ### Settings for one render
 

@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- **`self`**, as in Shopify Liquid 5.13: the scope as an object, so a template reads a variable whose name it computes, as `{{ self[name].title }}`. A key reads the variable of that name where `self` was read, as the scope stands at that moment; `render` gives its partial a `self` of its own, a `self` passed into a partial keeps reading its caller's scope, and `include` shares the caller's. A variable, counter or global named `self` hides it. Reads through it are scored as variable reads, and analysis lists them under the variable they reach. All 31 liquid-spec runs that use `self` now pass: 2,740 of the 2,754 that apply ([#20](https://github.com/franciscobretal/swift-liquid/issues/20)).
+
 ## [0.1.0] - 2026-12-11
 
 The first release: a Liquid template engine for Swift that follows Shopify Liquid 5 and is bounded for templates the application did not write. One module, `Liquid`, with no dependencies, for Swift 6.0 and later on Linux, macOS, iOS, tvOS and watchOS.

@@ -34,7 +34,7 @@ The source is asked once per name in each render, however many tags use the name
 
 ### render
 
-`render` gives the partial a scope of its own. It sees the globals and the arguments the tag passes, and nothing the caller assigned; what it assigns stays inside it. Its `cycle` positions, `ifchanged` memory and `offset: continue` positions start fresh, and what it changes in them stays inside it. Its `increment` and `decrement` counters are its own too, but a counter whose name is a global starts from the global's value, as an `increment` outside a partial does.
+`render` gives the partial a scope of its own. It sees the globals and the arguments the tag passes, and nothing the caller assigned; what it assigns stays inside it. Its `cycle` positions, `ifchanged` memory and `offset: continue` positions start fresh, and what it changes in them stays inside it. Its `increment` and `decrement` counters are its own too, but a counter whose name is a global starts from the global's value, as an `increment` outside a partial does. `self` in the partial reads the partial's own scope; a caller that wants the partial to read its variables by name passes its own `self` as an argument, such as `{% render 'card', page: self %}`, and `page.title` then reads the caller's `title` as it stands while the partial renders.
 
 | Form | The partial sees |
 |---|---|
@@ -47,7 +47,7 @@ A `break` or `continue` inside the partial ends only the partial. A partial rend
 
 ### include
 
-`include` renders the partial in the caller's scope, as if its text were pasted in: it reads and changes the caller's variables and counters, and a `break` inside it ends the caller's loop. Its name may be a variable, and with `with` or `for` and an array, it renders once per element.
+`include` renders the partial in the caller's scope, as if its text were pasted in: it reads and changes the caller's variables and counters, its `self` is the caller's, and a `break` inside it ends the caller's loop. Its name may be a variable, and with `with` or `for` and an array, it renders once per element.
 
 `include` is deprecated in Shopify Liquid, and sharing a scope makes partials harder to reason about. Disallow it with `allowsInclude`; a template that uses it then fails when it renders:
 
