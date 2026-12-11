@@ -6,15 +6,26 @@ enum FilterNumber: Equatable {
     /// Shopify's `Utils.to_number`: numbers as they are; a string like `-1.5` as a float, any other string by its
     /// leading integer (`"12px"` is 12, `"px"` is 0); anything else 0.
     ///
-    /// - Throws: ``FilterError/integerOverflow`` for a string whose leading integer does not fit an `Int`.
-    init(_ value: LiquidValue) throws {
+    /// A decimal of more than 19 digits is read by dividing whole numbers of hundreds of bits, which `budget` scores
+    /// before it happens, at ``longDecimalBytesPerByte`` times its length.
+    ///
+    /// - Throws: ``FilterError/integerOverflow`` for a string whose leading integer does not fit an `Int`, and a
+    ///   limit error when the render has no score left to read a long decimal.
+    init(_ value: LiquidValue, _ budget: WorkBudget) throws {
         switch value.resolvedForOutput {
         case .int(let number): self = .integer(number)
         case .double(let number): self = .float(number)
-        case .string(let text), .safe(let text): self = try Self.parse(text)
+        case .string(let text), .safe(let text): self = try Self.parse(text, budget)
         default: self = .integer(0)
         }
     }
+
+    /// The bytes of text a long decimal scores as, for each of its own: a point for every 4 bytes, 32 for one of 128
+    /// bytes, measured so that a loop that does nothing but read the longest ones spends the default score in a
+    /// fraction of a second.
+    static let longDecimalBytesPerByte = 8
+    /// The longest decimal that is read with machine words, and scores nothing: 19 digits, a sign and a point.
+    static let maxShortDecimalBytes = 21
 
     /// The result as a value: `.int` or `.double`.
     var value: LiquidValue {
@@ -40,16 +51,19 @@ enum FilterNumber: Equatable {
         }
     }
 
-    private static func parse(_ text: String) throws -> FilterNumber {
+    private static func parse(_ text: String, _ budget: WorkBudget) throws -> FilterNumber {
         let bytes = Array(RubyInteger.numericText(text).utf8)
         let trimmed = TextScanning.trimmed(bytes[...], ASCII.isWhitespace)
         // Whether the whole string is a decimal depends on bytes past the prefix, which are not read; a longer string
         // is read as its leading integer.
         let isWhole = text.utf8.count <= RubyInteger.maxNumericBytes
-        if isWhole, isDecimal(trimmed), let number = Double(String(decoding: trimmed, as: UTF8.self)) {
-            return .float(number)
+        guard isWhole, isDecimal(trimmed) else {
+            return .integer(try leadingInteger(bytes))
         }
-        return .integer(try leadingInteger(bytes))
+        if trimmed.count > maxShortDecimalBytes {
+            try budget.step(reading: trimmed.count * longDecimalBytesPerByte)
+        }
+        return .float(DecimalDouble.nearest(decimal: trimmed) ?? 0)
     }
 
     /// Whether `bytes` match Ruby's `/\A-?\d+\.\d+\z/`.

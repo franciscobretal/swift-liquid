@@ -38,7 +38,7 @@ One SwiftPM product, `Liquid`, one module, **no dependencies**. A single module 
 
 Tests: `Tests/LiquidTests` (unit, per component) and `Tests/ConformanceTests` (Golden Liquid and Shopify's liquid-spec, vendored at pinned commits with their licences, liquid-spec converted to JSON by `scripts/convert-liquid-spec`, and a `skip-list.json` of named cases and reasons). Benchmarks live in a separate package under `Benchmarks/` so the library itself never gains a dependency.
 
-## Public API (the shape every milestone builds towards)
+## Public API
 
 ```swift
 let environment = Environment(
@@ -81,7 +81,7 @@ public enum LiquidValue: Sendable, Hashable {
 }
 ```
 
-- `LiquidValue(json:maxDepth:)` reads JSON from UTF-8 bytes without Foundation, keeping each object's keys in document order as Ruby's hashes do, which `for` over an object, `first` and inspected output depend on. Numbers (`1` an `Int`, `1.0` a `Double`) and repeated keys (first position, last value) follow Ruby's `JSON.parse`; the grammar is strict RFC 8259, stricter than Ruby's gem. It keeps open containers on an explicit stack rather than recursing, checks `maxDepth` before each push, and throws `LiquidJSONError` with a byte offset, line and column.
+- `LiquidValue(json:maxDepth:)` reads JSON from UTF-8 bytes without Foundation and without the standard library's number parser, keeping each object's keys in document order as Ruby's hashes do, which `for` over an object, `first` and inspected output depend on. Numbers (`1` an `Int`, `1.0` a `Double`) and repeated keys (first position, last value) follow Ruby's `JSON.parse`; the grammar is strict RFC 8259, stricter than Ruby's gem. It keeps open containers on an explicit stack rather than recursing, checks `maxDepth` before each push, and throws `LiquidJSONError` with a byte offset, line and column.
 - `LiquidValue` is also `Decodable`, so a host can pass JSON through `JSONDecoder` at its edge (the library itself does not import Foundation for this); `JSONDecoder` does not keep key order. Decoding nests one call per level, so arrays and objects deeper than `LiquidValue.defaultMaxDecodingDepth` (128) fail with `DecodingError.dataCorrupted`; a host lowers the cap with `decoder.userInfo.liquidMaxDecodingDepth`.
 - `LiquidValue.maxSafeDecodingDepth` (128) is a ceiling on both, not a default: freeing, comparing, hashing and rendering a value recurse once per level, so a host may lower the cap but a higher one is lowered to it. At 128 levels all of them, and decoding, fit a 512 KiB thread stack in debug builds.
 - `LiquidRange` rather than `ClosedRange<Int>`: Liquid allows a range whose lower bound is above its upper bound (it iterates nothing), which `ClosedRange` traps on.
@@ -124,7 +124,7 @@ Every limit has a safe default and is checked where the work happens, never afte
 | `maxParseDepth` | 100, at most 128 | before each nested block or expression |
 | `maxPartialDepth` | 32 | on entering `render`/`include`, before the partial is loaded; a partial may render itself, as in Shopify |
 | `maxLoopIterations` | 1,000,000 | per iteration, total across the render |
-| `maxRenderScore` | 10,000,000 | one point per node evaluated, loop iteration, comparison, `when` value, filter call, drop key read and custom-tag context operation (Ruby's `render_score`), plus one per 32 bytes of text written, compared, searched or measured, per byte of partial source parsed, per element an array filter walks, per step of a variable path, per partial argument bound and per scope a variable read searches past the first two; 16 per partial entered; a `forloop` read one per field of it and of each `parentloop` it carries; a collection read as text (Ruby's inspection, written a character at a time), by a filter or by output, one per value visited and one per 4 bytes written; a name from the template (variable, counter, loop variable, partial, argument, `as` alias), an object key read and the key of a `cycle` or `for` position one per 32 bytes each time it is hashed; a string read as a number is read no further than 128 bytes; filters that do more than read text score that work too (`date` directives and padding, float arithmetic and floats written as text, case mapping, Base64 decoding, `strip_html`). A whole render's score takes about 1.5 s of a release build |
+| `maxRenderScore` | 10,000,000 | one point per node evaluated, loop iteration, comparison, `when` value, filter call, drop key read and custom-tag context operation (Ruby's `render_score`), plus one per 32 bytes of text written, compared, searched or measured, per byte of partial source parsed, per element an array filter walks, per step of a variable path, per partial argument bound and per scope a variable read searches past the first two; 16 per partial entered; a `forloop` read one per field of it and of each `parentloop` it carries; a collection read as text (Ruby's inspection, written a character at a time), by a filter or by output, one per value visited and one per 4 bytes written; a name from the template (variable, counter, loop variable, partial, argument, `as` alias), an object key read and the key of a `cycle` or `for` position one per 32 bytes each time it is hashed; a string read as a number is read no further than 128 bytes, and one read as a float of more than 19 digits one per 4 bytes of it, before the division that reads it; filters that do more than read text score that work too (`date` directives and padding, float arithmetic and floats written as text, case mapping, Base64 decoding, `strip_html`). A whole render's score takes about 1.5 s of a release build |
 | `maxOutputBytes` | 8 MiB | on every write |
 | `maxAssignBytes` | 8 MiB | a running total of every `assign`/`capture` in the render, with no credit on overwrite; each string or array a filter builds on its own |
 | `maxRenderDuration` | 5 seconds, the backstop for what the score does not see or undercounts (partial sources, drops, filters of its own); it bounds analysis too | when the render score crosses each multiple of 1,024, every 64 loop iterations, after each `PartialSource` call, and each 1,024 points of work inside a standard filter, against `ContinuousClock` |
@@ -165,6 +165,7 @@ These are the rules reviews hold every change to.
 - No unchecked arithmetic on values from templates or data: use the `reportingOverflow` forms and throw.
 - No allocation sized by input before it is checked against a limit (`(1..n)` ranges, `times`, `slice`, `truncate`, padding).
 - No regular expressions built from template or data input.
+- No text becomes a `Double` through the standard library or the C library (`Double(_: String)`, `strtod`, `Scanner`, a formatter): Swift 6.4's parser and the `strtod` of recent Apple systems fail an assertion on certain decimals of 58 or more digits. `DecimalDouble` reads every decimal, from JSON, number literals and strings that filters read, by exact arithmetic: up to 19 digits and a power of ten up to `10^27` by one multiplication or division of machine words, anything else by dividing two `BigNatural`s of at most 769 digits and a decimal exponent within ±1,200 (the quotient's 64 bits are estimated from the highest limbs, never too high and at most four too low, then corrected against the exact remainder), then one rounding to the nearest double, a tie to the even one. `BigNatural` takes its carries from the overflow each step reports, so a mistake there is a wrong digit and never a trap.
 
 **Performance:**
 
@@ -201,6 +202,8 @@ The engine's promise is that a template renders correctly or fails cleanly, neve
 
 ## Milestones to 0.1
 
+All ten are complete; 0.1.0 is the first tagged release. `CHANGELOG.md` records what it holds.
+
 1. **Foundation**: package, values, errors, locations, limits, lexer.
 2. **Parser and AST**: every standard tag and expression form, syntax modes, depth limits.
 3. **Renderer**: scopes, every standard tag rendered, partials, limits enforced, escaping.
@@ -210,13 +213,20 @@ The engine's promise is that a template renders correctly or fails cleanly, neve
 7. **Analysis**.
 8. **Hardening**: fuzzing, limit torture tests, an independent security review.
 9. **Performance**: benchmarks against other engines, profiling pass.
-10. **0.1**: documentation, CI on Linux and macOS, the repository made public.
+10. **0.1**: documentation published, CI on Linux and macOS, the repository made public, the release prepared.
 
-Each milestone ships its documentation with its code: its `///` comments, its DocC article in `Sources/Liquid/Liquid.docc`, the README section, and a test in `Tests/DocumentationTests` for every sample. The articles that exist cover what milestones 1–2 built (getting started, values, limits, syntax modes, errors, Shopify compatibility). Planned:
+Each milestone shipped its documentation with its code, and every later change does the same: its `///` comments, the DocC article that covers it in `Sources/Liquid/Liquid.docc`, the README section, and a test in `Tests/DocumentationTests` for every sample. The articles:
 
-| Milestone | Article |
+| Article | Covers |
 |---|---|
-| 3. Renderer | *Rendering*: render, per-render limits and the deadline, scopes; *Partials*: `render` and `include`, `PartialSource`; *Escaping*: `OutputEscaping`, `.safe` values |
-| 4. Standard filters | *Filters*: every standard filter, with its arguments and its errors |
-| 6. Extension API | *Extending*: custom filters, tags, blocks, drops and partial sources |
-| 7. Analysis | *Analysis*: `TemplateAnalysis` and the AST visitor |
+| *Getting started* | Parsing, rendering, reading an error, adding a filter |
+| *Rendering*, *Partials*, *Escaping* | `render`, per-render limits and the deadline, scopes; `render` and `include`, `PartialSource`; `OutputEscaping`, `.safe` values |
+| *Working with values* | `LiquidValue`, JSON, drops |
+| *Bounding templates*, *Security* | Every limit and how to choose it; the threat model |
+| *Errors and locations*, *Syntax modes* | `LiquidError`, locations; strict, warn and lax |
+| *Filters* | Every standard filter, with its arguments and its errors |
+| *Extending* | Custom filters, tags, blocks, drops and partial sources |
+| *Analysis* | `TemplateAnalysis` and the syntax tree visitor |
+| *Shopify compatibility* | The conformance suites and every deliberate difference |
+
+The documentation of `main` is published to <https://franciscobretal.com/swift-liquid/documentation/liquid/> by the `pages` job of `ci.yml`.

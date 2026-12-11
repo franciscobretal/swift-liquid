@@ -101,9 +101,11 @@ public enum RenderHarness {
 
     private static func checkEscaping(_ output: String, _ setup: Setup) {
         let sources = [setup.document.template] + setup.document.partials
-        let special: Set<Character> = ["<", ">", "\"", "'", "&"]
+        // By bytes: a special character followed by a combining mark is another `Character`, and is still written
+        // as it is.
+        let special = Set("<>\"'&".utf8)
         guard setup.environment.outputEscaping == .html,
-            !sources.contains(where: { $0.contains(where: special.contains) })
+            !sources.contains(where: { $0.utf8.contains(where: special.contains) })
         else {
             return
         }

@@ -6,6 +6,24 @@ Parse a template, read the errors it reports, and render it with your data.
 
 Every template is parsed with an ``Environment``. The environment holds the configuration: the ``LiquidLimits``, the ``SyntaxMode``, the filters and custom tags the templates may use. Build one per configuration and share it; it is a `Sendable` value that never changes.
 
+### Add the package
+
+Add swift-liquid to the dependencies of your `Package.swift`, and its `Liquid` product to your target:
+
+<!-- untested: package manifest -->
+```swift
+dependencies: [
+    .package(url: "https://github.com/franciscobretal/swift-liquid.git", from: "0.1.0"),
+],
+targets: [
+    .target(name: "MyApp", dependencies: [
+        .product(name: "Liquid", package: "swift-liquid"),
+    ]),
+]
+```
+
+Then `import Liquid` where you use it. The package has no dependencies of its own.
+
 ### Parse a template
 
 ``Environment/parse(_:name:)`` turns source text into a ``Template``. The name is what errors report as the location, so give it something a person can find, such as a file path.

@@ -2,7 +2,7 @@ import Testing
 
 /// The documentation cannot drift from the code: every Swift sample in the README, the DocC catalog and the `///`
 /// comments of `Sources/` is compiled and checked by a test in this target, unless it is marked
-/// `<!-- untested: reason -->` because it shows API that is not built yet or is not library code.
+/// `<!-- untested: reason -->` because it is not library code, as the package manifest in the README is not.
 @Suite("Documentation samples")
 struct SampleMirrorTests {
     @Test func everyTestedSampleIsMirroredInATest() throws {
@@ -19,7 +19,9 @@ struct SampleMirrorTests {
         for sample in untested where sample.untestedReason?.isEmpty ?? true {
             Issue.record("an untested sample needs a reason: \(sample)")
         }
-        #expect(untested.allSatisfy { $0.file == "README.md" }, "the DocC catalog shows only API that exists")
+        #expect(
+            untested.allSatisfy { $0.untestedReason == "package manifest" },
+            "only a package manifest, which is not library code, goes untested")
     }
 
     @Test func samplesAreFoundOnlyInsideSwiftFences() {

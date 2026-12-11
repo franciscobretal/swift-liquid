@@ -114,7 +114,7 @@ Where Shopify Liquid reports the same problem, the message uses Shopify's wordin
 | `Unknown tag 'name'` | a tag that is not standard and not registered |
 | `Variable '{{' was not properly terminated with '}}'` | an unterminated output |
 | `Tag '{%' was not properly terminated with '%}'` | an unterminated tag |
-| `Syntax Error in 'assign' - Valid syntax: assign [var] = [source]` | a malformed `assign`; `capture`, `cycle` and `tablerow` have the same form |
+| `Syntax Error in 'assign' - Valid syntax: assign [var] = [source]` | a malformed `assign`; `capture`, `cycle` and `tablerow` have the same form, and `tablerow`'s names the tag `'table_row loop'`, as Shopify's does |
 | `For loops require an 'in' clause` | a `for` without `in` |
 | `Syntax error in tag 'render' - Template name must be a quoted string` | a `render` whose name is not quoted |
 

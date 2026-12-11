@@ -56,14 +56,6 @@ struct ReadmeSampleTests {
         #expect(Environment().filters.count == 61)
     }
 
-    @Test func filters() throws {
-        let date = Environment().filters["date"]
-        let context = FilterContext(now: 1_700_000_000, utcOffset: 3600)
-        let stamp = try date?.function("now", FilterArguments(positional: ["%b %-d, %Y %H:%M"]), context)
-        #expect(stamp == "Nov 14, 2023 23:13")
-        // "Nov 14, 2023 23:13"
-    }
-
     @Test func renderingUntrustedTemplates() {
         var limits = LiquidLimits.default
         limits.maxSourceBytes = 256 * 1024
@@ -102,35 +94,6 @@ struct ReadmeSampleTests {
             #expect(error.kind == .syntax)
             // Liquid syntax error (post:1:25): 'endunless' is not a valid delimiter for if tags. use endif
         }
-    }
-
-    @Test func syntaxModes() throws {
-        let environment = Environment(syntax: .warn)
-        let template = try environment.parse("{{ post.title post.author }}", name: "post")
-        #expect(template.warnings.count == 1)
-
-        for warning in template.warnings {
-            print(warning)
-            #expect("\(warning)" == "Liquid syntax error (post:1:15): Expected the end of the markup but found 'post'")
-            // Liquid syntax error (post:1:15): Expected the end of the markup but found 'post'
-        }
-    }
-
-    @Test func dataFromLiterals() {
-        let globals: [String: LiquidValue] = [
-            "post": [
-                "title": "Parsing Liquid in Swift",
-                "tags": ["swift", "liquid"],
-                "word_count": 1_200,
-                "draft": false,
-            ]
-        ]
-        #expect(
-            globals["post"]
-                == .object([
-                    "title": "Parsing Liquid in Swift", "tags": .array(["swift", "liquid"]), "word_count": .int(1200),
-                    "draft": .bool(false),
-                ]))
     }
 
     @Test func dataFromJSON() throws {

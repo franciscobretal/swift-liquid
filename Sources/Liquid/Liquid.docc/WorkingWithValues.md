@@ -173,7 +173,7 @@ let json = Data(#"{"page": {"title": "Installation", "word_count": 640, "rating"
 let data = try JSONDecoder().decode([String: LiquidValue].self, from: json)
 ```
 
-`JSONDecoder` does not promise to list an object's keys in the order the document has them, so a decoded ``LiquidObject`` may not keep the document's order, and it reads a number such as `1.0` as an integer. Read the document with ``LiquidValue/init(json:maxDepth:)-(Collection<UInt8>,_)`` when either matters.
+`JSONDecoder` does not promise to list an object's keys in the order the document has them, so a decoded ``LiquidObject`` may not keep the document's order, and it reads a number such as `1.0` as an integer. It also reads numbers with Foundation's parser, which on some systems stops the process at certain numbers of 58 or more digits, where ``LiquidValue/init(json:maxDepth:)-(Collection<UInt8>,_)`` reads every number with the library's own arithmetic. Read the document with that initializer when any of these matters, and always when you did not produce the document.
 
 ### Cap the nesting of decoded data
 

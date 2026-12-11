@@ -19,7 +19,7 @@ Both ``Environment`` and ``Template`` are `Sendable` values that never change af
 
 The library is built for templates that come from somewhere other than your own code: written by the people who use your application, stored in a database, or loaded from a repository you do not control. Two defaults follow from that and differ from Shopify: parsing is ``SyntaxMode/strict``, and output is ``OutputEscaping/html``. <doc:ShopifyCompatibility> explains both.
 
-> Note: This is a release before 0.1. Parsing, rendering with every standard tag, partials, escaping, values, limits, errors, syntax modes, the standard filters, the extension API and template analysis are complete.
+> Note: Before 1.0, a minor version may change the public API. The changelog in the repository says when one does.
 
 ## Topics
 
@@ -45,6 +45,7 @@ The library is built for templates that come from somewhere other than your own 
 - ``LiquidRange``
 - ``LiquidDrop``
 - ``AnyLiquidDrop``
+- ``LiquidJSONError``
 
 ### Limits and errors
 

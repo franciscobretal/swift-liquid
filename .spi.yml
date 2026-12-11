@@ -1,3 +1,5 @@
+# Swift Package Index: build and host the DocC documentation of the Liquid module for each release.
+# The documentation of main is also published at https://franciscobretal.com/swift-liquid/documentation/liquid/.
 version: 1
 builder:
   configs:

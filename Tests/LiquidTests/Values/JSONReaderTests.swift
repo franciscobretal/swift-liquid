@@ -103,6 +103,27 @@ struct JSONReaderTests {
         #expect(JSONHarness.error("1" + zeros)?.kind == .numberOutOfRange)
     }
 
+    /// The standard library's parser traps on these numbers; the reader reads them without it.
+    @Test func numbersThatTrapTheStandardLibraryAreRead() throws {
+        #expect(try LiquidValue(json: TrappingDecimals.long) == .double(TrappingDecimals.longValue))
+        #expect(try LiquidValue(json: "[-" + TrappingDecimals.long + "]") == [.double(-TrappingDecimals.longValue)])
+        #expect(try LiquidValue(json: TrappingDecimals.short) == .double(TrappingDecimals.shortValue))
+        let digits = TrappingDecimals.long.filter { $0 != "." }
+        #expect(try LiquidValue(json: "0.\(digits.prefix(163))1e150") == .double(TrappingDecimals.longValue))
+        #expect(try LiquidValue(json: "\(digits)e-314") == .double(9.223388888888889e-151))
+        #expect(try LiquidValue(json: "\(digits)E+100") == .double(9.223388888888889e263))
+        #expect(JSONHarness.error("\(digits)e200")?.kind == .numberOutOfRange)
+    }
+
+    /// Bits computed apart, for the numbers that decide how many digits the reader must keep.
+    @Test func numbersReadToTheBitsExactArithmeticGives() throws {
+        for (digits, exponent, bits) in ExactDecimals.cases {
+            let expected = Double(bitPattern: bits)
+            #expect(try LiquidValue(json: "\(digits)e\(exponent)") == .double(expected), "\(digits)e\(exponent)")
+            #expect(try LiquidValue(json: "-0.\(digits)E\(exponent + digits.count)") == .double(-expected))
+        }
+    }
+
     /// An exponent that cancels the shift of more than a million digits still lands on the value written.
     @Test func exponentsCancelVeryLongRunsOfDigits() throws {
         let zeros = String(repeating: "0", count: 1_100_000)

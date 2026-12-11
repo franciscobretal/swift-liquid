@@ -117,7 +117,7 @@ enum ArrayFilters {
         var total = FilterNumber.integer(0)
         for value in try FilterValues.elements(.array(values), run) {
             try run.budget.charge(reading: value)
-            total = try total.adding(FilterNumber(value))
+            total = try total.adding(FilterNumber(value, run.budget))
         }
         return total.value
     }

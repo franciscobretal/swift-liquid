@@ -60,6 +60,6 @@ enum Rounding {
     }
 
     private static func power(of exponent: Int) -> Double {
-        Double("1e\(exponent)") ?? 1
+        DecimalDouble.nearest(significand: 1, exponent: exponent)
     }
 }

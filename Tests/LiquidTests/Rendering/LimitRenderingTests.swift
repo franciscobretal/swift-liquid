@@ -162,8 +162,10 @@ struct LimitRenderingTests {
     @Test(arguments: ["{{ i }}", "{{ list | map: 'a' | size }}", "{{ list | where: 'a' | size }}"])
     func aDeadlineHoldsWithinMilliseconds(body: String) throws {
         let list = LiquidValue.array(Array(repeating: ["a": 1], count: 10_000))
+        // No output limit either: a release build writes `{{ i }}` fast enough to reach the default one first.
         let unlimited = LiquidLimits(
-            maxLoopIterations: .max, maxRenderScore: .max, maxRenderDuration: .milliseconds(100))
+            maxLoopIterations: .max, maxRenderScore: .max, maxOutputBytes: .max,
+            maxRenderDuration: .milliseconds(100))
         let template = try Rendering.environment(limits: unlimited).parse(
             "{% for i in (1..1000000000) %}\(body){% endfor %}")
         let clock = ContinuousClock()
