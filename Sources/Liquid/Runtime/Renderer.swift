@@ -34,6 +34,9 @@ struct Renderer {
     /// The globals by their bytes, built the first time one is looked up when some global's name is not ASCII.
     private lazy var globalsByBytes: [ByteKey: LiquidValue] = Dictionary(
         globals.map { (ByteKey(text: $0.key), $0.value) }, uniquingKeysWith: { first, _ in first })
+    /// Where the output buffer copies the bytes of a piece it escapes: empty between writes, its storage kept from
+    /// one to the next, for whichever buffer is written to, and freed with the renderer when the render ends.
+    private var escapeScratch: [UInt8] = []
     /// The hosts custom nodes rendered through and gave back, kept so that a template of many custom tags allocates
     /// one for each level they nest to, not one per tag.
     private var spareHosts: [RenderHost] = []
@@ -393,7 +396,7 @@ struct Renderer {
 
     private mutating func write(_ text: String, escaping: Bool) throws {
         try charge(LiquidValue.textCost(text.utf8.count))
-        guard escaping ? output.appendEscapingHTML(text) : output.append(text) else {
+        guard escaping ? output.appendEscapingHTML(text, scratch: &escapeScratch) : output.append(text) else {
             throw outputLimitFailure()
         }
     }

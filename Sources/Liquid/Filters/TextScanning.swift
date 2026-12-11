@@ -1,5 +1,10 @@
 /// Byte-level tests and trims for UTF-8 text, as Ruby's string methods define them.
 enum TextScanning {
+    /// The longest text, in bytes, a filter reads from the string itself rather than from a copy of its bytes.
+    /// Reading a string a byte at a time is several times slower than reading an array, but the copy is an
+    /// allocation, which short text does not pay back.
+    static let shortText = 64
+
     /// What Ruby's `strip` removes: whitespace and NUL.
     static func isStrippable(_ byte: UInt8) -> Bool {
         byte == 0 || ASCII.isWhitespace(byte)

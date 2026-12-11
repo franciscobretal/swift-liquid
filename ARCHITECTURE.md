@@ -171,7 +171,7 @@ These are the rules reviews hold every change to.
 - Nothing is looked up by name during rendering that could be resolved at parse time.
 - No existentials, closures or dictionary lookups on the hot path where an enum case or a stored reference will do.
 - Strings are appended to the output buffer, never concatenated into temporaries.
-- Text read byte by byte is read from an array, not from a `String`'s UTF-8 view, whose every step checks an index: copying the bytes out is one `memcpy`. The output buffer does so for a piece longer than a string holds inline, in storage it keeps between writes, and builds escaped text once, at the length it has already counted against the limit.
+- In a hot loop over long text, read the bytes from an array rather than from a `String`'s UTF-8 view, whose every step checks an index: copying them out is one `memcpy`, which text of a few bytes does not pay back. This is guidance for the loops a benchmark shows to matter, not a rule for every read. The output buffer copies a piece longer than a string holds inline (15 bytes on a 64-bit platform) to scratch storage the renderer keeps between writes, after checking that the piece fits unescaped, and appends the escaped text from there without building it as a string first; the `escape` and `url_encode` filters copy text longer than 64 bytes.
 - Numbers do not go through text: a float's shortest digits are read from its description into an integer, and an exact decimal that a double can hold becomes one by a single division.
 - Every optimisation claim is backed by a benchmark in `Benchmarks/`.
 

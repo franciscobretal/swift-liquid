@@ -2,8 +2,8 @@ import Liquid
 import LiquidTestSupport
 import Testing
 
-/// Escaping reads a short piece from the string and a longer one from a copy of its bytes, and the `escape` and
-/// `url_encode` filters read a copy too. Either way the text is that of escaping each byte on its own, and the
+/// Escaping reads a short piece from the string and a longer one from a copy of its bytes, and so do the `escape`
+/// and `url_encode` filters. Either way the text is that of escaping each byte on its own, and the
 /// escaped length is what counts against the limits.
 @Suite("Escaped text of every length")
 struct EscapedLengthTests {
@@ -43,6 +43,55 @@ struct EscapedLengthTests {
         for text in Self.samples {
             #expect(try Rendering.render("{{ v | escape }}", ["v": .string(text)]) == Self.reference(text))
         }
+    }
+
+    /// Text of each length around the one from which a filter reads a copy of the bytes.
+    private static let filterSamples: [String] = (56...72).flatMap { length -> [String] in
+        let plain = String(repeating: "a", count: length)
+        let marked = String(String(repeating: "<&>\"' x~é", count: length).prefix(length))
+        return [plain, marked, plain + " ", "é" + plain, plain + "&"]
+    }
+
+    @Test func theEscapeFilterEscapesByteForByteAroundTheLengthItCopiesFrom() throws {
+        for text in Self.filterSamples + [String(repeating: "plain text with nothing to escape, ", count: 40)] {
+            #expect(try Rendering.render("{{ v | escape }}", ["v": .string(text)]) == Self.reference(text))
+        }
+    }
+
+    /// `CGI.escape`, the plain way.
+    private static func encodedReference(_ text: String) -> String {
+        text.utf8.map { byte -> String in
+            switch byte {
+            case UInt8(ascii: "a")...UInt8(ascii: "z"), UInt8(ascii: "A")...UInt8(ascii: "Z"),
+                UInt8(ascii: "0")...UInt8(ascii: "9"), UInt8(ascii: "_"), UInt8(ascii: "."), UInt8(ascii: "-"),
+                UInt8(ascii: "~"):
+                String(decoding: [byte], as: UTF8.self)
+            case UInt8(ascii: " "): "+"
+            default: "%" + (byte < 16 ? "0" : "") + String(byte, radix: 16, uppercase: true)
+            }
+        }.joined()
+    }
+
+    @Test func urlEncodeEncodesByteForByteAtEveryLength() throws {
+        for text in Self.samples + Self.filterSamples {
+            #expect(
+                try Rendering.render("{{ v | url_encode }}", ["v": .string(text)]) == Self.encodedReference(text))
+        }
+    }
+
+    /// Escaped or encoded text is never shorter than the text, so text over the limit as it is fails whatever it
+    /// holds, short or long, before a filter copies its bytes to read them.
+    @Test(arguments: ["escape", "url_encode"], [8, 64, 65, 100_000])
+    func textOverTheLimitAsItIsFailsWhateverItHolds(filter: String, length: Int) {
+        let limits = LiquidLimits(maxAssignBytes: length - 1, maxRenderDuration: nil)
+        let breached = Rendering.environment(limits: limits)
+        for text in [String(repeating: "a", count: length), String(repeating: "&", count: length)] {
+            let error = Rendering.error("{{ v | \(filter) }}", ["v": .string(text)], in: breached)
+            #expect(error?.kind == .limitExceeded(.assignBytes))
+        }
+        let fits = Rendering.environment(limits: LiquidLimits(maxAssignBytes: length, maxRenderDuration: nil))
+        let plain = String(repeating: "a", count: length)
+        #expect(throws: Never.self) { try Rendering.render("{{ v | \(filter) }}", ["v": .string(plain)], in: fits) }
     }
 
     @Test func aLongPieceAfterAShortOneAndBack() throws {

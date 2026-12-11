@@ -11,9 +11,21 @@ enum URLFilters {
 
     /// `text` as Ruby's `CGI.escape` writes it: letters, digits and `_.-~` as they are, a space as `+`, any other
     /// byte as `%XX`. The length is counted first and checked once; text that needs no change is returned as it is.
+    /// Encoded text is never shorter than the text, so text that does not fit as it is, is refused before its bytes
+    /// are copied: a copy of the bytes is read much faster than the string a byte at a time, but short text is not
+    /// worth the allocation.
     private static func encoded(_ text: String, _ run: FilterRun) throws -> String {
-        // A copy of the bytes is read much faster than the string a byte at a time.
-        let source = Array(text.utf8)
+        try run.check(bytes: text.utf8.count)
+        guard text.utf8.count > TextScanning.shortText else {
+            return try encoded(text.utf8, of: text, run)
+        }
+        return try encoded(Array(text.utf8), of: text, run)
+    }
+
+    /// `text`, whose bytes are `source`, encoded.
+    private static func encoded<Bytes: Collection<UInt8>>(_ source: Bytes, of text: String, _ run: FilterRun) throws
+        -> String
+    {
         let percentEncoded = source.count { !isKept($0) && $0 != 0x20 }
         let (extra, overflow) = percentEncoded.multipliedReportingOverflow(by: 2)
         let (length, sumOverflow) = source.count.addingReportingOverflow(extra)
