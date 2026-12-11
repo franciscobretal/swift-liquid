@@ -36,9 +36,8 @@ struct Parser {
             if let node = try parseVerbatim(tag, body: body, markup: markup, offset: token.offset) {
                 append(node, &root, &stack)
             }
-        case .verbatimBlock(let markup, let body):
-            append(
-                try parseVerbatimBlock(markup: markup, body: body, at: token.offset, depth: stack.count), &root, &stack)
+        case .verbatimBlock(let block, let markup, let body):
+            append(try parseVerbatimBlock(block, markup: markup, body: body, at: token.offset), &root, &stack)
         case .comment:
             break
         case .liquidStart:
@@ -152,25 +151,20 @@ struct Parser {
         return ParsedNode(node: .raw(context.text(body), offset: offset), isBlank: body.isEmpty)
     }
 
-    /// A host's block whose body is kept as written. It takes a level of nesting, as any block does, and is blank
-    /// when its body is empty, as `raw` is.
-    private func parseVerbatimBlock(markup: Range<Int>, body: Range<Int>, at offset: Int, depth: Int) throws
+    /// A host's block whose body is kept as written, the block at `block` in the environment's
+    /// ``VerbatimBlockTable``. Like `raw`, it takes no level of parse depth, since nothing is parsed inside it, and is
+    /// blank when its body is empty.
+    private func parseVerbatimBlock(_ block: Int32, markup: Range<Int>, body: Range<Int>, at offset: Int) throws
         -> ParsedNode
     {
-        guard depth < context.maxDepth else {
-            throw context.depthExceeded(at: offset)
-        }
-        let head = TagHead(name: context.tagName(at: offset), markup: markup, offset: offset, keyword: nil)
-        guard let block = context.environment.verbatimBlocks[context.text(head.name)] else {
-            throw ParseFailure.syntax("Unknown tag '\(context.text(head.name))'", at: offset)
-        }
+        let entry = context.environment.verbatimBlocks.entries[Int(block)]
         let parts = CustomParts()
         let text = context.text(body)
         let nodes: [Node] = body.isEmpty ? [] : [.text(text, offset: body.lowerBound)]
         var tagParser = TagParser(
-            context: context, head: head, parts: parts, body: LiquidBody(nodes: nodes, owner: parts.owner),
-            verbatimBody: text)
-        return try parseCustom(block, &tagParser, at: offset, isBlank: body.isEmpty)
+            context: context, name: entry.name, markup: markup, offset: offset, parts: parts,
+            body: LiquidBody(nodes: nodes, owner: parts.owner), verbatimBody: text)
+        return try parseCustom(entry.block, &tagParser, at: offset, isBlank: body.isEmpty)
     }
 
     /// Shopify requires every line of an inline comment after the first to start with `#`.

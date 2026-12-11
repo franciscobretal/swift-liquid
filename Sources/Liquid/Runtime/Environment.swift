@@ -38,7 +38,7 @@ public struct Environment: Sendable {
     private(set) var clauseNames: [String: Set<String>] = [:]
     /// The custom blocks whose body is kept as written, by each name they are registered under, read once when the
     /// environment is created.
-    private(set) var verbatimBlocks: [String: any LiquidBlock.Type] = [:]
+    private(set) var verbatimBlocks = VerbatimBlockTable()
     /// Where `render` and `include` find partials, if anywhere. Without a source, rendering a partial is an error.
     public let partials: (any PartialSource)?
     /// Whether templates may use `include`. Shopify deprecates `include` in favour of `render`, whose partials cannot
@@ -126,6 +126,9 @@ public struct Environment: Sendable {
     ///
     /// The tag reads the name it was written with in ``TagParser/name``. A block registered under several names is
     /// closed by `end` followed by the name that opened it.
+    ///
+    /// A dictionary literal that repeats a key traps in Swift itself, when the literal is built, before the
+    /// environment sees it; a table built in code, which cannot repeat a key, does not.
     ///
     /// - Parameters:
     ///   - limits: The bounds; every limit is on by default.

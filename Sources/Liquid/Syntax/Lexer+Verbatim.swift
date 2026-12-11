@@ -9,11 +9,12 @@ extension Lexer {
 
     /// A host's block whose body is kept as written: the body runs to the first tag that closes it, found as `raw`
     /// finds `endraw`.
-    mutating func lexVerbatimBlock(name: Range<Int>, markup: Range<Int>, at opening: Int) throws {
-        let blockName = String(decoding: source[name], as: UTF8.self)
-        let closer = VerbatimCloser(name: blockName, endName: Array(("end" + blockName).utf8), forbiddenNested: nil)
+    mutating func lexVerbatimBlock(_ block: Int32, markup: Range<Int>, at opening: Int) throws {
+        let entry = verbatimBlocks.entries[Int(block)]
+        let closer = VerbatimCloser(name: entry.name, endName: entry.endNameBytes, forbiddenNested: nil)
         let closing = try findClosingTag(closer, from: position, opening: opening)
-        pending.append(Token(kind: .verbatimBlock(markup: markup, body: position..<closing.start), offset: opening))
+        pending.append(
+            Token(kind: .verbatimBlock(block, markup: markup, body: position..<closing.start), offset: opening))
         position = closing.end
         trimNextText = closing.trimsRight
     }

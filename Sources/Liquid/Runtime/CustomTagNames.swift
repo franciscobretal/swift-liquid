@@ -39,7 +39,7 @@ enum CustomTagNames {
             try validateClauses(of: block, registeredAs: name, taken: taken)
             registered.clauseNames[name] = block.clauseNames
             if block.bodyIsVerbatim {
-                registered.verbatimBlocks[name] = block
+                registered.verbatimBlocks.add(VerbatimBlockEntry(name: name, block: block))
             }
         }
         return registered

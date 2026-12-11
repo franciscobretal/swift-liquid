@@ -30,8 +30,8 @@ struct VerbatimBlockLexerTests {
         case .text(let range): "text(\(context.text(range)))"
         case .tag(let name, let markup): "tag(\(context.text(name))|\(context.text(markup)))"
         case .verbatim(let tag, let body, _): "\(tag.name)(\(context.text(body)))"
-        case .verbatimBlock(let markup, let body):
-            "\(context.text(context.tagName(at: token.offset)))(\(context.text(body))|\(context.text(markup)))"
+        case .verbatimBlock(let block, let markup, let body):
+            "\(context.environment.verbatimBlocks.entries[Int(block)].name)(\(context.text(body))|\(context.text(markup)))"
         case .output(let markup): "output(\(context.text(markup)))"
         case .comment: "comment"
         case .liquidStart: "liquid{"

@@ -15,7 +15,7 @@ struct Lexer {
     private var handedOut = 0
     /// The host's blocks whose bodies are kept as written, by name; empty for most environments, which then pay
     /// nothing for them.
-    let verbatimBlocks: [String: any LiquidBlock.Type]
+    let verbatimBlocks: VerbatimBlockTable
 
     init(context: ParseContext) {
         self.context = context
@@ -130,19 +130,20 @@ struct Lexer {
             try lexVerbatim(.doc, markup: markup, at: start)
         } else if matches(name, Keyword.liquid) {
             try lexLiquid(markup: markup, at: start)
-        } else if verbatimBlock(named: name) != nil {
-            try lexVerbatimBlock(name: name, markup: markup, at: start)
+        } else if let block = verbatimBlock(named: name) {
+            try lexVerbatimBlock(block, markup: markup, at: start)
         } else {
             pending.append(Token(kind: .tag(name: name, markup: markup), offset: start))
         }
     }
 
-    /// The host's block named by the bytes at `name`, when its body is kept as written.
-    func verbatimBlock(named name: Range<Int>) -> (any LiquidBlock.Type)? {
+    /// The position in the environment's ``VerbatimBlockTable`` of the host's block named by the bytes at `name`,
+    /// when its body is kept as written.
+    func verbatimBlock(named name: Range<Int>) -> Int32? {
         guard !verbatimBlocks.isEmpty else {
             return nil
         }
-        return verbatimBlocks[String(decoding: source[name], as: UTF8.self)]
+        return verbatimBlocks.index(named: name, in: source)
     }
 
     /// A tag's name is `#` or a run of word bytes; its markup is the rest after whitespace.

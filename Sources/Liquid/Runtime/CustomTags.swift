@@ -6,5 +6,5 @@ struct CustomTags {
     var clauseNames: [String: Set<String>] = [:]
     /// The blocks whose body is kept as written (``LiquidBlock/bodyIsVerbatim``), by each name they are registered
     /// under.
-    var verbatimBlocks: [String: any LiquidBlock.Type] = [:]
+    var verbatimBlocks = VerbatimBlockTable()
 }

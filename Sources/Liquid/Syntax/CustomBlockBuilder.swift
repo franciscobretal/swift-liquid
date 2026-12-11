@@ -42,11 +42,14 @@ struct CustomBlockBuilder: BlockBuilder {
         let parts = CustomParts()
         let blockClauses = clauses.enumerated().map { position, clause in
             BlockClause(
-                parser: TagParser(context: context, head: clause.head, parts: parts),
+                parser: TagParser(
+                    context: context, name: context.text(clause.head.name), markup: clause.head.markup,
+                    offset: clause.head.offset, parts: parts),
                 body: LiquidBody(nodes: clause.body, index: position + 1, owner: parts.owner))
         }
         var tagParser = TagParser(
-            context: context, head: opening, parts: parts, body: LiquidBody(nodes: body, owner: parts.owner),
+            context: context, name: blockName, markup: opening.markup, offset: opening.offset, parts: parts,
+            body: LiquidBody(nodes: body, owner: parts.owner),
             clauses: blockClauses)
         let firstWarning = context.storedWarningCount
         let node = try parser.parseCustom(tag, &tagParser, at: opening.offset, isBlank: isBlank)

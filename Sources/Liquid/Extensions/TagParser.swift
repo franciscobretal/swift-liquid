@@ -60,18 +60,19 @@ public struct TagParser {
     private let stallWatch = StallWatch()
 
     init(
-        context: ParseContext, head: TagHead, parts: CustomParts, body: LiquidBody = LiquidBody(),
+        context: ParseContext, name: String, markup: Range<Int>, offset: Int, parts: CustomParts,
+        body: LiquidBody = LiquidBody(),
         clauses: [BlockClause] = [], verbatimBody: String? = nil
     ) {
         self.context = context
         self.parts = parts
-        name = context.text(head.name)
-        markupRange = head.markup
-        tagOffset = head.offset
+        self.name = name
+        markupRange = markup
+        tagOffset = offset
         self.body = body
         self.clauses = clauses
         self.verbatimBody = verbatimBody
-        cursor = ExpressionParser(context: context, markup: head.markup)
+        cursor = ExpressionParser(context: context, markup: markup)
     }
 
     /// The whole markup: the text between the tag's name and `%}`.

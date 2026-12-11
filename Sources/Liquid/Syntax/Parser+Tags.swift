@@ -33,29 +33,31 @@ extension Parser {
 
     /// A custom tag without a body, parsed by the host.
     private func parseCustomTag(_ head: TagHead) throws -> ParsedNode? {
-        guard let tag = customTag(head) else {
+        guard let (name, tag) = customTag(head) else {
             return nil
         }
-        var tagParser = TagParser(context: context, head: head, parts: CustomParts())
+        var tagParser = TagParser(
+            context: context, name: name, markup: head.markup, offset: head.offset, parts: CustomParts())
         return try parseCustom(tag, &tagParser, at: head.offset, isBlank: false)
     }
 
     /// The builder of a custom block, or `nil` when `head` does not open one.
     private func customBlock(_ head: TagHead) -> (any BlockBuilder)? {
-        guard let tag = customTag(head), let block = tag as? any LiquidBlock.Type else {
+        guard let (name, tag) = customTag(head), let block = tag as? any LiquidBlock.Type else {
             return nil
         }
-        let name = context.text(head.name)
         return CustomBlockBuilder(
             opening: head, tag: block, name: name, clauseNames: context.environment.clauseNames[name] ?? [])
     }
 
-    private func customTag(_ head: TagHead) -> (any LiquidTag.Type)? {
+    /// The host's tag `head` names, with the name it is written with, built once for the lookup and the tag.
+    private func customTag(_ head: TagHead) -> (name: String, tag: any LiquidTag.Type)? {
         let tags = context.environment.tags
         guard !tags.isEmpty else {
             return nil
         }
-        return tags[context.text(head.name)]
+        let name = context.text(head.name)
+        return tags[name].map { (name, $0) }
     }
 
     /// Calls the host's parser. A ``LiquidError`` it throws without a location is located at the tag, and any other

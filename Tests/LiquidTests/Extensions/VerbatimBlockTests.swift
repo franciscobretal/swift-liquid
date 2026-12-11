@@ -106,15 +106,25 @@ struct VerbatimBlockTests {
         #expect(try render(source) == "[1]{{ i }}[2]{{ i }}")
     }
 
-    @Test func parseDepthCountsTheBlock() throws {
-        let environment = try environment(limits: LiquidLimits(maxParseDepth: 3, maxRenderDuration: nil))
+    /// Nothing is parsed inside a verbatim body, so, like `raw`, the block takes no level of parse depth.
+    @Test func parseDepthDoesNotCountTheBlockAsRawDoesNot() throws {
+        let environment = try environment(limits: LiquidLimits(maxParseDepth: 2, maxRenderDuration: nil))
         let fits = "{% if true %}{% if true %}{% highlight %}x{% endhighlight %}{% endif %}{% endif %}"
         #expect(try render(fits, in: environment) == "x")
+        #expect(try render(fits.replacingOccurrences(of: "highlight", with: "raw"), in: environment) == "x")
         let tooDeep =
             "{% if true %}{% if true %}{% if true %}{% highlight %}x{% endhighlight %}{% endif %}{% endif %}{% endif %}"
         let error = try failure(tooDeep, in: environment)
         #expect(error?.kind == .limitExceeded(.parseDepth))
-        #expect(error?.location?.column == 40)
+        #expect(error?.location?.column == 27)
+    }
+
+    /// A comment inside `{% liquid %}` skips its lines without reading them as tags, except `raw`, as Ruby does: a
+    /// verbatim block's name there is ignored.
+    @Test func insideLiquidCommentsTheNameIsIgnored() throws {
+        #expect(try render("{% liquid comment\nhighlight\nendcomment\necho 'x' %}") == "x")
+        #expect(try render("{% liquid # highlight\necho 'x' %}") == "x")
+        #expect(try render("{% liquid comment\nendhighlight\nendcomment\necho 'x' %}") == "x")
     }
 
     @Test func outputLimitCountsTheBody() throws {
