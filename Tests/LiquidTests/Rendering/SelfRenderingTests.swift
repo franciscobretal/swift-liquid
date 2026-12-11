@@ -115,6 +115,20 @@ struct SelfRenderingTests {
         #expect(try render("{% assign s = self %}{{ s | size }}", global) == "1")
     }
 
+    @Test func aGlobalWhoseNameIsNotASCIIIsReadByItsBytes() throws {
+        let globals: [String: LiquidValue] = ["caf\u{E9}": "precomposed", "article": "Hello"]
+        let decomposed = "cafe\u{301}"
+        #expect(
+            try render("{{ self['caf\u{E9}'] }}|{{ self | map: 'caf\u{E9}' | join }}", globals)
+                == "precomposed|precomposed")
+        #expect(try render("{{ self['\(decomposed)'] }}|{{ self | map: '\(decomposed)' | join }}", globals) == "|")
+        #expect(try render("{{ self | map: 'self' | map: 'article' | join }}", globals) == "Hello")
+    }
+
+    @Test func selfInsideACollectionIsInspectedAsShopifysClassName() throws {
+        #expect(try render("{{ self | where: 'article' | upcase }}") == "[LIQUID::SELFDROP]")
+    }
+
     @Test func aHostFilterReadsNothingFromSelf() throws {
         let keys = Filter(name: "read_title") { input, _ in
             guard case .drop(let drop) = input else {
@@ -190,7 +204,7 @@ struct SelfRenderingTests {
         _ = try Rendering.render("{% assign x = 'first' %}{{ self | keep }}", [:], in: environment)
         let kept = try #require(stash.value)
         let source =
-            "{% assign x = 'second' %}{{ old.x }}|{{ old | map: 'x' | join }}|{% if old == self %}same{% endif %}"
+            "{% assign x = 'second' %}{% if old == self %}same{% endif %}{{ old.x }}|{{ old | map: 'x' | join }}|"
         #expect(try Rendering.render(source, ["old": kept], in: environment) == "||")
     }
 

@@ -74,7 +74,8 @@ extension LiquidValue {
         }
     }
 
-    /// A drop's piece: the piece of the value it stands for, or nothing for a drop that stands for itself.
+    /// A drop's piece: the piece of the value it stands for, or nothing for a drop that stands for itself, but for
+    /// `self`, which Ruby writes as its class name.
     private var resolvedDropPiece: (text: String, isSafe: Bool)? {
         switch resolvedForOutput {
         case .drop(let drop): (drop.base is SelfDrop ? SelfDrop.text : "", false)

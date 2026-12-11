@@ -5,6 +5,9 @@ import Testing
 /// A key read through `self` is a variable read, scored as one, and bounded as one.
 @Suite("Self scoring")
 struct SelfScoreTests {
+    /// A tenth of the default render score and no deadline, so that a debug build under load stops at the score.
+    private static let tenthOfTheScore = LiquidLimits(maxRenderScore: 1_000_000, maxRenderDuration: nil)
+
     private func nestedLoops(_ count: Int, around inner: String) -> String {
         String(repeating: "{% for a in (1..1) %}", count: count) + inner
             + String(repeating: "{% endfor %}", count: count)
@@ -54,7 +57,7 @@ struct SelfScoreTests {
         let key = LiquidValue.string(String(repeating: "k", count: 100_000))
         for read in ["{{ self[k] }}", "{{ self | map: k | size }}", "{% assign s = self %}{{ s[k] }}"] {
             let source = "{% for i in (1..1000000) %}\(read){% endfor %}"
-            let error = Rendering.error(source, ["k": key], in: Rendering.environment(limits: .default))
+            let error = Rendering.error(source, ["k": key], in: Rendering.environment(limits: Self.tenthOfTheScore))
             #expect(error?.kind == .limitExceeded(.renderScore), "\(read)")
         }
     }
@@ -62,7 +65,8 @@ struct SelfScoreTests {
     @Test func aChainOfSelfIsAPathAndStopsAtTheScore() {
         let steps = String(repeating: ".self", count: 10_000)
         let error = Rendering.error(
-            "{% for i in (1..1000000) %}{{ self\(steps).i }}{% endfor %}", in: Rendering.environment(limits: .default))
+            "{% for i in (1..1000000) %}{{ self\(steps).i }}{% endfor %}",
+            in: Rendering.environment(limits: Self.tenthOfTheScore))
         #expect(error?.kind == .limitExceeded(.renderScore))
     }
 
@@ -70,7 +74,7 @@ struct SelfScoreTests {
         let partials = ["p": "{{ o.x }}{% render 'p', o: self %}"]
         let error = Rendering.error(
             "{% assign x = 1 %}{% render 'p', o: self %}",
-            in: Rendering.environment(limits: .default, partials: partials))
+            in: Rendering.environment(partials: partials))
         #expect(error?.kind == .limitExceeded(.partialDepth))
     }
 }
