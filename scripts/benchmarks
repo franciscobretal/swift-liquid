@@ -8,8 +8,11 @@
 #                                              Benchmarks/Thresholds; fails when any moved by more than 1 %
 #   scripts/benchmarks update-baseline         records the allocation counts as the new baseline
 #   scripts/benchmarks compare [<git-ref>]     wall time of this checkout against <git-ref> (default main), both
-#                                              measured with this checkout's benchmarks; fails when a median is
-#                                              more than 25 % slower (or instructions 2 % more, when measured)
+#                                              measured with this checkout's benchmarks, in turn, for
+#                                              BENCHMARK_ROUNDS rounds (default 3); compares the least of each
+#                                              side's medians, and fails when a benchmark that takes at least
+#                                              BENCHMARK_FLOOR_US microseconds (default 1000) is more than 25 %
+#                                              slower (or, when instructions are measured, any is 2 % more)
 #
 # check and update-baseline run in the CI container (CONTAINER below), through Docker, on a machine that is not
 # Linux: allocation counts differ between platforms and Swift versions, though not between runs.
@@ -111,16 +114,81 @@ remove_base() {
     fi
 }
 
-# Names the metrics in the tables of deviations worse than their tolerance.
-worse_metrics() {
-    sed -n '/Deviations worse/,$p' <<<"$1" | grep -oE 'Time \(wall clock\)|Instructions|Malloc \(total\)|Time \(total CPU\)' |
-        sort -u | sed 's/Time (wall clock)/median wall time (25 %)/; s/Instructions/instructions (2 %)/;
-            s/Malloc (total)/allocations (1 %)/; s/Time (total CPU)/CPU time/' | paste -sd ',' - | sed 's/,/, /g'
+# Runs every benchmark of the package in $1 once and writes each one's distribution to $2, one file per benchmark
+# and metric: the value at each percentile, unscaled (nanoseconds for time), which the tables' rounded units are not.
+measure() {
+    local package=$1 samples=$2
+    shift 2
+    rm -rf "$samples"
+    mkdir -p "$samples"
+    benchmark "$package" --format histogram --path "$samples" --no-progress --quiet "$@" >/dev/null
+}
+
+# The median of a distribution file: the value on the first line at or past the 50th percentile.
+median() {
+    awk '$2 ~ /^[01]\.[0-9]+$/ && $2 >= 0.5 { printf "%d\n", $1; exit }' "$1"
+}
+
+# The least of the medians of one benchmark and metric over the rounds of one side: `least_median <dir> <file>`.
+# What disturbs a measurement on a shared machine only ever adds time, so the least disturbed round is the best
+# estimate of what the code costs.
+least_median() {
+    local round value least=""
+    for round in "$1"/*/; do
+        [ -f "$round$2" ] || continue
+        value=$(median "$round$2")
+        if [ -n "$value" ] && { [ -z "$least" ] || [ "$value" -lt "$least" ]; }; then
+            least=$value
+        fi
+    done
+    echo "$least"
+}
+
+# Prints the comparison table of one metric and returns 1 when a gated benchmark is worse than its tolerance.
+# `report <metric> <results> <ref>`; distributions are in <results>/{base,current}/<round>/.
+report() {
+    local metric=$1 results=$2 ref=$3
+    local tolerance=25 floor=$((${BENCHMARK_FLOOR_US:-1000} * 1000)) unit=ns
+    if [ "$metric" != wallClock ]; then
+        tolerance=2 floor=0 unit=""
+    fi
+    local file name base current rows=""
+    for file in "$results"/current/1/*."$metric".histogram.txt; do
+        [ -f "$file" ] || continue
+        file=${file##*/}
+        name=${file%."$metric".histogram.txt}
+        name=${name#*.LiquidBenchmarks.}
+        base=$(least_median "$results/base" "$file")
+        current=$(least_median "$results/current" "$file")
+        rows+="$name ${base:-0} ${current:-0}"$'\n'
+    done
+    if [ -z "$rows" ]; then
+        echo "::error::No measurements of $metric were recorded (does a benchmark match the filter?)."
+        return 1
+    fi
+    printf '### %s: this checkout against %s\n\n' "$metric" "$ref"
+    sort <<<"$rows" | awk -v tolerance="$tolerance" -v floor="$floor" -v unit="$unit" '
+        function shown(value) {
+            if (unit == "") return value
+            if (value >= 1000000) return sprintf("%.2f ms", value / 1000000)
+            return sprintf("%.1f µs", value / 1000)
+        }
+        BEGIN { print "| Benchmark | Base | This checkout | Change | Gate |"; print "|---|---:|---:|---:|---|" }
+        NF == 3 {
+            if ($2 == 0) { printf "| %s | none | %s | | not on the base |\n", $1, shown($3); next }
+            change = ($3 - $2) * 100 / $2
+            gate = "within " tolerance " %"
+            if ($2 < floor) gate = "not gated: shorter than the floor"
+            else if (change > tolerance) { gate = "**worse**"; worse = 1 }
+            printf "| %s | %s | %s | %+.1f %% | %s |\n", $1, shown($2), shown($3), change, gate
+        }
+        END { exit worse }'
 }
 
 compare() {
     local ref=${1:-main}
     shift || true
+    local rounds=${BENCHMARK_ROUNDS:-3}
     local metrics=() metric
     for metric in ${BENCHMARK_METRICS:-wallClock}; do
         metrics+=(--metric "$metric")
@@ -131,40 +199,43 @@ compare() {
     git worktree add --detach --quiet "$base" "$ref"
     # The base is measured with this checkout's workloads, so both sides do the same work.
     copy_benchmarks "$root" "$base"
-    rm -rf Benchmarks/.benchmarkBaselines/LiquidBenchmarks/{base,current}
-    if ! benchmark "$base/Benchmarks" baseline update base "${metrics[@]}" --no-progress --quiet "$@"; then
-        local message="The benchmarks do not build against $ref (a new or changed API?), so time was not compared."
-        echo "::warning::$message"
-        printf '> [!WARNING]\n> **%s**\n' "$message" >>"$summary"
-        return 0
-    fi
-    mkdir -p Benchmarks/.benchmarkBaselines/LiquidBenchmarks
-    cp -R "$base/Benchmarks/.benchmarkBaselines/LiquidBenchmarks/base" Benchmarks/.benchmarkBaselines/LiquidBenchmarks/
-    benchmark Benchmarks baseline update current "${metrics[@]}" --no-progress --quiet "$@"
-    local table
-    table=$(benchmark Benchmarks baseline compare base current --no-progress --format markdown "$@" 2>&1)
-    echo "$table"
-    sed -n '/^## Comparing results/,$p' <<<"$table" >>"$summary"
-    local output status=0
-    output=$(benchmark Benchmarks baseline check base current --no-progress "$@" 2>&1) || status=$?
-    echo "$output"
-    if [ "$status" -ne 0 ] && grep -q "is WORSE than" <<<"$output"; then
-        local message
-        message="Worse than on $ref beyond the tolerance of: $(worse_metrics "$output") (see the tables)."
-        echo "::error::$message"
-        printf '> [!CAUTION]\n> **%s**\n' "$message" >>"$summary"
-        return 1
-    fi
-    # package-benchmark also exits non-zero when a metric improved beyond its tolerance; that is not a failure.
-    if [ "$status" -ne 0 ] && grep -q "benchmarkThresholdImprovement" <<<"$output"; then
-        echo "benchmarks: better than on $ref beyond its tolerance, and nothing worse"
-        return 0
-    fi
+    # Distributions are written inside each package, where the benchmark plugin may write.
+    local results=$root/Benchmarks/.benchmarkBaselines/compare
+    rm -rf "$results"
+    mkdir -p "$results"
+    local round
+    for round in $(seq 1 "$rounds"); do
+        # Base and current take turns, so a machine that slows down for a while slows both.
+        if ! measure "$base/Benchmarks" "$base/Benchmarks/.benchmarkBaselines/samples" "${metrics[@]}" "$@"; then
+            local message="The benchmarks do not build or run against $ref (a new or changed API?), so time was not compared."
+            echo "::warning::$message"
+            printf '> [!WARNING]\n> **%s**\n' "$message" >>"$summary"
+            return 0
+        fi
+        mkdir -p "$results/base"
+        mv "$base/Benchmarks/.benchmarkBaselines/samples" "$results/base/$round"
+        measure Benchmarks "$results/current/$round" "${metrics[@]}" "$@"
+        echo "benchmarks: round $round of $rounds measured"
+    done
+    local status=0 table worse=""
+    for metric in ${BENCHMARK_METRICS:-wallClock}; do
+        local metric_status=0
+        table=$(report "$metric" "$results" "$ref") || metric_status=$?
+        printf '%s\n\n' "$table" | tee -a "$summary"
+        if [ "$metric_status" -ne 0 ]; then
+            status=1
+            worse+="${worse:+, }$metric"
+        fi
+    done
+    local method="Each figure is the least of the medians of $rounds rounds, base and this checkout measured in turn."
+    printf '%s\n' "$method" | tee -a "$summary"
     if [ "$status" -ne 0 ]; then
-        echo "::error::The comparison with $ref failed without a result (see the output above)."
+        local message="Worse than on $ref beyond the tolerance of: $worse (see the tables)."
+        echo "::error::$message"
+        printf '\n> [!CAUTION]\n> **%s**\n' "$message" >>"$summary"
         return 1
     fi
-    echo "benchmarks: nothing worse than on $ref beyond its tolerance"
+    echo "benchmarks: nothing gated is worse than on $ref beyond its tolerance"
 }
 
 command=${1:-run}

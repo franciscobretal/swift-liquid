@@ -37,10 +37,13 @@ scripts/benchmarks compare my-branch~3 --filter 'nested-loops.*'
 BENCHMARK_METRICS='wallClock instructions' scripts/benchmarks compare   # on macOS: instructions too
 ```
 
-`compare` checks the ref out into a temporary worktree, runs **this checkout's** workloads against both versions of
-the library, prints a Markdown table of the differences, and fails when a median wall time is more than 25 % slower
-(or, when instructions are measured, a median instruction count more than 2 % higher; the message names the metric).
-Instructions vary far less than time between runs, so on macOS they show a small change that time hides.
+`compare` checks the ref out into a temporary worktree and runs **this checkout's** workloads against both versions
+of the library, in turn, for three rounds (`BENCHMARK_ROUNDS`; `BENCHMARK_ROUNDS=1` for a quick look). It prints a
+Markdown table with, for each benchmark and side, the least of its rounds' medians, and fails when a benchmark that
+takes at least 1 ms is more than 25 % slower, or, when instructions are measured, when any benchmark executes more
+than 2 % more of them; the message names the metric. [How time is compared](#how-time-is-compared) gives the
+reasons. Instructions vary far less than time between runs, so on macOS they show a small change that time hides,
+and they are the measure to use for a benchmark shorter than the floor.
 
 For several experiments, named baselines are quicker:
 
@@ -59,16 +62,42 @@ claims one shows the `compare` table, and records the new allocation counts if t
 
 `.github/workflows/benchmarks.yml` runs on every pull request, in release mode, in the `swift:6.4.3-noble` container,
 pinned by the digest of its multi-platform index (the same digest as `CONTAINER` in `scripts/benchmarks`). Actions
-are pinned by tag, as in `ci.yml`.
+are pinned by commit, as in `ci.yml`.
 
 | Job | What it measures | Fails when | Why that threshold |
 |---|---|---|---|
 | **Allocations against the baseline** | The allocation count of every benchmark, against the counts stored in [`Thresholds/`](Thresholds) | any count moves by more than 1 %, up or down; or a benchmark has no stored count, or a stored count no benchmark | Allocation counts are the same on every run, and the same on x86-64 and arm64 Linux (`scripts/benchmarks check` passes against the same baseline on both, the x86-64 one emulated), so they are a hard gate that cannot flap. The 1 % absorbs the one allocation `JSONDecoder` sometimes adds to its 2.2 million. A count that drops fails too, so the baseline is tightened with the improvement and cannot let a later regression back in. |
-| **Time against the base branch** | The median wall time of every benchmark, for the pull request and for its base branch, measured one after the other on the same runner with the pull request's workloads | a median is more than 25 % slower | Shared runners are noisy, even between back-to-back runs. 25 % catches a real slowdown without failing on noise; a smaller one shows in the job summary's table. |
+| **Time against the base branch** | The wall time of every benchmark, for the pull request and for its base branch, measured in turn on the same runner with the pull request's workloads | a benchmark that takes at least 1 ms is more than 25 % slower | See below. |
 
 The time job is skipped on pushes to `main`. Its job summary holds only the comparison table and, when it fails, the
 metric that did. When the workloads do not build against the base branch, as when a pull request adds or changes the
 API they use, it does not fail: it puts a warning at the top of the summary instead.
+
+### How time is compared
+
+A shared runner is not a quiet machine: other work takes its cores, and its speed drifts over minutes. Three rules
+keep the time job from failing on that, without making it blind to a real slowdown.
+
+- **Base and pull request take turns.** One round measures the base, then the pull request; there are three rounds.
+  A runner that is slow for a minute is slow for both sides of a round, where measuring one whole side and then the
+  other gives that minute to one of them.
+- **The least median is compared.** Each round gives a benchmark's median over up to 200 iterations, which sets
+  aside the iterations that were interrupted; the figure compared is the least of a side's three medians. What
+  disturbs a measurement only ever adds time, never removes it, so the least disturbed round is the best estimate of
+  what the code costs, where a mean or a single median carries the disturbance with it.
+- **Only benchmarks of 1 ms or more are gated on time.** Parsing a short template takes 4 to 16 µs, so its 200
+  iterations are over in about 3 ms: less than one scheduler time slice. A single interruption, or a core running at
+  another frequency, then covers the whole measurement rather than a few of its iterations, and the median moves with
+  it; at that scale the layout of the code in the binary can move it too. On CI those benchmarks showed slowdowns of
+  20 % to 100 % for changes that measured within 2 % on a quiet machine. They are still measured and shown
+  in the table, marked as not gated. A slower parser is caught by the two parse benchmarks above the floor,
+  `output-heavy.parse` and `large-template.parse`, which run the same parser over hundreds of kilobytes, by the
+  allocation gate, which covers every benchmark, and locally by comparing instructions, which has no floor.
+
+The 25 % that remains is room for what the three rules do not remove. A smaller slowdown shows in the table.
+
+The floor is `BENCHMARK_FLOOR_US` (microseconds, default 1000) and the number of rounds `BENCHMARK_ROUNDS`, for
+`scripts/benchmarks compare` on any machine.
 
 ### Updating the baseline
 
@@ -140,42 +169,47 @@ same comparison for every workload.
 
 ### Results
 
-Measured on 2026-12-11 on an Apple M4 (10 cores, 24 GB), macOS 27.2, Swift 6.4.3, release build; each benchmark ran
-2 warm-up iterations, then up to 200 iterations or 2 seconds. Each cell is the median wall time per iteration, then
-the allocations per iteration. The machine was shared with other work (1-minute load average about 4 during the
-runs), so times may be high by some percent; allocation counts do not depend on load. swift-liquid's column
-is from the run next to Swift-Liquid; its run next to RhoeLiquid agrees within a few percent.
+Measured on 2026-12-11 on an Apple M4 (10 cores, 24 GB), macOS 27.2, Swift 6.4.3, release build, with the
+library as released in 0.1.0. Each benchmark ran 2 warm-up iterations, then up to 200 iterations or 2 seconds, and each
+comparison ran three times. Each cell is the least of the three median wall times per iteration, then the
+allocations per iteration. The machine was shared with other work (1-minute load average between 3 and 9 during the
+runs), which is why the least median is given: swift-liquid's three medians agree within 5 % for all but three
+benchmarks. Allocation counts do not depend on load. swift-liquid's column is from the runs next to Swift-Liquid;
+its runs next to RhoeLiquid agree within 5 %.
 
 **Render**
 
 | Workload | swift-liquid | Swift-Liquid (Fuchs) | RhoeLiquid |
 |---|---|---|---|
-| product-listing | 6.8 ms · 29K | 46 ms · 191K | fails |
-| nested-loops | 9.7 ms · 23 | 74 ms · 271K | 50 ms · 110K |
-| output-heavy | 3.4 ms · 24K | 33 ms · 109K | 84 ms · 420K |
+| product-listing | 6.7 ms · 27K | 45 ms · 191K | fails |
+| nested-loops | 9.7 ms · 23 | 72 ms · 271K | 50 ms · 110K |
+| output-heavy | 4.2 ms · 14K | 32 ms · 109K | 83 ms · 420K |
 | layout-partials | 1.2 ms · 4.9K | 15 ms · 114K | not run |
 | deep-lookups | 1.4 ms · 16 | 29 ms · 153K | 6.8 ms · 38K |
-| filters-string | 10 ms · 103K | 49 ms · 218K | output differs |
-| filters-math | 4.2 ms · 34K | 25 ms · 117K | 5.3 ms · 21K |
+| filters-string | 11 ms · 102K | 47 ms · 218K | output differs |
+| filters-math | 4.3 ms · 34K | 24 ms · 117K | 5.4 ms · 21K |
 | filters-date | 4.2 ms · 36K | 41 ms · 179K | output differs |
-| filters-html | 6.6 ms · 38K | 51 ms · 248K | 85 ms · 476K |
-| filters-array | 11 ms · 114K | 46 ms · 189K | 19 ms · 70K |
+| filters-html | 6.9 ms · 36K | 50 ms · 248K | 85 ms · 476K |
+| filters-array | 12 ms · 114K | 46 ms · 189K | 19 ms · 70K |
 
 **Parse**
 
 | Workload | swift-liquid | Swift-Liquid (Fuchs) | RhoeLiquid |
 |---|---|---|---|
-| product-listing | 12 µs · 98 | 35 µs · 330 | 39 µs · 707 |
-| nested-loops | 4.9 µs · 36 | 15 µs · 123 | 12 µs · 121 |
-| output-heavy | 2.0 ms · 14K | 7.0 ms · 92K | 8.6 ms · 166K |
-| layout-partials | 16 µs · 134 | 42 µs · 381 | not run |
-| deep-lookups | 6.0 µs · 41 | 19 µs · 219 | 21 µs · 390 |
-| filters-string | 7.2 µs · 55 | 21 µs · 167 | 22 µs · 353 |
-| filters-math | 7.6 µs · 55 | 24 µs · 204 | 22 µs · 352 |
-| filters-date | 4.1 µs · 31 | 12 µs · 118 | 13 µs · 245 |
-| filters-html | 3.8 µs · 29 | 11 µs · 110 | 13 µs · 228 |
-| filters-array | 5.5 µs · 45 | 17 µs · 162 | 19 µs · 292 |
-| large-template (230 KB) | 2.5 ms · 20K | 8.5 ms · 74K | 9.5 ms · 164K |
+| product-listing | 12 µs · 98 | 35 µs · 330 | 40 µs · 707 |
+| nested-loops | 5.1 µs · 36 | 15 µs · 123 | 12 µs · 121 |
+| output-heavy | 1.9 ms · 14K | 6.9 ms · 92K | 8.6 ms · 166K |
+| layout-partials | 15 µs · 134 | 41 µs · 381 | not run |
+| deep-lookups | 6.0 µs · 41 | 18 µs · 219 | 21 µs · 390 |
+| filters-string | 7.0 µs · 55 | 20 µs · 167 | 22 µs · 353 |
+| filters-math | 7.3 µs · 55 | 22 µs · 204 | 22 µs · 352 |
+| filters-date | 4.1 µs · 31 | 11 µs · 118 | 13 µs · 245 |
+| filters-html | 4.1 µs · 29 | 11 µs · 110 | 13 µs · 228 |
+| filters-array | 6.0 µs · 45 | 18 µs · 162 | 17 µs · 292 |
+| large-template (230 KB) | 2.5 ms · 20K | 8.4 ms · 74K | 9.5 ms · 164K |
+
+On these workloads swift-liquid renders 4 to 21 times faster than Swift-Liquid and 1.3 to 20 times faster than
+RhoeLiquid where their outputs match, and parses about 3 times faster than either.
 
 RhoeLiquid's `filters-math` render was faster than swift-liquid's until the profiling pass (issue #8): float
 arithmetic read each float's digits by splitting text. It now reads them into an integer, and the render takes half

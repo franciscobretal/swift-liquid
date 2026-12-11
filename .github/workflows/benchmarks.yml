@@ -5,10 +5,11 @@ name: Benchmarks
 #
 # - allocations: every workload's allocation count against Benchmarks/Thresholds. Counts are the same on every run,
 #   so this is the hard gate, at 1 %.
-# - time: the median wall time of this pull request against its base branch, both measured on the same runner with
-#   the pull request's workloads. Shared runners are noisy, so only a slowdown of more than 25 % fails.
+# - time: the wall time of this pull request against its base branch, measured in turn on the same runner with the
+#   pull request's workloads, three rounds, comparing the least of each side's medians. Shared runners are noisy,
+#   so only a slowdown of more than 25 % in a benchmark of 1 ms or more fails; Benchmarks/README.md says why.
 #
-# Benchmarks/README.md explains how to run them locally and how to update the baseline. Actions are pinned by tag,
+# Benchmarks/README.md explains how to run them locally and how to update the baseline. Actions are pinned by commit,
 # as in ci.yml; the container by digest, since the baseline holds that exact toolchain's allocation counts.
 
 on:
