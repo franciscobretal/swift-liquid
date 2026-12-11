@@ -1,4 +1,5 @@
 import Liquid
+import LiquidTestSupport
 
 /// Builds random Liquid values that reach the edges of the standard filters: extreme numbers, markup, entities,
 /// dates, Base64 and URL text, nesting, ranges and drops.

@@ -68,7 +68,7 @@ enum DecimalRemainder {
                 }
                 let shortest = ShortestDigits(float.magnitude)
                 self.init(
-                    significand: UInt(shortest.value), exponent: shortest.exponent - shortest.count,
+                    significand: shortest.value.magnitude, exponent: shortest.exponent - shortest.count,
                     isNegative: float.sign == .minus)
             }
         }

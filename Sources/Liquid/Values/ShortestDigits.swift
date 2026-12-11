@@ -13,8 +13,14 @@ struct ShortestDigits {
 
     /// The digits of a finite `magnitude`, which is not negative. Zero is the digit `0` with an exponent of 1.
     init(_ magnitude: Double) {
+        self.init(reading: magnitude.description)
+    }
+
+    /// The digits of a number written as the standard library describes a double: `1234.5`, `0.001`, `1.5e-07`.
+    /// Digits past those an `Int` holds are left out, and the exponent still says where the point is.
+    init(reading description: String) {
         var reader = Reader()
-        for byte in magnitude.description.utf8 {
+        for byte in description.utf8 {
             reader.read(byte)
         }
         guard reader.value != 0 else {
@@ -47,6 +53,8 @@ struct ShortestDigits {
         private var exponentMagnitude = 0
         private var exponentIsNegative = false
         private var seenPoint = false
+        /// Whether a digit did not fit ``value``: none after it is read, so the digits kept are the leading ones.
+        private var isFull = false
         private var inExponent = false
 
         var writtenExponent: Int {
@@ -72,13 +80,18 @@ struct ShortestDigits {
             if !seenPoint {
                 wholeDigits += 1
             }
+            guard !isFull else {
+                return
+            }
             guard value != 0 || digit != 0 else {
                 digits += 1
                 leadingZeros += 1
                 return
             }
-            // The description never has more digits than an `Int` holds; one that did would lose the rest.
+            // A double's description never has more digits than an `Int` holds. Were one to, the digits that fit are
+            // kept and the rest left out, the exponent unchanged: the number rounded down, not other digits.
             guard let longer = Self.appending(digit, to: value) else {
+                isFull = true
                 return
             }
             value = longer

@@ -59,9 +59,10 @@ struct DecimalNumber: Equatable {
     }
 
     /// `10^0` through `10^22`, the powers of ten a `Double` holds exactly.
-    private static let exactPowersOfTen: [Double] = (0...22).reduce(into: []) { powers, _ in
-        powers.append((powers.last ?? 1) * (powers.isEmpty ? 1 : 10))
-    }
+    private static let exactPowersOfTen: [Double] = [
+        1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19,
+        1e20, 1e21, 1e22,
+    ]
 
     /// `10^0` through `10^18`, every power of ten an `Int` holds.
     private static let powersOfTen: [Int] = (0...18).reduce(into: []) { powers, _ in
