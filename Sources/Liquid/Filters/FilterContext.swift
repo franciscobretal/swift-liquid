@@ -27,6 +27,9 @@ public struct FilterContext: Sendable {
     public let registers: [String: any Sendable]
     /// The render's score and time left, which the renderer sets before it calls a standard filter.
     var allowance = ScoreAllowance()
+    /// The scopes `self` objects read, which the renderer sets before it calls a standard filter in a render that
+    /// has made one.
+    var selfScopes: SelfScopes?
 
     /// Creates a context.
     ///

@@ -35,6 +35,7 @@ enum RubyInspection {
         }
         try visit()
         switch value.resolvedForOutput {
+        case .drop(let drop) where drop.base is SelfDrop: try append(SelfDrop.text)
         case .null, .drop: try append("nil")
         case .string(let string), .safe(let string): try writeQuoted(string, append)
         case .array(let elements): try writeArray(elements, visit, append, depth: depth)

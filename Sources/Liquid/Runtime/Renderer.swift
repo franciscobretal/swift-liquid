@@ -30,9 +30,9 @@ struct Renderer {
     /// The buffers set aside while a body renders into another, innermost last.
     private var setAside: [OutputBuffer] = []
     /// Whether every global's name is ASCII, worked out once, when the render starts.
-    private let globalNamesAreASCII: Bool
+    let globalNamesAreASCII: Bool
     /// The globals by their bytes, built the first time one is looked up when some global's name is not ASCII.
-    private lazy var globalsByBytes: [ByteKey: LiquidValue] = Dictionary(
+    lazy var globalsByBytes: [ByteKey: LiquidValue] = Dictionary(
         globals.map { (ByteKey(text: $0.key), $0.value) }, uniquingKeysWith: { first, _ in first })
     /// Where the output buffer copies the bytes of a piece it escapes: empty between writes, its storage kept from
     /// one to the next, for whichever buffer is written to, and freed with the renderer when the render ends.

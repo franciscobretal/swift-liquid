@@ -116,10 +116,12 @@ extension Renderer {
 
     private mutating func renderIsolated(_ call: PartialCall, value: LiquidValue, loop: Int?) throws {
         try charge(call.scopeCost)
+        let outerSelf = setSelfAside()
         let saved = isolate(call, value: value, loop: loop)
         _ = try renderPartialBody(call.partial, name: call.name)
         (state.frames, state.counters, state.registers) = (saved.frames, saved.counters, saved.registers)
         (state.includeAllowed, state.loopBase) = (saved.includeAllowed, saved.loopBase)
+        restoreSelf(outerSelf)
     }
 
     @inline(never)

@@ -77,7 +77,7 @@ extension LiquidValue {
     /// A drop's piece: the piece of the value it stands for, or nothing for a drop that stands for itself.
     private var resolvedDropPiece: (text: String, isSafe: Bool)? {
         switch resolvedForOutput {
-        case .drop: ("", false)
+        case .drop(let drop): (drop.base is SelfDrop ? SelfDrop.text : "", false)
         case let plain: plain.outputPiece
         }
     }
@@ -96,6 +96,7 @@ extension LiquidValue {
 
     private func writeScalar(visit: () throws -> Void, _ body: (String, Bool) throws -> Void) throws {
         switch self {
+        case .drop(let drop) where drop.base is SelfDrop: try body(SelfDrop.text, false)
         case .null, .drop: return
         case .safe(let text): try body(text, true)
         case .string(let text): try body(text, false)

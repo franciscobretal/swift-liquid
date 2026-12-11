@@ -52,8 +52,8 @@ struct LiquidSpecConformanceTests {
         let passing = runs.filter { ConformanceRunner.mismatch($0, ConformanceRunner.run($0)) == nil }
         #expect(suite.cases.count - excluded.values.reduce(0, +) == 2_743)
         #expect(runs.count == 2_754)
-        #expect(passing.count == 2_709)
-        #expect(skipped.count == 45)
+        #expect(passing.count == 2_740)
+        #expect(skipped.count == 14)
     }
 
     /// The skip list must not outlive what it excuses: every entry names a run that exists and still fails, at the

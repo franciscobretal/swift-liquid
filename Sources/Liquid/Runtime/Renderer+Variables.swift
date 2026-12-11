@@ -31,15 +31,15 @@ extension Renderer {
         try find(Name(name)).map { try value(of: $0) } ?? .null
     }
 
-    /// Scopes from the innermost out, then the `increment` counters, then the globals. In a scope, a variable comes
-    /// before the loop object, so `{% for forloop in … %}` and a `render` argument named `forloop` win, as in
-    /// Shopify, where they are set after it.
+    /// Scopes from the innermost out, then the `increment` counters, then the globals, then, for `self`, the
+    /// scope's `self` object. In a scope, a variable comes before the loop object, so `{% for forloop in … %}` and a
+    /// `render` argument named `forloop` win, as in Shopify, where they are set after it.
     ///
     /// Each scope searched is a hash lookup, so a read deep inside nested loops and partials costs in proportion to
     /// their depth, and scores so past ``freeScopes``.
-    private mutating func find(_ name: Name) throws -> Reached? {
+    mutating func find(_ name: Name) throws -> Reached? {
         try chargeName(name, times: state.frames.count + Self.tablesPastScopes)
-        let (found, searched) = findInScopes(name)
+        let (found, searched) = state.frames.variable(named: name)
         try chargeSearch(of: searched)
         if let found {
             return found
@@ -47,33 +47,14 @@ extension Renderer {
         if !state.counters.isEmpty, let counter = state.counters[ByteKey(text: name.text)] {
             return .value(.int(counter))
         }
-        return global(name).map(Reached.value)
-    }
-
-    /// What `name` reads in the scopes, searched from the innermost out, and how many scopes were searched before
-    /// the one that holds it: all of them when none does.
-    ///
-    /// A scope answers with its loop variable, then a variable set in it, then its loop object. A table that holds
-    /// nothing is not searched, so a read inside loops hashes its name only for the scopes that hold variables. Each
-    /// field is read where the scope is stored: a scope is never copied to be searched.
-    private mutating func findInScopes(_ name: Name) -> (found: Reached?, searched: Int) {
-        var searched = 0
-        while searched < state.frames.count {
-            let index = state.frames.count - 1 - searched
-            if let elementName = state.frames[index].elementName, elementName.hasSameBytes(as: name) {
-                return (.value(state.frames[index].element), searched)
-            }
-            if !state.frames[index].variables.isEmpty,
-                let value = state.frames[index].variables[ByteKey(text: name.text)]
-            {
-                return (.value(value), searched)
-            }
-            if let loop = state.frames[index].loop, loop.isNamed(name.text) {
-                return (.loop(loop.index), searched)
-            }
-            searched += 1
+        guard let value = global(name) else {
+            return selfObject(for: name)
         }
-        return (nil, searched)
+        // A global `self` of nil leaves `self` the scope's object, as Shopify's lookup treats nil as not found.
+        if case .null = value, name.isSelf {
+            return selfObject(for: name)
+        }
+        return .value(value)
     }
 
     /// Scores the hashing of a name the template spells `times` over, as ``chargeName(_:times:)-(String,_)`` does.
@@ -104,7 +85,7 @@ extension Renderer {
 
     /// Scores a point for each scope searched past ``freeScopes``, each a hash lookup that takes about as long as a
     /// node.
-    private mutating func chargeSearch(of scopes: Int) throws {
+    mutating func chargeSearch(of scopes: Int) throws {
         guard scopes > Self.freeScopes else {
             return
         }
@@ -151,9 +132,12 @@ extension Renderer {
 
     private mutating func lookup(_ key: LiquidValue, in value: LiquidValue, commands: Bool) throws -> Reached? {
         try chargeLookup(of: key, in: value, commands: commands)
-        if case .drop = value {
+        if case .drop(let drop) = value {
             // The host's code runs for the key, so the call counts as a node does.
             try countNode()
+            if let selfDrop = drop.base as? SelfDrop {
+                return try lookup(key, inSelf: selfDrop)
+            }
         }
         if let found = value.lookup(key, commands: commands) {
             return .value(found)
@@ -187,31 +171,31 @@ extension Renderer {
         switch reached {
         case .value(let value): return value
         case .loop(let index):
-            try chargeLoopObject(index)
-            return loopObject(index)
+            try charge(Self.loopObjectCost(index, in: state.loops))
+            return Self.loopObject(index, in: state.loops)
         }
     }
 
-    /// Scores building a loop object whole: a point for each field of it and of each `parentloop` it holds, so that
-    /// reading `forloop` deep inside nested loops costs what building the chain does.
-    private mutating func chargeLoopObject(_ index: Int) throws {
+    /// The score of building a loop object whole: a point for each field of it and of each `parentloop` it holds, so
+    /// that reading `forloop` deep inside nested loops costs what building the chain does.
+    static func loopObjectCost(_ index: Int, in loops: [LoopState]) -> Int {
         var fields = 0
         var current: Int? = index
         while let position = current {
-            let loop = state.loops[position]
+            let loop = loops[position]
             fields += loop.fieldNames.count + 1
             current = loop.isTablerow ? nil : loop.parent
         }
-        try charge(fields)
+        return fields
     }
 
     /// A loop object as a whole, for a template that outputs it or passes it on. Its recursion follows
     /// `parentloop`, which is bounded by the nesting of loops.
-    private mutating func loopObject(_ index: Int) -> LiquidValue {
-        let loop = state.loops[index]
+    static func loopObject(_ index: Int, in loops: [LoopState]) -> LiquidValue {
+        let loop = loops[index]
         var fields = LiquidObject(loop.fieldNames.compactMap { name in loop.field(name).map { (name, $0) } })
         if case .forLoop = loop.kind {
-            fields["parentloop"] = loop.parent.map { loopObject($0) } ?? .null
+            fields["parentloop"] = loop.parent.map { loopObject($0, in: loops) } ?? .null
         }
         let className = loop.isTablerow ? "Liquid::TablerowloopDrop" : "Liquid::ForloopDrop"
         return .drop(AnyLiquidDrop(LoopDrop(fields: fields, className: className)))

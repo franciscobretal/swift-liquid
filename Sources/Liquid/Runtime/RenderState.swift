@@ -38,6 +38,12 @@ struct RenderState {
     var loopBase = 0
     /// The registers of `cycle`, `offset: continue` and `ifchanged`, which `render` starts afresh and `include` shares.
     var registers = Registers()
+    /// The current scope's `self` object, once the scope has read `self`. `render` starts a partial without one, and
+    /// `include` shares the caller's.
+    var selfDrop: SelfDrop?
+    /// The scopes set aside by `render` whose `self` object was read, outermost first, so a key read from that object
+    /// inside the partial finds its scope.
+    var outerScopes: [SelfScope] = []
 
     init(template: Template, deadline: Deadline?, filterContext: FilterContext) {
         self.template = template
