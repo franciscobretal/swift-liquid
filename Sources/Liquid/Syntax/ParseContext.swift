@@ -33,6 +33,22 @@ final class ParseContext {
         source[range].allSatisfy(ASCII.isWhitespace)
     }
 
+    /// The word that names the tag whose `{%` is at `offset`, after an optional `-` and whitespace.
+    func tagName(at offset: Int) -> Range<Int> {
+        var start = offset + 2
+        if start < source.count && source[start] == ASCII.dash {
+            start += 1
+        }
+        while start < source.count && ASCII.isWhitespace(source[start]) {
+            start += 1
+        }
+        var end = start
+        while end < source.count && ASCII.isWord(source[end]) {
+            end += 1
+        }
+        return start..<end
+    }
+
     // MARK: Locations and errors
 
     func location(at offset: Int) -> TemplateLocation {

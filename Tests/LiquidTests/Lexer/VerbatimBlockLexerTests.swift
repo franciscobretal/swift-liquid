@@ -20,18 +20,18 @@ struct VerbatimBlockLexerTests {
         var lexer = Lexer(context: context)
         var tokens: [String] = []
         while let token = try lexer.next() {
-            tokens.append(describe(token.kind, context))
+            tokens.append(describe(token, context))
         }
         return tokens
     }
 
-    private func describe(_ kind: TokenKind, _ context: ParseContext) -> String {
-        switch kind {
+    private func describe(_ token: Token, _ context: ParseContext) -> String {
+        switch token.kind {
         case .text(let range): "text(\(context.text(range)))"
         case .tag(let name, let markup): "tag(\(context.text(name))|\(context.text(markup)))"
         case .verbatim(let tag, let body, _): "\(tag.name)(\(context.text(body)))"
-        case .verbatimBlock(let token):
-            "\(token.block.name)@\(context.text(token.name))(\(context.text(token.body))|\(context.text(token.markup)))"
+        case .verbatimBlock(let markup, let body):
+            "\(context.text(context.tagName(at: token.offset)))(\(context.text(body))|\(context.text(markup)))"
         case .output(let markup): "output(\(context.text(markup)))"
         case .comment: "comment"
         case .liquidStart: "liquid{"
@@ -53,42 +53,42 @@ struct VerbatimBlockLexerTests {
     @Test func bodyIsKeptAsWritten() throws {
         #expect(
             try tokens("{% highlight %}{{ a }}{% if %}{% endhighlight %}b") == [
-                "highlight@highlight({{ a }}{% if %}|)", "text(b)",
+                "highlight({{ a }}{% if %}|)", "text(b)",
             ])
-        #expect(try tokens("{% highlight %}{% endhighlight %}") == ["highlight@highlight(|)"])
+        #expect(try tokens("{% highlight %}{% endhighlight %}") == ["highlight(|)"])
     }
 
     @Test func markupIsLeftForTheBlock() throws {
-        #expect(try tokens("{% highlight 'liquid' %}x{% endhighlight %}") == ["highlight@highlight(x|'liquid' )"])
+        #expect(try tokens("{% highlight 'liquid' %}x{% endhighlight %}") == ["highlight(x|'liquid' )"])
     }
 
     @Test func endsAtTheFirstEndTagWithoutNesting() throws {
         #expect(
             try tokens("{% highlight %}{% highlight %}a{% endhighlight %}b{% endhighlight %}") == [
-                "highlight@highlight({% highlight %}a|)", "text(b)", "tag(endhighlight|)",
+                "highlight({% highlight %}a|)", "text(b)", "tag(endhighlight|)",
             ])
     }
 
     @Test func foreignEndTagsAndUnterminatedDelimitersStayInTheBody() throws {
         let source = "{% highlight %}{{ x {% endraw %}{% endcomment %}{% endcode %}{%endhighlight%}"
-        #expect(try tokens(source) == ["highlight@highlight({{ x {% endraw %}{% endcomment %}{% endcode %}|)"])
+        #expect(try tokens(source) == ["highlight({{ x {% endraw %}{% endcomment %}{% endcode %}|)"])
     }
 
     @Test func eachNameIsClosedByItsOwnEndTag() throws {
         #expect(
-            try tokens("{% code %}{% endhighlight %}{% endcode %}") == ["highlight@code({% endhighlight %}|)"])
+            try tokens("{% code %}{% endhighlight %}{% endcode %}") == ["code({% endhighlight %}|)"])
     }
 
     @Test func endTagIsFoundAsRawFindsItsOwn() throws {
         // Shopify's tokenizer reads `{{ x %}` as one token ending with `%}`, whose last `{%` names the end tag.
-        #expect(try tokens("{% highlight %}a{{ b {% endhighlight %}c") == ["highlight@highlight(a{{ b |)", "text(c)"])
+        #expect(try tokens("{% highlight %}a{{ b {% endhighlight %}c") == ["highlight(a{{ b |)", "text(c)"])
         #expect(try tokens("{% raw %}a{{ b {% endraw %}c") == ["raw(a{{ b )", "text(c)"])
     }
 
     @Test func whitespaceControlTrimsOutsideOnly() throws {
         #expect(
             try tokens("a {%- highlight -%} b {%- endhighlight -%} c") == [
-                "text(a)", "highlight@highlight( b |)", "text(c)",
+                "text(a)", "highlight( b |)", "text(c)",
             ])
         #expect(try tokens("a {%- raw -%} b {%- endraw -%} c") == ["text(a)", "raw( b )", "text(c)"])
     }
@@ -96,7 +96,7 @@ struct VerbatimBlockLexerTests {
     @Test func rawInsideTheBodyIsText() throws {
         #expect(
             try tokens("{% highlight %}{% raw %}{% endhighlight %}{% endraw %}") == [
-                "highlight@highlight({% raw %}|)", "tag(endraw|)",
+                "highlight({% raw %}|)", "tag(endraw|)",
             ])
         #expect(try tokens("{% raw %}{% highlight %}{% endraw %}") == ["raw({% highlight %})"])
     }

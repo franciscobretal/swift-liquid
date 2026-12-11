@@ -130,8 +130,8 @@ struct Lexer {
             try lexVerbatim(.doc, markup: markup, at: start)
         } else if matches(name, Keyword.liquid) {
             try lexLiquid(markup: markup, at: start)
-        } else if let block = verbatimBlock(named: name) {
-            try lexVerbatimBlock(block, name: name, markup: markup, at: start)
+        } else if verbatimBlock(named: name) != nil {
+            try lexVerbatimBlock(name: name, markup: markup, at: start)
         } else {
             pending.append(Token(kind: .tag(name: name, markup: markup), offset: start))
         }
