@@ -19,7 +19,7 @@ swift test --filter <Suite or test>           # one suite
 - **No unbounded work.** Recursion checks a depth limit; loops count against `maxLoopIterations` and the render score; allocations sized by input are checked before they happen; arithmetic on input is checked.
 - **No dependencies** in the `Liquid` target. Benchmarks and their dependencies live in `Benchmarks/`.
 - **No application-specific concepts** in the library. It is a general engine: tags, filters and objects that belong to one application are registered by that application through the extension API.
-- **Shopify compatibility is the default.** Any deliberate deviation is recorded in `Tests/ConformanceTests/skip-list.json` with its reason.
+- **Shopify compatibility is the default.** Any deliberate deviation is recorded in `Tests/ConformanceTests/Resources/skip-list.json` with its reason.
 
 ## Style
 
@@ -32,8 +32,8 @@ swift test --filter <Suite or test>           # one suite
 ## Documentation
 
 - A change to public API updates, in the same pull request, its `///` documentation, the DocC article that covers it (`Sources/Liquid/Liquid.docc`) and the README.
-- Every Swift sample in those places is compiled by a test in `Tests/DocumentationTests`, verbatim, with assertions on what it does. `SampleMirrorTests` fails when a sample has no copy there. Only the README may show API that is not built yet, in a block marked `<!-- untested: planned for 0.1 … -->`.
-- Each later milestone adds its article (ARCHITECTURE.md → *Milestones to 0.1*). `scripts/docs --warnings-as-errors` must pass.
+- Every Swift sample in those places is compiled by a test in `Tests/DocumentationTests`, verbatim, with assertions on what it does. `SampleMirrorTests` fails when a sample has no copy there. Only a block that is not library code, such as the package manifest in the README, is exempt, marked `<!-- untested: reason -->`.
+- A new area of the library gets an article of its own, listed in the *Topics* of `Liquid.md`. `scripts/docs --warnings-as-errors` must pass.
 
 ## Tests
 

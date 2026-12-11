@@ -63,7 +63,7 @@ A missing value is `nil` as an argument. Most filters read `nil` as an empty str
 | ``LiquidError/Kind/argument`` | `invalid byte sequence in UTF-8` | `url_decode` of bytes that are not text |
 | ``LiquidError/Kind/render`` | `divided by 0` | `divided_by` of two integers, `modulo` |
 | ``LiquidError/Kind/render`` | `integer overflow` | integer arithmetic whose result does not fit 64 bits |
-| ``LiquidError/Kind/render`` | `Computation results in 'NaN' (Not a Number)` | `round`, `ceil`, `floor` of NaN or an infinity |
+| ``LiquidError/Kind/render`` | `Computation results in 'NaN' (Not a Number)`, or `Computation results in 'Infinity'` | `round`, `ceil`, `floor` of NaN or an infinity |
 | ``LiquidError/Kind/limitExceeded(_:)`` | `The value built by 'append' is larger than the limit of 8388608 bytes` | any filter whose result would be over ``LiquidLimits/maxAssignBytes`` |
 
 ### Limits

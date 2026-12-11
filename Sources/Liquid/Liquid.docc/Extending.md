@@ -117,7 +117,7 @@ while !parser.isAtEnd {
 }
 ```
 
-A loop that forgets to, and turns without reading, is ended rather than left to spin: after a thousand turns in the same place, ``TagParser/isAtEnd`` answers `true`, and ``TagParser/expectEnd()`` then reports the markup left over.
+A loop that forgets to, and turns without reading, is ended rather than left to spin: after 16 turns in the same place, ``TagParser/isAtEnd`` answers `true`, and ``TagParser/expectEnd()`` then reports the markup left over.
 
 The parser follows the environment's ``SyntaxMode``, its limits and its filters. In ``SyntaxMode/strict`` markup Shopify's strict grammar rejects, an undefined filter, or markup left after ``TagParser/expectEnd()`` is an error. In ``SyntaxMode/lax`` and ``SyntaxMode/warn`` the parser recovers as Shopify's lax parser does, and ``SyntaxMode/warn`` records each problem in ``Template/warnings``. ``TagParser/warn(_:)`` records a problem of your own the same way, for markup your tag accepts but that is probably a mistake; it does nothing in the other modes. Expressions nest within ``LiquidLimits/maxParseDepth``.
 
@@ -246,7 +246,7 @@ These are not part of the extension API yet, and each has an issue open:
 
 - A block whose body is kept as it is written, without being parsed, as `raw` keeps its body (#22).
 - Rendering a partial from a custom tag (#23).
-- Reading a variable whose name is computed during the render, beyond what ``RenderContext/evaluate(_:)`` of a parsed expression reads (#20).
+- Reading a variable whose name is computed during the render, beyond what ``RenderContext/evaluate(_:)`` of a parsed expression reads: the `self` object (#20).
 - One tag type registered under several names: a type has one ``LiquidTag/name`` (#24).
 
 ### Partial sources

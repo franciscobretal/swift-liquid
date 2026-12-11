@@ -38,7 +38,7 @@ One SwiftPM product, `Liquid`, one module, **no dependencies**. A single module 
 
 Tests: `Tests/LiquidTests` (unit, per component) and `Tests/ConformanceTests` (Golden Liquid and Shopify's liquid-spec, vendored at pinned commits with their licences, liquid-spec converted to JSON by `scripts/convert-liquid-spec`, and a `skip-list.json` of named cases and reasons). Benchmarks live in a separate package under `Benchmarks/` so the library itself never gains a dependency.
 
-## Public API (the shape every milestone builds towards)
+## Public API
 
 ```swift
 let environment = Environment(
@@ -201,6 +201,8 @@ The engine's promise is that a template renders correctly or fails cleanly, neve
 
 ## Milestones to 0.1
 
+All ten are complete; 0.1.0 is the first tagged release. `CHANGELOG.md` records what it holds.
+
 1. **Foundation**: package, values, errors, locations, limits, lexer.
 2. **Parser and AST**: every standard tag and expression form, syntax modes, depth limits.
 3. **Renderer**: scopes, every standard tag rendered, partials, limits enforced, escaping.
@@ -210,13 +212,20 @@ The engine's promise is that a template renders correctly or fails cleanly, neve
 7. **Analysis**.
 8. **Hardening**: fuzzing, limit torture tests, an independent security review.
 9. **Performance**: benchmarks against other engines, profiling pass.
-10. **0.1**: documentation, CI on Linux and macOS, the repository made public.
+10. **0.1**: documentation published, CI on Linux and macOS, the repository made public, the release prepared.
 
-Each milestone ships its documentation with its code: its `///` comments, its DocC article in `Sources/Liquid/Liquid.docc`, the README section, and a test in `Tests/DocumentationTests` for every sample. The articles that exist cover what milestones 1–2 built (getting started, values, limits, syntax modes, errors, Shopify compatibility). Planned:
+Each milestone shipped its documentation with its code, and every later change does the same: its `///` comments, the DocC article that covers it in `Sources/Liquid/Liquid.docc`, the README section, and a test in `Tests/DocumentationTests` for every sample. The articles:
 
-| Milestone | Article |
+| Article | Covers |
 |---|---|
-| 3. Renderer | *Rendering*: render, per-render limits and the deadline, scopes; *Partials*: `render` and `include`, `PartialSource`; *Escaping*: `OutputEscaping`, `.safe` values |
-| 4. Standard filters | *Filters*: every standard filter, with its arguments and its errors |
-| 6. Extension API | *Extending*: custom filters, tags, blocks, drops and partial sources |
-| 7. Analysis | *Analysis*: `TemplateAnalysis` and the AST visitor |
+| *Getting started* | Parsing, rendering, reading an error, adding a filter |
+| *Rendering*, *Partials*, *Escaping* | `render`, per-render limits and the deadline, scopes; `render` and `include`, `PartialSource`; `OutputEscaping`, `.safe` values |
+| *Working with values* | `LiquidValue`, JSON, drops |
+| *Bounding templates*, *Security* | Every limit and how to choose it; the threat model |
+| *Errors and locations*, *Syntax modes* | `LiquidError`, locations; strict, warn and lax |
+| *Filters* | Every standard filter, with its arguments and its errors |
+| *Extending* | Custom filters, tags, blocks, drops and partial sources |
+| *Analysis* | `TemplateAnalysis` and the syntax tree visitor |
+| *Shopify compatibility* | The conformance suites and every deliberate difference |
+
+The documentation of `main` is published to <https://franciscobretal.com/swift-liquid/documentation/liquid/> by the `pages` job of `ci.yml`.

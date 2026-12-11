@@ -5,14 +5,15 @@
 **A [Liquid](https://shopify.github.io/liquid/) template engine for Swift, bounded for templates you did not write.**
 
 [![CI](https://github.com/franciscobretal/swift-liquid/actions/workflows/ci.yml/badge.svg)](https://github.com/franciscobretal/swift-liquid/actions/workflows/ci.yml)
-[![Swift 6.0+](https://img.shields.io/badge/Swift-6.0%2B-F05138.svg)](https://www.swift.org)
-[![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20iOS%20%7C%20tvOS%20%7C%20watchOS-lightgrey.svg)](#requirements)
+[![Swift versions](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Ffranciscobretal%2Fswift-liquid%2Fbadge%3Ftype%3Dswift-versions)](https://swiftpackageindex.com/franciscobretal/swift-liquid)
+[![Platforms](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Ffranciscobretal%2Fswift-liquid%2Fbadge%3Ftype%3Dplatforms)](https://swiftpackageindex.com/franciscobretal/swift-liquid)
+[![Documentation](https://img.shields.io/badge/documentation-DocC-blue.svg)](https://franciscobretal.com/swift-liquid/documentation/liquid/)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 
 </div>
 
-> [!IMPORTANT]
-> **Status: before 0.1.** Parsing and rendering work: every standard tag and expression, partials, HTML escaping, the three syntax modes, errors and warnings with line and column, every limit, `LiquidValue` and JSON read in document order. The standard filters, the extension API (custom filters, tags, blocks, drops and partial sources) and template analysis are complete ([roadmap](#roadmap)). The API may change until 0.1.
+> [!NOTE]
+> **Status: 0.1.** The engine is complete for Shopify Liquid 5: every standard tag and filter, partials, HTML escaping, the three syntax modes, every limit, the extension API and template analysis. Before 1.0, a minor version may change the public API; the [changelog](CHANGELOG.md) says when one does.
 
 ## Contents
 
@@ -75,7 +76,7 @@ targets: [
 ]
 ```
 
-Until 0.1 is tagged, depend on the `main` branch instead: `.package(url: "…", branch: "main")`.
+Then `import Liquid`. The package has no dependencies of its own.
 
 ## Quick start
 
@@ -225,7 +226,7 @@ A malformed document throws `LiquidJSONError` with the byte offset, line and col
 
 ## Filters
 
-Every environment defines the 61 standard filters of Shopify Liquid 5: text (`append`, `capitalize`, `replace`, `split`, `truncate`, …), HTML and URL (`escape`, `strip_html`, `url_encode`, `base64_encode`, …), arrays (`where`, `map`, `sort`, `uniq`, `sum`, …), math (`plus`, `divided_by`, `round`, …), `default` and `date`. Each follows Shopify's Ruby, with its defaults and its error messages, and passes every Golden Liquid filter case; the few deliberate differences are listed in the Filters article.
+Every environment defines the 61 standard filters of Shopify Liquid 5: text (`append`, `capitalize`, `replace`, `split`, `truncate`, …), HTML and URL (`escape`, `strip_html`, `url_encode`, `base64_encode`, …), arrays (`where`, `map`, `sort`, `uniq`, `sum`, …), math (`plus`, `divided_by`, `round`, …), `default` and `date`. Each follows Shopify's Ruby, with its defaults and its error messages, and passes every Golden Liquid filter case; the few deliberate differences are listed in the [Filters](https://franciscobretal.com/swift-liquid/documentation/liquid/filters) article.
 
 They are built for input you do not control:
 
@@ -297,7 +298,7 @@ let output = try template.render(["product": ["title": "Hat"]])
 // output == "HAT!"
 ```
 
-A `LiquidBlock` is a tag with a body, `{% repeat 3 %}…{% else %}…{% endrepeat %}`, whose node renders its bodies as often as it needs. Everything a node does through its context counts against the render's limits: the output size, the render score, the deadline, loop iterations, assignments and nesting, so a template cannot use your tags to escape them. A tag whose name is taken, by a standard tag or another of yours, is an error when the environment is built. Drops (`LiquidDrop`) and partial sources (`PartialSource`) complete the extension points; the *Extending* article of the documentation covers all five.
+A `LiquidBlock` is a tag with a body, `{% repeat 3 %}…{% else %}…{% endrepeat %}`, whose node renders its bodies as often as it needs. Everything a node does through its context counts against the render's limits: the output size, the render score, the deadline, loop iterations, assignments and nesting, so a template cannot use your tags to escape them. A tag whose name is taken, by a standard tag or another of yours, is an error when the environment is built. Drops (`LiquidDrop`) and partial sources (`PartialSource`) complete the extension points; the [Extending](https://franciscobretal.com/swift-liquid/documentation/liquid/extending) article of the documentation covers all five.
 
 ## Analysis
 
@@ -325,14 +326,14 @@ let filters = report.filters.map(\.name)
 // filters == ["escape"]
 ```
 
-A partial that cannot be followed is listed in `report.problems` rather than thrown. Custom tags take part with no extra code, and a `TemplateVisitor` walks the syntax tree for checks of your own; the *Analysis* article of the documentation covers both.
+A partial that cannot be followed is listed in `report.problems` rather than thrown. Custom tags take part with no extra code, and a `TemplateVisitor` walks the syntax tree for checks of your own; the [Analysis](https://franciscobretal.com/swift-liquid/documentation/liquid/analysis) article of the documentation covers both.
 
 ## Compatibility
 
 The target is **Shopify Liquid 5**. Conformance is measured by two suites, vendored in `Tests/ConformanceTests`, whose runner renders every case with Shopify's behaviour: each valid template must render Shopify's output, and each invalid one must fail, when parsed or when rendered.
 
 - [Golden Liquid](https://github.com/jg-rp/golden-liquid): all 1,132 cases that apply pass; the other 2 are for a stricter mode Shopify added after 5.10.
-- Shopify's [liquid-spec](https://github.com/Shopify/liquid-spec), converted to JSON by `scripts/convert-liquid-spec` at a pinned commit: 2,709 of the 2,754 runs that apply pass. Cases that need Ruby's own test objects or data JSON cannot hold, inline errors, strict2 or Shopify's platform are left out by category; the [Shopify Compatibility](Sources/Liquid/Liquid.docc/ShopifyCompatibility.md) article counts them.
+- Shopify's [liquid-spec](https://github.com/Shopify/liquid-spec), converted to JSON by `scripts/convert-liquid-spec` at a pinned commit: 2,709 of the 2,754 runs that apply pass. Cases that need Ruby's own test objects or data JSON cannot hold, inline errors, strict2 or Shopify's platform are left out by category; the [Shopify Compatibility](https://franciscobretal.com/swift-liquid/documentation/liquid/shopifycompatibility) article counts them.
 
 Every case that runs and does not pass is listed in [`skip-list.json`](Tests/ConformanceTests/Resources/skip-list.json) with its reason: 31 for `self`, which is not implemented yet ([#20](https://github.com/franciscobretal/swift-liquid/issues/20)), 9 for an unknown filter, which strict mode rejects on purpose, and 5 others. A test fails when a listed case starts passing, so the list cannot go stale.
 
@@ -367,7 +368,8 @@ Every pull request is checked against a regression: allocation counts must stay 
 
 ## Documentation
 
-- **API reference and guides**: DocC, in `Sources/Liquid/Liquid.docc`. Build it with `scripts/docs`, or download the `documentation` artifact of a CI run. It will be published on the Swift Package Index from 0.1.
+- **[API reference and guides](https://franciscobretal.com/swift-liquid/documentation/liquid/)**: the DocC documentation of `main`, with an article for each part of the library: getting started, rendering, partials, escaping, values, limits, security, errors, syntax modes, filters, extending, analysis and Shopify compatibility. The [Swift Package Index](https://swiftpackageindex.com/franciscobretal/swift-liquid/documentation) hosts it for each release. To build it yourself, run `scripts/docs`; the source is in `Sources/Liquid/Liquid.docc`.
+- [Changelog](CHANGELOG.md): what each release adds and changes.
 - [Architecture](ARCHITECTURE.md): the design, the limits, and the rules every change follows.
 
 ## Roadmap
@@ -382,7 +384,9 @@ Every pull request is checked against a regression: allocation counts must stay 
 | [7. Static analysis](https://github.com/franciscobretal/swift-liquid/issues/6) | done |
 | [8. Hardening](https://github.com/franciscobretal/swift-liquid/issues/7) | done: coverage-guided fuzzing, sanitizers, limit torture tests and a security review |
 | [9. Performance](https://github.com/franciscobretal/swift-liquid/issues/8) | done: benchmarks, the regression guard, a comparison with the other engines and a profiling pass |
-| [10. 0.1 release](https://github.com/franciscobretal/swift-liquid/issues/9) | planned |
+| [10. 0.1 release](https://github.com/franciscobretal/swift-liquid/issues/9) | done: the documentation published, and 0.1.0 as the first tagged release |
+
+Every milestone to 0.1 is complete. Next: the `self` object ([#20](https://github.com/franciscobretal/swift-liquid/issues/20)), and whatever the [issues](https://github.com/franciscobretal/swift-liquid/issues) of the first users ask for.
 
 ## Contributing
 
@@ -392,7 +396,7 @@ Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first; [ARCHI
 
 A template that crashes the process, gets past a limit, or reads data it should not is a vulnerability. Report it privately as described in [SECURITY.md](SECURITY.md), never in a public issue.
 
-The threat model, what the library defends against and what stays the host's job, is in the *Security* article of the documentation. The parser, renderer, JSON reader, analysis and filters are fuzzed with libFuzzer (`scripts/fuzz`), and the tests run under the address and undefined-behaviour sanitizers, and under the thread sanitizer except for the suites that time renders.
+The threat model, what the library defends against and what stays the host's job, is in the [Security](https://franciscobretal.com/swift-liquid/documentation/liquid/security) article of the documentation. The parser, renderer, JSON reader, analysis and filters are fuzzed with libFuzzer (`scripts/fuzz`), and the tests run under the address and undefined-behaviour sanitizers, and under the thread sanitizer except for the suites that time renders.
 
 ## License
 
