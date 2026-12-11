@@ -86,6 +86,28 @@ struct CustomTagNameTests {
         #expect(unclosed?.message == "'times' tag was never closed")
     }
 
+    /// Names are matched exactly, as Ruby matches them: another case is another tag, and an end tag closes only the
+    /// block opened with its own name.
+    @Test(
+        arguments: [
+            ("{% A 1 %}x{% endA %}", "Unknown tag 'A'"),
+            ("{% a 1 %}x{% endA %}", "'endA' is not a valid delimiter for a tags. use enda"),
+            ("{% a 1 %}x{% endb %}", "'endb' is not a valid delimiter for a tags. use enda"),
+            ("{% endb %}", "Unknown tag 'endb'"),
+            ("x{% enda %}y", "Unknown tag 'enda'"),
+            ("{% X %}x{% endX %}", "Unknown tag 'X'"),
+            ("{% x %}x{% endX %}", "'x' tag was never closed"),
+            ("{% x %}x{% endy %}", "'x' tag was never closed"),
+            ("{% endy %}", "Unknown tag 'endy'"),
+        ])
+    func strayAndWrongCaseTagsOfSeveralNamesFail(source: String, message: String) throws {
+        let environment = try Environment(
+            tags: ["a": RepeatBlock.self, "b": RepeatBlock.self, "x": HighlightBlock.self, "y": HighlightBlock.self])
+        let error = thrownLiquidError { try environment.parse(source) }
+        #expect(error?.kind == .syntax)
+        #expect(error?.message == message)
+    }
+
     @Test(
         arguments: [
             (["if": LoudTag.self], "The custom tag 'if' has the name of a standard tag"),

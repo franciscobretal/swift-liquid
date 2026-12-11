@@ -216,9 +216,9 @@ let output = try template.render()
 // output == "<pre class=\"language-liquid\">{{ product.title }}</pre>"
 ```
 
-The body runs from the opening tag to the first end tag, found where Shopify's `raw` finds `endraw`, in time linear in its length: tags and outputs in it are text, and are neither parsed nor checked. A block of the same name inside it does not nest; its end tag closes the body. A `-` on the end tag trims the text after it, not the body, as with `raw`. The opening tag's markup is read with the parser as for any tag. A verbatim block has no clauses, and is blank only when its body is empty, as `raw` is. Inside `{% liquid %}`, where a tag has no body of text, a verbatim block is never closed, as `raw` is not, and inside `{% comment %}` its end tag is not looked for, since Shopify's `comment` skips only `raw` bodies.
+The body runs from the opening tag to the first end tag, found where Shopify's `raw` finds `endraw`, in time linear in its length: tags and outputs in it are text, and are neither parsed nor checked. A block of the same name inside it does not nest; its end tag closes the body. A `-` on the end tag trims the text after it, not the body, as with `raw`. The opening tag's markup is read with the parser as for any tag. A verbatim block has no clauses, takes no level of ``LiquidLimits/maxParseDepth``, and is blank only when its body is empty, as `raw` is. The environment reads ``LiquidBlock/bodyIsVerbatim`` and ``LiquidBlock/clauseNames`` once, when the block is registered. Inside `{% liquid %}`, where a tag has no body of text, a verbatim block is never closed, as `raw` is not, and inside `{% comment %}` its end tag is not looked for, since Shopify's `comment` skips only `raw` bodies.
 
-``TagParser/body`` holds the same text as a body, so that ``RenderContext/render(_:with:)`` writes it as it is, unescaped as any template text is, and template analysis sees text in it: no variables, filters or tags.
+``TagParser/body`` holds the same text as a body, one piece of text or, when the body is empty, nothing, so that ``RenderContext/render(_:with:)`` writes it as it is, unescaped as any template text is, and template analysis sees text in it: no variables, filters or tags.
 
 ### What a node can do
 

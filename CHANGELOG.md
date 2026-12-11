@@ -10,6 +10,10 @@ All notable changes to this project are documented here. The format follows [Kee
 - **Partials rendered by custom tags.** `RenderContext.renderPartial(named:with:)` renders a partial from the environment's `PartialSource` as `{% render %}` does: in an isolated scope, through the render's partial cache, and counted against the partial depth, nesting, render score and output limits. `NodeAnalysis.renderPartial(named:arguments:variables:)` lists it in the analysis and follows it, and `LiquidExpression.literalValue` tells a tag, when it parses, whether an expression is a literal such as a partial's quoted name ([#23](https://github.com/franciscobretal/swift-liquid/issues/23)).
 - **One tag type under several names.** `Environment(tags:)` also takes a dictionary of tags by name, as Ruby's `register_tag` does; `TagParser.name` gives the name in use, a block is closed by `end` and that name, and the name rules apply to every name ([#24](https://github.com/franciscobretal/swift-liquid/issues/24)).
 
+### Changed
+
+- **`Environment.init(limits:syntax:undefined:outputEscaping:filters:tags:partials:allowsInclude:)` is now overloaded** on the type of `tags`. Every call compiles as before, but an unapplied reference to the initialiser, such as passing `Environment.init(limits:syntax:undefined:outputEscaping:filters:tags:partials:allowsInclude:)` as a function value, is now ambiguous between the two overloads and needs its type written out.
+
 ## [0.1.0] - 2026-12-11
 
 The first release: a Liquid template engine for Swift that follows Shopify Liquid 5 and is bounded for templates the application did not write. One module, `Liquid`, with no dependencies, for Swift 6.0 and later on Linux, macOS, iOS, tvOS and watchOS.

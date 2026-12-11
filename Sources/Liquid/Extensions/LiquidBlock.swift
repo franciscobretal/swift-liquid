@@ -48,17 +48,19 @@ public protocol LiquidBlock: LiquidTag {
     /// The names of the tags that divide the body, such as `else`. None by default.
     ///
     /// A clause name is a word that is not the name of a standard tag, except the standard clauses `else`, `elsif`
-    /// and `when`, nor the name or end tag of a custom tag.
+    /// and `when`, nor the name or end tag of a custom tag. The environment reads it once, when the block is
+    /// registered.
     static var clauseNames: Set<String> { get }
 
     /// Whether the body is kept as written instead of being parsed, as `raw` keeps its body. `false` by default.
     ///
     /// A verbatim body runs from the opening tag to the first end tag, found as `raw` finds `endraw`: whatever is
     /// between them, Liquid markup included, is text, and blocks of the same name do not nest. The block reads it as
-    /// ``TagParser/verbatimBody``, and ``TagParser/body`` holds it as a single piece of text, which
-    /// ``RenderContext/render(_:with:)`` writes as it is and template analysis treats as text. A verbatim block has
-    /// no clauses. Inside `{% liquid %}`, where a tag cannot have a body of text, a verbatim block is never closed,
-    /// as `raw` is not.
+    /// ``TagParser/verbatimBody``, and ``TagParser/body`` holds it as one piece of text, or as no nodes when
+    /// it is empty, which ``RenderContext/render(_:with:)`` writes as it is and template analysis treats as text. A
+    /// verbatim block has no clauses, and, like `raw`, takes no level of ``LiquidLimits/maxParseDepth``. Inside
+    /// `{% liquid %}`, where a tag cannot have a body of text, a verbatim block is never closed, as `raw` is not. The
+    /// environment reads it once, when the block is registered.
     static var bodyIsVerbatim: Bool { get }
 }
 
