@@ -16,6 +16,23 @@ struct MathFilterTests {
         #expect(try apply("modulo", .int(Int.min), [-1]) == 0)
     }
 
+    /// A string of at most 128 bytes is read as a number, among them decimals the standard library's parser traps
+    /// on.
+    @Test func stringsThatTrapTheStandardLibraryAreReadAsNumbers() throws {
+        let short = LiquidValue.string(TrappingDecimals.short)
+        let value = LiquidValue.double(TrappingDecimals.shortValue)
+        #expect(try apply("plus", short, [0]) == value)
+        #expect(try apply("plus", 0, [short]) == value)
+        #expect(try apply("abs", .string("-" + TrappingDecimals.short), []) == value)
+        #expect(try apply("times", .string(" " + TrappingDecimals.short + " "), [1]) == value)
+        #expect(try apply("at_most", short, [.string(TrappingDecimals.short)]) == value)
+        // 127 bytes of the same shape, and the longest decimal a filter reads.
+        let digits = "9" + String(repeating: "1", count: 111) + "." + String(repeating: "5", count: 14)
+        #expect(digits.utf8.count == 127)
+        #expect(try apply("plus", .string(digits), [0]) == .double(9.111111111111111e111))
+        #expect(try apply("plus", .string("1." + String(repeating: "9", count: 126)), [0]) == 2.0)
+    }
+
     @Test func floatArithmeticIsDecimal() throws {
         #expect(try apply("plus", 0.1, [0.2]) == 0.3)
         #expect(try apply("minus", 10.1, [2.2]) == 7.9)

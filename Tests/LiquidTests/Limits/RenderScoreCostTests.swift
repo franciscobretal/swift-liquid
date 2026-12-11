@@ -123,6 +123,21 @@ struct RenderScoreCostTests {
         #expect(try extra("{% assign r = 1.5 | round: 1 %}", over: "{% assign r = 1 | round: 1 %}") == 10)
     }
 
+    /// A string of up to 128 bytes read as a float is a division of whole numbers of hundreds of bits, which the
+    /// points a float scores pay for: the default score stops a loop of the longest ones in time.
+    @Test(arguments: [(0, 126), (113, 14), (63, 64), (1, 126)])
+    func readingTheLongestDecimalStringsStopsAtTheScore(whole: Int, fraction: Int) {
+        let wholeDigits = whole == 0 ? "0" : String(repeating: "9", count: whole)
+        let text = wholeDigits + "." + String(repeating: "9", count: fraction)
+        #expect(text.utf8.count == 128)
+        // A debug build divides tens of times more slowly, and the score stops it all the same.
+        let limits = LimitTiming.checksDefaultLimitTime ? LiquidLimits.untimed : Self.tenthOfTheScore
+        expectStopsAtTheScore(
+            "{% for i in (1..1000000) %}{% assign r = s | plus: t %}{% endfor %}",
+            ["s": .string(text), "t": .string("-" + String(text.dropLast()))],
+            in: Rendering.environment(limits: limits))
+    }
+
     /// Finding a float's shortest digits costs several nodes' time, wherever the float is written as text.
     @Test func writingAFloatAsTextScores() throws {
         #expect(try extra("{{ 1.5 }}", over: "{{ 1 }}") == 6)

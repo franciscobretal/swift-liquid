@@ -1,10 +1,8 @@
 /// A JSON number's decimal digits, reduced to what decides the nearest `Double`.
 ///
-/// The standard library's `Double(_:)` rounds decimal text correctly, but some toolchains reject text longer than
-/// 16 KiB, and a document may hold a number of any length. The nearest `Double` depends on at most 768 significant
-/// digits and on whether any digit after them is nonzero, and a decimal exponent beyond ±400 already decides between
-/// zero and out of range, so the reduced text is short whatever the document holds. Trailing zeros are dropped too:
-/// `Double(_:)` treats digits past its own 768 as nonzero, which would break a tie that zeros leave exact.
+/// A document may hold a number of any length. The nearest `Double` depends on at most 768 significant digits and on
+/// whether any digit after them is nonzero, and a decimal exponent beyond ±400 already decides between zero and out
+/// of range, so the digits kept are few whatever the document holds. ``DecimalDouble`` reads them.
 struct JSONDecimal {
     /// The significant digits kept: as many as can decide a rounding.
     private static let maxDigits = 768
@@ -36,8 +34,8 @@ struct JSONDecimal {
         }
     }
 
-    /// The nearest `Double`: infinite when the number is too large for one, `nil` only if the standard library
-    /// rejects the reduced text.
+    /// The nearest `Double`: infinite when the number is too large for one. Never `nil` for digits the reader has
+    /// checked.
     var double: Double? {
         let zero: Double = isNegative ? -0.0 : 0.0
         guard !digits.isEmpty, point >= -Self.decidedExponent else {
@@ -47,18 +45,8 @@ struct JSONDecimal {
             return isNegative ? -.infinity : .infinity
         }
         // A dropped nonzero digit stands as a final 1, after every kept digit, zeros included.
-        let mantissa = droppedNonzero ? digits + [UInt8(ascii: "1")] : Array(digits[..<significantEnd])
-        let text = (isNegative ? "-" : "") + "0." + String(decoding: mantissa, as: UTF8.self) + "e\(point)"
-        return Double(text)
-    }
-
-    /// Where the digits end without their trailing zeros. The first digit is never zero.
-    private var significantEnd: Int {
-        var end = digits.count
-        while end > 1, digits[end - 1] == ASCII.zero {
-            end -= 1
-        }
-        return end
+        let mantissa = droppedNonzero ? digits + [UInt8(ascii: "1")] : digits
+        return DecimalDouble.nearest(digits: mantissa, exponent: point - mantissa.count, isNegative: isNegative)
     }
 
     private mutating func readDigits(_ text: ArraySlice<UInt8>, from start: Int, isFraction: Bool) -> Int {

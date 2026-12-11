@@ -88,6 +88,14 @@ jobs:
             echo "::error::Sources/ must not contain crash paths or unsafe APIs (ARCHITECTURE.md → Rules for the code)"
             exit 1
           fi
+      - name: No number parsing by the standard or C library in Sources/
+        # Both trap on some decimals; DecimalDouble reads them (ARCHITECTURE.md → Rules for the code). A conversion
+        # from a string held in a variable is not matched: reviews check those.
+        run: |
+          if grep -rnE '\b(Double|Float|Float80|CGFloat|Decimal)\((String\(|Substring\(|"|text\b|string\b)|\b(strtod|strtof|strtold|atof|sscanf)\(|\b(NumberFormatter|Scanner)\(' Sources; then
+            echo "::error::Sources/ must read decimals with DecimalDouble, not Double(_: String) or strtod"
+            exit 1
+          fi
       - name: No forced unwraps, tries or casts in Sources/
         # A `!` after a name, `)` or `]` that is not `!=`, and `try!` and `as!`, outside comments and one-line
         # strings; a `!` that negates, before a value, is not matched.

@@ -53,7 +53,8 @@ struct DecimalNumber: Equatable {
     /// other decimal is read from its digits.
     var double: Double {
         guard significand.magnitude <= 1 << 53, Self.exactPowersOfTen.indices.contains(scale) else {
-            return Double("\(significand)e-\(scale)") ?? Double(significand)
+            return DecimalDouble.nearest(
+                significand: UInt64(significand.magnitude), exponent: -scale, isNegative: significand < 0)
         }
         return Double(significand) / Self.exactPowersOfTen[scale]
     }

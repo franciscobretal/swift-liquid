@@ -7,7 +7,8 @@ import Liquid
 /// - Reading the same bytes twice gives the same value, or the same error.
 /// - The nesting cap fails a document only when it nests deeper than the cap, and a value read never nests deeper.
 /// - `JSONDecoder`, through `LiquidValue`'s `Decodable` conformance, reads a document the reader accepts as an
-///   equivalent value, when it accepts it.
+///   equivalent value, when it accepts it. A document with a number of more than 19 digits is not given to it:
+///   it traps on some of them.
 public enum JSONHarness {
     /// Runs one input.
     public static func run(_ bytes: [UInt8]) {
@@ -82,7 +83,27 @@ public enum JSONHarness {
         }
     }
 
+    /// The longest run of digits `JSONDecoder` is given. It reads numbers with the system's `strtod` or the standard
+    /// library's `Double(_:)`, and both trap on some numbers of 58 or more digits, which the reader must read and
+    /// does; no number of 19 digits or fewer reaches the division that traps.
+    static let maxDecoderDigits = 19
+
+    /// Whether `document` holds more than ``maxDecoderDigits`` digits in a row, a decimal point aside.
+    static func hasLongNumber(_ document: [UInt8]) -> Bool {
+        var run = 0
+        for byte in document where byte != UInt8(ascii: ".") {
+            run = byte >= UInt8(ascii: "0") && byte <= UInt8(ascii: "9") ? run + 1 : 0
+            if run > maxDecoderDigits {
+                return true
+            }
+        }
+        return false
+    }
+
     private static func checkDecoder(_ document: [UInt8], _ value: LiquidValue) {
+        guard !hasLongNumber(document) else {
+            return
+        }
         guard let decoded = try? JSONDecoder().decode(LiquidValue.self, from: Data(document)) else {
             return
         }

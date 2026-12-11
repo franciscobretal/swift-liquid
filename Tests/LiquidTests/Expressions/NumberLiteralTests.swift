@@ -1,3 +1,4 @@
+import LiquidTestSupport
 import Testing
 
 @testable import Liquid
@@ -41,6 +42,29 @@ struct NumberLiteralTests {
         #expect(parse(String(repeating: "9", count: 310)) == nil)
         #expect(parse(String(repeating: "9", count: 65_536)) == nil)
         #expect(parse(String(repeating: "9", count: 65_536) + ".5") == nil)
+    }
+
+    /// The standard library's parser traps on these; a literal is read without it.
+    @Test func literalsThatTrapTheStandardLibraryAreRead() {
+        #expect(parse(TrappingDecimals.long) == .double(TrappingDecimals.longValue))
+        #expect(parse("-" + TrappingDecimals.long) == .double(-TrappingDecimals.longValue))
+        #expect(parse(TrappingDecimals.short) == .double(TrappingDecimals.shortValue))
+        #expect(parse(TrappingDecimals.long.filter { $0 != "." }) == .double(9.223388888888889e163))
+    }
+
+    @Test func textThatIsNotANumberIsNotRead() {
+        for text in ["", "-", ".", "1.", ".5", "1.2.3", "1x", "1.5x", "x", "1e5", "+1"] {
+            #expect(parse(text) == nil)
+        }
+    }
+
+    @Test func zeroKeepsItsSignAsADouble() {
+        #expect(parse("-0") == .int(0))
+        guard case .double(let zero) = parse("-0.0") else {
+            Issue.record("expected a double")
+            return
+        }
+        #expect(zero == 0 && zero.sign == .minus)
     }
 
     @Test(arguments: [SyntaxMode.strict, .warn, .lax], [309, 400, 65_536])

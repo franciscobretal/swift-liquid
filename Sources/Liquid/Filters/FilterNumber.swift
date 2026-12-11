@@ -46,7 +46,7 @@ enum FilterNumber: Equatable {
         // Whether the whole string is a decimal depends on bytes past the prefix, which are not read; a longer string
         // is read as its leading integer.
         let isWhole = text.utf8.count <= RubyInteger.maxNumericBytes
-        if isWhole, isDecimal(trimmed), let number = Double(String(decoding: trimmed, as: UTF8.self)) {
+        if isWhole, isDecimal(trimmed), let number = DecimalDouble.nearest(decimal: trimmed) {
             return .float(number)
         }
         return .integer(try leadingInteger(bytes))
