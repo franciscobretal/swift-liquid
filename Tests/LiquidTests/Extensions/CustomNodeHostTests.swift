@@ -36,10 +36,14 @@ struct CustomNodeHostTests {
             "{% repeat 1 %}{% loud_block %}a{% repeat 1 %}\n{% hostile throw %}{% endrepeat %}{% endloud_block %}{% endrepeat %}"
         let template = try environment.parse(source, name: "test")
         for _ in 0..<2 {
-            let error = try #require(throws: LiquidError.self) { try template.render() }
-            #expect(error.kind == .render)
-            #expect(error.message == "the host failed")
-            #expect(error.location?.line == 2)
+            do {
+                _ = try template.render()
+                Issue.record("expected the render to fail")
+            } catch let error as LiquidError {
+                #expect(error.kind == .render)
+                #expect(error.message == "the host failed")
+                #expect(error.location?.line == 2)
+            }
         }
         let limited = try ExtensionTesting.environment(limits: LiquidLimits(maxOutputBytes: 3, maxRenderDuration: nil))
         let long = "{% repeat 2 %}{% loud_block %}ab{% endloud_block %}{% endrepeat %}"

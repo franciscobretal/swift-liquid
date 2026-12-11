@@ -82,8 +82,8 @@ public struct RenderContext: ~Copyable {
     public subscript(register key: String) -> (any Sendable)? {
         get { host.renderer.state.registers.custom[key] }
         set {
-            // Through a local: Swift 6.0 to 6.4 emit invalid code under the thread sanitizer for a write through a
-            // stored reference of a noncopyable value.
+            // Through a local, as every write to the renderer here: Swift 6.0 to 6.4 emit invalid code under the
+            // thread sanitizer for a write through a stored reference of a noncopyable value.
             let host = self.host
             host.renderer.state.registers.custom[key] = newValue
         }
@@ -120,6 +120,7 @@ public struct RenderContext: ~Copyable {
             return
         }
         // Not through `perform`: this call stays on the stack while the body renders, so it keeps its frame small.
+        let host = self.host
         do {
             interrupt = LiquidInterrupt(try host.renderer.renderCustomBody(body, with: variables, at: offset))
         } catch {
@@ -147,6 +148,7 @@ public struct RenderContext: ~Copyable {
         guard interrupt == nil else {
             return .string("")
         }
+        let host = self.host
         do {
             let (text, signal) = try host.renderer.captureCustomBody(body, with: variables, at: offset)
             interrupt = LiquidInterrupt(signal)
@@ -204,6 +206,7 @@ public struct RenderContext: ~Copyable {
     /// deadline, so a node that loops over bodies is stopped even when it renders none.
     private mutating func chargeCall() throws {
         try throwIfFailed()
+        let host = self.host
         do {
             try host.renderer.countNode()
         } catch {
