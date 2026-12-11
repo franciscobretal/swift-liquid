@@ -61,6 +61,74 @@ struct CustomTagNameTests {
         #expect(throws: Never.self) { try Environment(tags: [ClauseBlock<When>.self]) }
     }
 
+    @Test func oneTypeServesEveryNameItIsGiven() throws {
+        let environment = try Environment(
+            outputEscaping: .none, tags: ["name_of": NameTag.self, "which": NameTag.self, "loud": LoudTag.self])
+        #expect(try environment.parse("{% name_of %} {% which %} {% loud 'a' %}").render() == "name_of:nil which:nil A")
+        #expect(environment.tags.keys.sorted() == ["loud", "name_of", "which"])
+        #expect(environment.tags["which"] is NameTag.Type)
+    }
+
+    @Test func aTypeRegisteredByNameIsNotReachedByItsOwnName() throws {
+        let environment = try Environment(tags: ["which": NameTag.self])
+        let error = thrownLiquidError { try environment.parse("{% name_of %}") }
+        #expect(error?.message == "Unknown tag 'name_of'")
+    }
+
+    @Test func eachNameOfABlockHasItsOwnEndTagAndClauses() throws {
+        let environment = try Environment(tags: ["repeat": RepeatBlock.self, "times": RepeatBlock.self])
+        #expect(try environment.parse("{% times 2 %}{{ index }}{% endtimes %}").render() == "12")
+        #expect(try environment.parse("{% times 0 %}x{% else %}none{% endtimes %}").render() == "none")
+        #expect(try environment.parse("{% repeat 1 %}{% times 2 %}x{% endtimes %}{% endrepeat %}").render() == "xx")
+        let crossed = thrownLiquidError { try environment.parse("{% times 2 %}x{% endrepeat %}") }
+        #expect(crossed?.message == "'endrepeat' is not a valid delimiter for times tags. use endtimes")
+        let unclosed = thrownLiquidError { try environment.parse("{% times 2 %}x") }
+        #expect(unclosed?.message == "'times' tag was never closed")
+    }
+
+    @Test(
+        arguments: [
+            (["if": LoudTag.self], "The custom tag 'if' has the name of a standard tag"),
+            (["endraw": LoudTag.self], "The custom tag 'endraw' has the name of a standard tag"),
+            (["raw": RepeatBlock.self], "The custom tag 'raw' has the name of a standard tag"),
+            (
+                ["two words": LoudTag.self],
+                "The custom tag name 'two words' is not a word of letters, digits and underscores"
+            ),
+            (["": LoudTag.self], "The custom tag name '' is not a word of letters, digits and underscores"),
+            (["times": RepeatBlock.self, "endtimes": LoudTag.self], "Two custom tags are named 'endtimes'"),
+            (["a": RepeatBlock.self, "enda": RepeatBlock.self], "Two custom tags are named 'enda'"),
+            (
+                ["cap": ClauseBlock<Loud>.self, "loud": LoudTag.self],
+                "The clause 'loud' of 'cap' has the name of a custom tag"
+            ),
+            (["cap": ClauseBlock<If>.self], "The clause 'if' of 'cap' has the name of a standard tag"),
+            (
+                ["cap": ClauseBlock<EndRepeat>.self, "repeat": RepeatBlock.self],
+                "The clause 'endrepeat' of 'cap' has the name of a custom tag"
+            ),
+        ] as [([String: any LiquidTag.Type], String)])
+    func everyNameGivenFollowsTheRules(tags: [String: any LiquidTag.Type], message: String) {
+        let error = thrownLiquidError { try Environment(tags: tags) }
+        #expect(error?.kind == .argument)
+        #expect(error?.message == message)
+    }
+
+    @Test func clashesAreReportedTheSameWhateverTheDictionaryOrder() {
+        // `endb` clashes with the end tag of `b`, and `enda` with that of `a`: the names are checked in order.
+        for _ in 0..<20 {
+            var tags: [String: any LiquidTag.Type] = [:]
+            for name in ["b", "endb", "a", "enda"].shuffled() {
+                tags[name] = name.hasPrefix("end") ? LoudTag.self : RepeatBlock.self
+            }
+            #expect(thrownLiquidError { try Environment(tags: tags) }?.message == "Two custom tags are named 'enda'")
+        }
+    }
+
+    @Test func emptyDictionaryRegistersNothing() throws {
+        #expect(try Environment(tags: [:] as [String: any LiquidTag.Type]).tags.isEmpty)
+    }
+
     @Test func blocksAreRegisteredAsTags() throws {
         let environment = try ExtensionTesting.environment()
         #expect(environment.tags["repeat"] is RepeatBlock.Type)

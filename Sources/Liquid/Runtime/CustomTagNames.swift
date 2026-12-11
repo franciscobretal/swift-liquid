@@ -8,35 +8,45 @@ enum CustomTagNames {
     /// The standard clauses, which a custom block may use too.
     static let standardClauses: Set<String> = ["else", "elsif", "when"]
 
-    /// The tags by name, or an ``LiquidError/Kind/argument`` error naming the first name that cannot be used: a tag's
-    /// name, a block's end tag, or a block's clause.
-    static func register(_ tags: [any LiquidTag.Type]) throws -> [String: any LiquidTag.Type] {
-        var registered: [String: any LiquidTag.Type] = [:]
+    /// The tags under their own ``LiquidTag/name``s, or an ``LiquidError/Kind/argument`` error naming the first name
+    /// that cannot be used.
+    static func register(_ tags: [any LiquidTag.Type]) throws -> CustomTags {
+        try register(tags.map { (name: $0.name, tag: $0) })
+    }
+
+    /// The tags under the names they are given, checked in the order of the names, so that the error a clash
+    /// reports does not depend on the order of a dictionary.
+    static func register(named tags: [String: any LiquidTag.Type]) throws -> CustomTags {
+        try register(tags.sorted { $0.key < $1.key }.map { (name: $0.key, tag: $0.value) })
+    }
+
+    /// The tags under the names given, or an ``LiquidError/Kind/argument`` error naming the first name that cannot
+    /// be used: a tag's name, a block's end tag, or a block's clause.
+    private static func register(_ tags: [(name: String, tag: any LiquidTag.Type)]) throws -> CustomTags {
+        var registered = CustomTags()
         var taken: Set<String> = []
-        for tag in tags {
-            for name in [tag.name] + endName(of: tag) {
-                try validate(name, taken: taken)
-                taken.insert(name)
+        for (name, tag) in tags {
+            for used in [name] + endName(of: tag, registeredAs: name) {
+                try validate(used, taken: taken)
+                taken.insert(used)
             }
-            registered[tag.name] = tag
+            registered.byName[name] = tag
         }
-        for case let block as any LiquidBlock.Type in tags {
-            try validateClauses(of: block, taken: taken)
+        for (name, tag) in tags {
+            guard let block = tag as? any LiquidBlock.Type else {
+                continue
+            }
+            try validateClauses(of: block, registeredAs: name, taken: taken)
+            registered.clauseNames[name] = block.clauseNames
+            if block.bodyIsVerbatim {
+                registered.verbatimBlocks[name] = block
+            }
         }
         return registered
     }
 
-    /// The clauses of each block in `tags`, by the block's name, once ``register(_:)`` has accepted them.
-    static func clauseNames(of tags: [any LiquidTag.Type]) -> [String: Set<String>] {
-        var clauses: [String: Set<String>] = [:]
-        for case let block as any LiquidBlock.Type in tags {
-            clauses[block.name] = block.clauseNames
-        }
-        return clauses
-    }
-
-    private static func endName(of tag: any LiquidTag.Type) -> [String] {
-        tag is any LiquidBlock.Type ? ["end" + tag.name] : []
+    private static func endName(of tag: any LiquidTag.Type, registeredAs name: String) -> [String] {
+        tag is any LiquidBlock.Type ? ["end" + name] : []
     }
 
     private static func validate(_ name: String, taken: Set<String>) throws {
@@ -49,14 +59,19 @@ enum CustomTagNames {
         }
     }
 
-    private static func validateClauses(of block: any LiquidBlock.Type, taken: Set<String>) throws {
+    private static func validateClauses(of block: any LiquidBlock.Type, registeredAs name: String, taken: Set<String>)
+        throws
+    {
+        guard !block.bodyIsVerbatim || block.clauseNames.isEmpty else {
+            throw argumentError("The block '\(name)' keeps its body as written, so it cannot have clauses")
+        }
         for clause in block.clauseNames.sorted() {
             try validateWord(clause, "clause name")
             guard standardClauses.contains(clause) || !reserved.contains(clause) else {
-                throw argumentError("The clause '\(clause)' of '\(block.name)' has the name of a standard tag")
+                throw argumentError("The clause '\(clause)' of '\(name)' has the name of a standard tag")
             }
             guard !taken.contains(clause) else {
-                throw argumentError("The clause '\(clause)' of '\(block.name)' has the name of a custom tag")
+                throw argumentError("The clause '\(clause)' of '\(name)' has the name of a custom tag")
             }
         }
     }

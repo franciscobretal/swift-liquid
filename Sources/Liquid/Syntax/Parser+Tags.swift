@@ -45,9 +45,9 @@ extension Parser {
         guard let tag = customTag(head), let block = tag as? any LiquidBlock.Type else {
             return nil
         }
+        let name = context.text(head.name)
         return CustomBlockBuilder(
-            opening: head, tag: block, endName: "end" + block.name,
-            clauseNames: context.environment.clauseNames[block.name] ?? [])
+            opening: head, tag: block, name: name, clauseNames: context.environment.clauseNames[name] ?? [])
     }
 
     private func customTag(_ head: TagHead) -> (any LiquidTag.Type)? {

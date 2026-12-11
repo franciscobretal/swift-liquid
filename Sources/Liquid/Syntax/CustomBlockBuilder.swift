@@ -3,6 +3,8 @@
 struct CustomBlockBuilder: BlockBuilder {
     let opening: TagHead
     let tag: any LiquidBlock.Type
+    /// The name the block is written with, which may be any of the names it is registered under.
+    let blockName: String
     let endName: String
     /// The block's clauses, as the environment read them when it accepted the block.
     let clauseNames: Set<String>
@@ -12,15 +14,12 @@ struct CustomBlockBuilder: BlockBuilder {
     /// Whether every section read so far is blank.
     private var isBlank = true
 
-    init(opening: TagHead, tag: any LiquidBlock.Type, endName: String, clauseNames: Set<String>) {
+    init(opening: TagHead, tag: any LiquidBlock.Type, name: String, clauseNames: Set<String>) {
         self.opening = opening
         self.tag = tag
-        self.endName = endName
+        blockName = name
+        endName = "end" + name
         self.clauseNames = clauseNames
-    }
-
-    var blockName: String {
-        tag.name
     }
 
     mutating func endSection(_ section: ParsedBody, at next: TagHead, parser: Parser) throws -> Bool {
