@@ -52,6 +52,15 @@ struct DecimalDoubleTests {
         }
     }
 
+    /// Bits computed apart: these fail when fewer than 768 digits are kept or a quotient is corrected too little.
+    @Test func decimalsReadToTheBitsExactArithmeticGives() {
+        for (digits, exponent, bits) in ExactDecimals.cases {
+            #expect(nearest(digits, exponent)?.bitPattern == bits, "\(digits)e\(exponent)")
+            let negative = nearest(digits, exponent, isNegative: true)?.bitPattern
+            #expect(negative == bits | 1 << 63, "-\(digits)e\(exponent)")
+        }
+    }
+
     // MARK: Rounding
 
     @Test func tiesGoToTheEvenDouble() {

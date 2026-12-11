@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Fails when Swift code under a directory (default Sources/) could read a number from text with the standard library,
+# the C library or Foundation: all of them trap on some decimals, and DecimalDouble reads them instead
+# (ARCHITECTURE.md → Rules for the code).
+#
+# Usage:
+#   scripts/lint-number-parsing [<directory>]
+#
+# grep cannot tell a string from an integer, so every floating-point initializer is refused unless its argument is
+# labelled (`Double(exactly:)`, `Double(sign:exponent:significand:)`) or is one of the integer expressions listed in
+# `allowed` below. Add to that list only an expression whose type is an integer. Comment lines are not read.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+allowed='number|significand|whole|Self\.maxSeconds|-?Rounding\.maxPlaces|time\.tv_n?sec|keptBits &\+ \(roundsUp \? 1 : 0\)|[A-Za-z0-9_.]+\.count'
+refused='\b(Double|Float|Float16|Float32|Float64|Float80|CGFloat)(\.init\b|\()|\b(Decimal|NSDecimalNumber)\(|\bstrto(d|f|ld)(_l)?\(|\b(atof|sscanf)\(|\.(doubleValue|floatValue)\b|\b(NumberFormatter|Scanner|JSONDecoder|JSONSerialization)\b'
+
+found=$(grep -rnE --include='*.swift' "$refused" "${1:-Sources}" |
+    grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' |
+    sed -E "s/(Double|Float)\((($allowed)\)|[a-zA-Z]+: )/_/g" |
+    grep -E "$refused" || true)
+if [ -n "$found" ]; then
+    echo "$found"
+    echo "::error::Read decimals with DecimalDouble, not Double(_: String), strtod or Foundation (ARCHITECTURE.md → Rules for the code)"
+    exit 1
+fi

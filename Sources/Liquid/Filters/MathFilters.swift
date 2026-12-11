@@ -5,8 +5,8 @@ enum MathFilters {
         abs, plus, minus, times, dividedBy, modulo, round, ceil, floor, atLeast, atMost,
     ]
 
-    static let abs = FilterBuilder.make("abs") { input, _ in
-        switch try FilterNumber(input) {
+    static let abs = FilterBuilder.make("abs") { input, run in
+        switch try FilterNumber(input, run.budget) {
         case .integer(let number):
             guard let magnitude = Int(exactly: number.magnitude) else {
                 throw FilterError.integerOverflow
@@ -24,8 +24,8 @@ enum MathFilters {
     static let modulo = binary("modulo") { try $0.modulo($1) }
 
     static let round = FilterBuilder.make("round", optional: 1) { input, run in
-        let places = try FilterNumber(run.argument(0) ?? .int(0)).truncatedPlaces
-        let number = try FilterNumber(input)
+        let places = try FilterNumber(run.argument(0) ?? .int(0), run.budget).truncatedPlaces
+        let number = try FilterNumber(input, run.budget)
         try chargeFloat(number, run)
         switch number {
         case .integer(let number): return .int(try Rounding.integer(number, toPlaces: places))
@@ -34,12 +34,12 @@ enum MathFilters {
         }
     }
 
-    static let ceil = FilterBuilder.make("ceil") { input, _ in
-        .int(try Rounding.toInteger(FilterNumber(input), rule: .up))
+    static let ceil = FilterBuilder.make("ceil") { input, run in
+        .int(try Rounding.toInteger(FilterNumber(input, run.budget), rule: .up))
     }
 
-    static let floor = FilterBuilder.make("floor") { input, _ in
-        .int(try Rounding.toInteger(FilterNumber(input), rule: .down))
+    static let floor = FilterBuilder.make("floor") { input, run in
+        .int(try Rounding.toInteger(FilterNumber(input, run.budget), rule: .down))
     }
 
     static let atLeast = FilterBuilder.make("at_least", required: 1) { input, run in
@@ -54,15 +54,16 @@ enum MathFilters {
         _ name: String, _ operation: @escaping @Sendable (FilterNumber, FilterNumber) throws -> FilterNumber
     ) -> Filter {
         FilterBuilder.make(name, required: 1) { input, run in
-            let (left, right) = (try FilterNumber(input), try FilterNumber(run.argument(0) ?? .null))
+            let left = try FilterNumber(input, run.budget)
+            let right = try FilterNumber(run.argument(0) ?? .null, run.budget)
             try chargeFloat(left, run)
             try chargeFloat(right, run)
             return try operation(left, right).value
         }
     }
 
-    /// The points an operation on a float scores, for each float operand: it is computed as an exact decimal, of up
-    /// to 128 digits read from a string, which takes about as long as ten nodes.
+    /// The points an operation on a float scores, for each float operand: it is computed as an exact decimal, which
+    /// takes about as long as ten nodes. Reading a long decimal from a string scores apart (see ``FilterNumber``).
     static let pointsPerFloat = 10
 
     /// Scores the work of computing with `number` when it is a float.
@@ -77,8 +78,8 @@ enum MathFilters {
     private static func bounded(_ input: LiquidValue, _ run: FilterRun, keepBoundWhen order: LiquidValue.Order) throws
         -> LiquidValue
     {
-        let bound = try FilterNumber(run.argument(0) ?? .null).value
-        let value = try FilterNumber(input).value
+        let bound = try FilterNumber(run.argument(0) ?? .null, run.budget).value
+        let value = try FilterNumber(input, run.budget).value
         return bound.numericOrder(comparedTo: value) == order ? bound : value
     }
 }

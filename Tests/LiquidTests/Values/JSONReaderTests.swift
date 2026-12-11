@@ -115,6 +115,15 @@ struct JSONReaderTests {
         #expect(JSONHarness.error("\(digits)e200")?.kind == .numberOutOfRange)
     }
 
+    /// Bits computed apart, for the numbers that decide how many digits the reader must keep.
+    @Test func numbersReadToTheBitsExactArithmeticGives() throws {
+        for (digits, exponent, bits) in ExactDecimals.cases {
+            let expected = Double(bitPattern: bits)
+            #expect(try LiquidValue(json: "\(digits)e\(exponent)") == .double(expected), "\(digits)e\(exponent)")
+            #expect(try LiquidValue(json: "-0.\(digits)E\(exponent + digits.count)") == .double(-expected))
+        }
+    }
+
     /// An exponent that cancels the shift of more than a million digits still lands on the value written.
     @Test func exponentsCancelVeryLongRunsOfDigits() throws {
         let zeros = String(repeating: "0", count: 1_100_000)

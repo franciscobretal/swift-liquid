@@ -123,17 +123,67 @@ struct RenderScoreCostTests {
         #expect(try extra("{% assign r = 1.5 | round: 1 %}", over: "{% assign r = 1 | round: 1 %}") == 10)
     }
 
-    /// A string of up to 128 bytes read as a float is a division of whole numbers of hundreds of bits, which the
-    /// points a float scores pay for: the default score stops a loop of the longest ones in time.
-    @Test(arguments: [(0, 126), (113, 14), (63, 64), (1, 126)])
-    func readingTheLongestDecimalStringsStopsAtTheScore(whole: Int, fraction: Int) {
+    /// A string read as a float of more than 19 digits scores a point for every 4 bytes of it, wherever a filter
+    /// reads it; a shorter one, an integer and other text score nothing more.
+    @Test func readingALongDecimalStringScoresItsLength() throws {
+        let long = LiquidValue.string("0." + String(repeating: "9", count: 126))
+        let medium = LiquidValue.string("-1234567890123456.123456")
+        let short = LiquidValue.string("-12345678901234.12345")
+        for filter in ["abs", "ceil", "floor", "at_least: 0", "at_most: 0", "sum"] {
+            let base = try #require(Scoring.score(of: "{% assign r = s | \(filter) %}", ["s": short]))
+            #expect(try #require(Scoring.score(of: "{% assign r = s | \(filter) %}", ["s": long])) - base >= 32)
+            // 24 bytes at eight times their length are 192 bytes of text: six points, give or take the rounding.
+            let medium = try #require(Scoring.score(of: "{% assign r = s | \(filter) %}", ["s": medium]))
+            #expect((5...7).contains(medium - base), "\(filter)")
+        }
+        let floats = try #require(Scoring.score(of: "{% assign r = s | plus: s %}", ["s": short]))
+        #expect(try #require(Scoring.score(of: "{% assign r = s | plus: s %}", ["s": long])) - floats >= 64)
+        #expect(try #require(Scoring.score(of: "{% assign r = 1 | plus: s %}", ["s": long])) - floats >= 32 - 10)
+        #expect(
+            try extra("{% assign r = 1.5 | round: s %}", over: "{% assign r = 1.5 | round: 1 %}", ["s": long]) >= 32)
+        // Text that is not a decimal is read by its leading integer, at no further score.
+        let digits = LiquidValue.string(String(repeating: "9", count: 18) + String(repeating: " ", count: 110))
+        let integer = try #require(Scoring.score(of: "{% assign r = s | abs %}", ["s": digits]))
+        let one = try #require(Scoring.score(of: "{% assign r = s | abs %}", ["s": "7"]))
+        #expect(integer - one <= 4)
+    }
+
+    /// The score stops every filter that reads a number before it reads a long decimal it has no points left for,
+    /// as its input or as its argument.
+    @Test(arguments: [
+        "s | abs", "s | ceil", "s | floor", "s | round", "s | round: 2", "1.5 | round: s", "s | plus: 1",
+        "1 | plus: s", "s | minus: 1", "1 | minus: s", "s | times: 2", "2 | times: s", "s | divided_by: 2",
+        "2 | divided_by: s", "s | modulo: 2", "2 | modulo: s", "s | at_least: 1", "1 | at_least: s", "s | at_most: 1",
+        "1 | at_most: s", "s | sum", "list | sum", "rows | sum: 'n'",
+    ])
+    func aLongDecimalStringPastTheScoreIsNotRead(expression: String) throws {
+        let text = LiquidValue.string("0." + String(repeating: "9", count: 126))
+        let globals: [String: LiquidValue] = ["s": text, "list": [1, text], "rows": [["n": 1], ["n": text]]]
+        let source = "{% assign r = \(expression) %}"
+        let score = try #require(Scoring.score(of: source, globals))
+        let enough = Rendering.environment(limits: LiquidLimits(maxRenderScore: score, maxRenderDuration: nil))
+        #expect(try Rendering.render(source, globals, in: enough) == "")
+        // The decimal alone scores 32 points: with 8 fewer than the render takes, it is not read.
+        let short = Rendering.environment(limits: LiquidLimits(maxRenderScore: score - 8, maxRenderDuration: nil))
+        #expect(Rendering.error(source, globals, in: short)?.kind == .limitExceeded(.renderScore))
+        let plain = try #require(
+            Scoring.score(of: source, ["s": "0.5", "list": [1, "0.5"], "rows": [["n": 1], ["n": "0.5"]]]))
+        #expect(score - plain >= 32, "\(expression)")
+    }
+
+    /// Reading a string of up to 128 bytes as a float divides whole numbers of hundreds of bits, which the points
+    /// its length scores pay for: the default score stops a loop of the longest ones in time, in any filter.
+    @Test(
+        arguments: [(0, 126), (113, 14), (63, 64), (1, 126)], ["plus: t", "at_most: t", "abs"])
+    func readingTheLongestDecimalStringsStopsAtTheScore(digits: (whole: Int, fraction: Int), filter: String) {
+        let (whole, fraction) = digits
         let wholeDigits = whole == 0 ? "0" : String(repeating: "9", count: whole)
         let text = wholeDigits + "." + String(repeating: "9", count: fraction)
         #expect(text.utf8.count == 128)
         // A debug build divides tens of times more slowly, and the score stops it all the same.
         let limits = LimitTiming.checksDefaultLimitTime ? LiquidLimits.untimed : Self.tenthOfTheScore
         expectStopsAtTheScore(
-            "{% for i in (1..1000000) %}{% assign r = s | plus: t %}{% endfor %}",
+            "{% for i in (1..1000000) %}{% assign r = s | \(filter) %}{% endfor %}",
             ["s": .string(text), "t": .string("-" + String(text.dropLast()))],
             in: Rendering.environment(limits: limits))
     }
