@@ -10,7 +10,7 @@ The engine knows the standard Liquid language and nothing about your application
 |---|---|---|
 | ``Filter`` | `{{ value \| name: argument }}` | `Environment(filters:)` |
 | ``LiquidTag`` | `{% name markup %}` | `Environment(tags:)` |
-| ``LiquidBlock`` | `{% name markup %}…{% endname %}` | `Environment(tags:)` |
+| ``LiquidBlock`` | `{% name markup %}…{% endname %}`, its body parsed or kept as written | `Environment(tags:)` |
 | ``LiquidDrop`` | an object read key by key | the values you render with |
 | ``PartialSource`` | the partials `render` and `include` name | `Environment(partials:)` |
 
@@ -176,6 +176,50 @@ A `{% break %}` or `{% continue %}` in a body is held in ``RenderContext/interru
 
 Like the standard blocks, a block whose bodies are all blank, holding only whitespace and tags that write nothing such as `assign`, lets an enclosing `if`, `unless`, `case` or `for` leave out the whitespace around it, as in Shopify. A tag without a body never does.
 
+### Blocks that keep their body as written
+
+A block whose body is not Liquid, such as code to show or a script to pass through, keeps it as written, as `raw` does, when its ``LiquidBlock/bodyIsVerbatim`` is `true`. Its parser reads the body as ``TagParser/verbatimBody``:
+
+```swift
+struct HighlightBlock: LiquidBlock {
+    static let name = "highlight"
+    static let bodyIsVerbatim = true
+
+    struct Node: LiquidNode {
+        let language: LiquidExpression
+        let code: String
+
+        func render(into context: inout RenderContext) throws {
+            try context.write(.safe("<pre class=\"language-"))
+            try context.write(try context.evaluate(language))
+            try context.write(.safe("\">"))
+            try context.write(.string(code))
+            try context.write(.safe("</pre>"))
+        }
+    }
+
+    static func parse(_ parser: inout TagParser) throws -> any LiquidNode {
+        // {% highlight 'liquid' %}{{ product.title }}{% endhighlight %}
+        let language = try parser.parseExpression()
+        try parser.expectEnd()
+        let code = parser.verbatimBody ?? ""
+        // code == "{{ product.title }}"
+        return Node(language: language, code: code)
+    }
+}
+```
+
+```swift
+let environment = try Environment(tags: [HighlightBlock.self])
+let template = try environment.parse("{% highlight 'liquid' %}{{ product.title }}{% endhighlight %}")
+let output = try template.render()
+// output == "<pre class=\"language-liquid\">{{ product.title }}</pre>"
+```
+
+The body runs from the opening tag to the first end tag, found where Shopify's `raw` finds `endraw`, in time linear in its length: tags and outputs in it are text, and are neither parsed nor checked. A block of the same name inside it does not nest; its end tag closes the body. A `-` on the end tag trims the text after it, not the body, as with `raw`. The opening tag's markup is read with the parser as for any tag. A verbatim block has no clauses, and is blank only when its body is empty, as `raw` is. Inside `{% liquid %}`, where a tag has no body of text, a verbatim block is never closed, as `raw` is not, and inside `{% comment %}` its end tag is not looked for, since Shopify's `comment` skips only `raw` bodies.
+
+``TagParser/body`` holds the same text as a body, so that ``RenderContext/render(_:with:)`` writes it as it is, unescaped as any template text is, and template analysis sees text in it: no variables, filters or tags.
+
 ### What a node can do
 
 Everything a node does during a render goes through its ``RenderContext``, and is counted against the render's ``LiquidLimits``:
@@ -189,6 +233,7 @@ Everything a node does during a render goes through its ``RenderContext``, and i
 | ``RenderContext/capture(_:with:)`` | as `render`, plus the text against ``LiquidLimits/maxAssignBytes`` |
 | ``RenderContext/renderIteration(_:with:)`` | an iteration, plus what `render` counts |
 | ``RenderContext/countIteration()`` | an iteration against ``LiquidLimits/maxLoopIterations`` |
+| ``RenderContext/renderPartial(named:with:)`` | a node, plus what `{% render %}` counts: the partial's name and each variable's, the partial against ``LiquidLimits/maxPartialDepth``, its source against the render score when it is parsed, and one level of nesting more than `render` takes |
 
 The deadline is checked as the render score grows, so a node that keeps calling its context stops at the deadline too. Code of your own that runs without calling the context is not counted: a node that loops over something sized by the template calls ``RenderContext/countIteration()`` once per iteration.
 
@@ -226,13 +271,73 @@ let title = try site.render(options: RenderOptions(registers: ["site_name": "Exa
 
 A partial rendered with `render` reads its caller's registers, and what it sets in them stays inside it. Templates cannot read registers.
 
+### Rendering partials
+
+A tag can render a partial from the environment's ``PartialSource``, as a component or layout tag does, with ``RenderContext/renderPartial(named:with:)``:
+
+```swift
+struct ProductCardTag: LiquidTag {
+    static let name = "product_card"
+
+    struct Node: LiquidNode {
+        let product: LiquidExpression
+
+        func render(into context: inout RenderContext) throws {
+            let product = try context.evaluate(self.product)
+            try context.renderPartial(named: "product-card", with: ["product": product, "size": .int(2)])
+        }
+
+        func analyze(into analysis: inout NodeAnalysis) {
+            analysis.renderPartial(named: "product-card", arguments: [("product", product)], variables: ["size"])
+        }
+    }
+
+    static func parse(_ parser: inout TagParser) throws -> any LiquidNode {
+        let product = try parser.parseExpression()
+        try parser.expectEnd()
+        return Node(product: product)
+    }
+}
+```
+
+```swift
+struct Cards: PartialSource {
+    func partial(named name: String) throws -> PartialContent? {
+        name == "product-card" ? .source("<li>{{ product.title }} ({{ size }})</li>") : nil
+    }
+}
+
+let environment = try Environment(tags: [ProductCardTag.self], partials: Cards())
+let template = try environment.parse("<ul>{% product_card product %}</ul>")
+let html = try template.render(["product": ["title": "Mug"]])
+// html == "<ul><li>Mug (2)</li></ul>"
+let analysis = template.analyze(followingPartials: true)
+// analysis.partials.map(\.name) == ["product-card"]
+// analysis.globals.map(\.lookup.description) == ["product"]
+```
+
+The partial renders as `{% render %}` renders one, in a scope of its own: it sees the variables the node passes and the globals, and nothing the template assigned; what it assigns, counts and sets in registers stays inside it, a `{% break %}` in it ends only the partial, and it cannot use `include`. It is loaded through the render's partial cache, so a name `render` already loaded is not asked for again, and it is counted as a `render` partial is, against ``LiquidLimits/maxPartialDepth`` and the nesting limit, with its output, score and loops in the render's. An error in it is located in the partial; one in finding it, at the node's tag. A block renders its body first, with ``RenderContext/capture(_:with:)``, to pass it to a layout partial as a variable.
+
+Analysis cannot run the node, so the node tells it about the partial in ``LiquidNode/analyze(into:)``: ``NodeAnalysis/renderPartial(named:arguments:variables:)`` lists the partial in ``TemplateAnalysis/partials`` as a `render` reference located at the tag, with the arguments whose values are expressions of the tag, and analysis follows it in the scope the node renders it in. A tag that reads the partial's name from its markup knows it when it parses only when the template wrote it as a literal, which ``LiquidExpression/literalValue`` tells; for a name computed when rendering, pass `nil`, and the analysis reports it as it reports `{% include handle %}`.
+
 ### Analysis
 
 ``Template/analyze(followingPartials:)`` sees inside custom tags without work from you: it reads every expression your tag's parsers returned and analyses every body. A node that assigns a variable, or renders a body with variables of its own, says so in ``LiquidNode/analyze(into:)``, so that analysis knows those reads are local. <doc:Analysis> shows how.
 
 ### Names
 
-A custom tag's name is a word of letters, digits and underscores. It may not be the name of a standard tag or one of their delimiters, such as `if`, `else` or `endif`, nor the name of another custom tag; a block's end tag follows the same rules. A block's clauses may reuse the standard clauses `else`, `elsif` and `when`, but no other tag's name. ``Environment/init(limits:syntax:undefined:outputEscaping:filters:tags:partials:allowsInclude:)`` throws ``LiquidError/Kind/argument`` for a name that breaks these rules, because a tag with it could never be reached or would silently change what a template means.
+A custom tag's name is a word of letters, digits and underscores. It may not be the name of a standard tag or one of their delimiters, such as `if`, `else` or `endif`, nor the name of another custom tag; a block's end tag follows the same rules. A block's clauses may reuse the standard clauses `else`, `elsif` and `when`, but no other tag's name. ``Environment/init(limits:syntax:undefined:outputEscaping:filters:tags:partials:allowsInclude:)-(_,_,_,_,_,[LiquidTag.Type],_,_)`` throws ``LiquidError/Kind/argument`` for a name that breaks these rules, because a tag with it could never be reached or would silently change what a template means.
+
+One type can serve several names, as Ruby's `register_tag` allows: pass the tags by name to ``Environment/init(limits:syntax:undefined:outputEscaping:filters:tags:partials:allowsInclude:)-(_,_,_,_,_,[String:LiquidTag.Type],_,_)``, and each is registered under the names you give it instead of its own ``LiquidTag/name``:
+
+```swift
+let environment = try Environment(tags: ["shout": ShoutTag.self, "yell": ShoutTag.self])
+let template = try environment.parse("{% shout 'hi' %} {% yell 'there' %}")
+let output = try template.render()
+// output == "HI THERE"
+```
+
+The tag reads the name it was written with in ``TagParser/name``, and analysis lists it under that name. A block registered under several names is closed by `end` and the name that opened it, and keeps its clauses under each. Every name, and every end tag, follows the rules above.
 
 ### Drops
 
@@ -242,12 +347,9 @@ Drops are host code that templates call, so they are bounded as everything else 
 
 ### Not supported yet
 
-These are not part of the extension API yet, and each has an issue open:
+This is not part of the extension API yet, and has an issue open:
 
-- A block whose body is kept as it is written, without being parsed, as `raw` keeps its body ([issue #22](https://github.com/franciscobretal/swift-liquid/issues/22)).
-- Rendering a partial from a custom tag ([issue #23](https://github.com/franciscobretal/swift-liquid/issues/23)).
 - Reading a variable whose name is computed during the render, beyond what ``RenderContext/evaluate(_:)`` of a parsed expression reads: the `self` object ([issue #20](https://github.com/franciscobretal/swift-liquid/issues/20)).
-- One tag type registered under several names: a type has one ``LiquidTag/name`` ([issue #24](https://github.com/franciscobretal/swift-liquid/issues/24)).
 
 ### Partial sources
 
