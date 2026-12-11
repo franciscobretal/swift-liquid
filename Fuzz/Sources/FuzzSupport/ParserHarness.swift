@@ -27,8 +27,10 @@ public enum ParserHarness {
     }
 
     static func parse(_ source: String, _ mode: SyntaxMode, _ limits: LiquidLimits) -> Outcome<[String]> {
-        let environment = Environment(limits: limits, syntax: mode)
-        return Outcome { SyntaxDump.of(try environment.parse(source, name: "fuzz")) }
+        Outcome {
+            let environment = try Environment(limits: limits, syntax: mode, tags: [FuzzVerbatimBlock.self])
+            return SyntaxDump.of(try environment.parse(source, name: "fuzz"))
+        }
     }
 
     private static func checkSourceLimit(_ outcome: Outcome<[String]>, _ source: String, _ limits: LiquidLimits) {

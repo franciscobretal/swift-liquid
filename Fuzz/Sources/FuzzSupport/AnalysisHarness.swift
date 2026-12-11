@@ -16,9 +16,12 @@ public enum AnalysisHarness {
         let allowsInclude = input.flag()
         let limits = FuzzLimits.tight(&input)
         let document = FuzzDocument(input.restText())
-        let environment = Environment(
-            limits: limits, syntax: mode, partials: FuzzPartials(document.partials), allowsInclude: allowsInclude)
-        guard case .finished(let template) = Outcome({ try environment.parse(document.template, name: "main") }) else {
+        let environment = try? Environment(
+            limits: limits, syntax: mode, tags: RenderHarness.customTags, partials: FuzzPartials(document.partials),
+            allowsInclude: allowsInclude)
+        guard let environment,
+            case .finished(let template) = Outcome({ try environment.parse(document.template, name: "main") })
+        else {
             return
         }
         Invariant.check(SyntaxDump.of(template) == SyntaxDump.of(template), "walks differently the second time")

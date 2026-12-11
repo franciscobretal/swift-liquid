@@ -27,7 +27,9 @@ public enum RenderHarness {
     }
 
     /// The custom tags and blocks every render may use, to reach the extension API.
-    static let customTags: [any LiquidTag.Type] = [FuzzRepeatBlock.self, FuzzLoudBlock.self, FuzzTallyTag.self]
+    static let customTags: [any LiquidTag.Type] = [
+        FuzzRepeatBlock.self, FuzzLoudBlock.self, FuzzTallyTag.self, FuzzVerbatimBlock.self, FuzzComponentTag.self,
+    ]
 
     /// Runs one input.
     public static func run(_ bytes: [UInt8]) {
