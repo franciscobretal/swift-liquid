@@ -26,18 +26,18 @@ The first release: a Liquid template engine for Swift that follows Shopify Liqui
 - **Every limit is on by default**, and each is checked before the work it bounds: source size, parse depth, partial depth, loop iterations, render score (work done), output size, memory built by `assign`, `capture` and filters, and render duration (5 seconds). Breaching one throws `LiquidError` with `.limitExceeded`, naming the limit and where the template reached it.
 - **No crash paths.** The library has no forced unwraps, `try!`, `fatalError`, `precondition` or unsafe APIs. Integer arithmetic on template input is checked, recursion is bounded so that parsing and rendering fit a 512 KiB thread stack in release builds, and no regular expression is built from input.
 - **Two defaults fail safe** and differ from Shopify on purpose: strict parsing and HTML escaping. `Environment(syntax: .lax, outputEscaping: .none)` gives Shopify's behaviour.
-- **Tested as hostile input.** Coverage-guided libFuzzer harnesses for the parser, the renderer, the JSON reader, analysis and every filter; torture tests that breach every limit within a fixed time; and the test suite under the address, thread and undefined-behaviour sanitizers. The threat model is in the *Security* article, and [SECURITY.md](SECURITY.md) says how to report a vulnerability.
+- **Tested as hostile input.** Coverage-guided libFuzzer harnesses for the parser, the renderer, the JSON reader, analysis and every filter; torture tests that breach every limit within a fixed time; and the test suite under the address, thread and undefined-behaviour sanitizers. The threat model is in the *Security* article, and [SECURITY.md](https://github.com/franciscobretal/swift-liquid/blob/v0.1.0/SECURITY.md) says how to report a vulnerability.
 
 ### Performance
 
 - Templates are parsed once and rendered many times: filters are resolved when a template is parsed, names are compared by their bytes, and output is appended to one counted buffer.
 - A separate `Benchmarks/` package measures parse and render time and allocations on eleven realistic workloads and a JSON decode. CI holds allocation counts to a stored baseline and compares render and parse time with the base branch.
-- [`Benchmarks/README.md`](Benchmarks/README.md#results) compares the library with the other Liquid engines for Swift on the same workloads.
+- [`Benchmarks/README.md`](https://github.com/franciscobretal/swift-liquid/blob/v0.1.0/Benchmarks/README.md#results) compares the library with the other Liquid engines for Swift on the same workloads.
 
 ### Compatibility
 
 - **Shopify Liquid 5** is the target, measured by two vendored suites that render every case with Shopify's behaviour: all 1,132 [Golden Liquid](https://github.com/jg-rp/golden-liquid) cases that apply pass, and 2,709 of the 2,754 runs of Shopify's [liquid-spec](https://github.com/Shopify/liquid-spec) that apply.
-- Every case that does not pass is listed with its reason in [`skip-list.json`](Tests/ConformanceTests/Resources/skip-list.json): 31 for the `self` object, which is not implemented ([#20](https://github.com/franciscobretal/swift-liquid/issues/20)), 9 for an unknown filter, which strict mode rejects on purpose, and 5 others. The *Shopify Compatibility* and *Filters* articles describe each deliberate difference.
+- Every case that does not pass is listed with its reason in [`skip-list.json`](https://github.com/franciscobretal/swift-liquid/blob/v0.1.0/Tests/ConformanceTests/Resources/skip-list.json): 31 for the `self` object, which is not implemented ([#20](https://github.com/franciscobretal/swift-liquid/issues/20)), 9 for an unknown filter, which strict mode rejects on purpose, and 5 others. The *Shopify Compatibility* and *Filters* articles describe each deliberate difference.
 
 [Unreleased]: https://github.com/franciscobretal/swift-liquid/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/franciscobretal/swift-liquid/releases/tag/v0.1.0

@@ -19,7 +19,9 @@ struct SampleMirrorTests {
         for sample in untested where sample.untestedReason?.isEmpty ?? true {
             Issue.record("an untested sample needs a reason: \(sample)")
         }
-        #expect(untested.allSatisfy { $0.file == "README.md" }, "the DocC catalog shows only API that exists")
+        #expect(
+            untested.allSatisfy { $0.untestedReason == "package manifest" },
+            "only a package manifest, which is not library code, goes untested")
     }
 
     @Test func samplesAreFoundOnlyInsideSwiftFences() {

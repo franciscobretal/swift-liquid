@@ -244,10 +244,10 @@ Drops are host code that templates call, so they are bounded as everything else 
 
 These are not part of the extension API yet, and each has an issue open:
 
-- A block whose body is kept as it is written, without being parsed, as `raw` keeps its body (#22).
-- Rendering a partial from a custom tag (#23).
-- Reading a variable whose name is computed during the render, beyond what ``RenderContext/evaluate(_:)`` of a parsed expression reads: the `self` object (#20).
-- One tag type registered under several names: a type has one ``LiquidTag/name`` (#24).
+- A block whose body is kept as it is written, without being parsed, as `raw` keeps its body ([issue #22](https://github.com/franciscobretal/swift-liquid/issues/22)).
+- Rendering a partial from a custom tag ([issue #23](https://github.com/franciscobretal/swift-liquid/issues/23)).
+- Reading a variable whose name is computed during the render, beyond what ``RenderContext/evaluate(_:)`` of a parsed expression reads: the `self` object ([issue #20](https://github.com/franciscobretal/swift-liquid/issues/20)).
+- One tag type registered under several names: a type has one ``LiquidTag/name`` ([issue #24](https://github.com/franciscobretal/swift-liquid/issues/24)).
 
 ### Partial sources
 

@@ -78,9 +78,9 @@ API they use, it does not fail: it puts a warning at the top of the summary inst
 A shared runner is not a quiet machine: other work takes its cores, and its speed drifts over minutes. Three rules
 keep the time job from failing on that, without making it blind to a real slowdown.
 
-- **Base and pull request take turns.** One round measures the base, then the pull request; there are three rounds.
-  A runner that is slow for a minute is slow for both sides of a round, where measuring one whole side and then the
-  other gives that minute to one of them.
+- **Base and pull request take turns.** One round measures both, and there are three rounds; the side that goes
+  first changes with each round. A runner that is slow for a minute is slow for both sides of a round, where
+  measuring one whole side and then the other gives that minute to one of them.
 - **The least median is compared.** Each round gives a benchmark's median over up to 200 iterations, which sets
   aside the iterations that were interrupted; the figure compared is the least of a side's three medians. What
   disturbs a measurement only ever adds time, never removes it, so the least disturbed round is the best estimate of
@@ -210,10 +210,6 @@ its runs next to RhoeLiquid agree within 5 %.
 
 On these workloads swift-liquid renders 4 to 21 times faster than Swift-Liquid and 1.3 to 20 times faster than
 RhoeLiquid where their outputs match, and parses about 3 times faster than either.
-
-RhoeLiquid's `filters-math` render was faster than swift-liquid's until the profiling pass (issue #8): float
-arithmetic read each float's digits by splitting text. It now reads them into an integer, and the render takes half
-the time.
 
 Not compared: [LiquidKit](https://github.com/brunophilipe/LiquidKit) (MIT), unmaintained since 2020 and with no Swift
 package manifest. A 2022 copy of it adds a manifest but no licence and no changes since. No other Liquid engine for

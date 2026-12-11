@@ -190,6 +190,10 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: docs
     runs-on: ubuntu-latest
+    # The workflow cancels a run when a newer one starts; a deployment under way is left to finish.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     permissions:
       pages: write
       id-token: write
@@ -211,7 +215,7 @@ jobs:
           <meta charset="utf-8">
           <title>swift-liquid documentation</title>
           <meta http-equiv="refresh" content="0; url=documentation/liquid/">
-          <link rel="canonical" href="documentation/liquid/">
+          <link rel="canonical" href="https://franciscobretal.com/swift-liquid/documentation/liquid/">
           <a href="documentation/liquid/">swift-liquid documentation</a>
           HTML
       - name: Package it for Pages

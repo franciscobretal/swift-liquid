@@ -105,6 +105,7 @@ copy_benchmarks() {
 
 scratch=""
 base=""
+results=""
 remove_base() {
     if [ -n "$base" ] && [ -e "$base" ]; then
         git -C "$root" worktree remove --force "$base"
@@ -144,7 +145,8 @@ least_median() {
     echo "$least"
 }
 
-# Prints the comparison table of one metric and returns 1 when a gated benchmark is worse than its tolerance.
+# Prints the comparison table of one metric. Returns 1 when a gated benchmark is worse than its tolerance, and 2
+# when the measurements cannot be compared: none recorded, one unreadable, or none on the base.
 # `report <metric> <results> <ref>`; distributions are in <results>/{base,current}/<round>/.
 report() {
     local metric=$1 results=$2 ref=$3
@@ -152,7 +154,7 @@ report() {
     if [ "$metric" != wallClock ]; then
         tolerance=2 floor=0 unit=""
     fi
-    local file name base current rows=""
+    local file name base current rows="" compared=0
     for file in "$results"/current/1/*."$metric".histogram.txt; do
         [ -f "$file" ] || continue
         file=${file##*/}
@@ -160,11 +162,23 @@ report() {
         name=${name#*.LiquidBenchmarks.}
         base=$(least_median "$results/base" "$file")
         current=$(least_median "$results/current" "$file")
-        rows+="$name ${base:-0} ${current:-0}"$'\n'
+        # A measurement that cannot be read must not pass as a benchmark that got faster.
+        if [ -z "$current" ] || [ "$current" -le 0 ]; then
+            echo "::error::No median of $metric could be read for $name in this checkout ($file)."
+            return 2
+        fi
+        if [ -n "$base" ] && [ "$base" -gt 0 ]; then
+            compared=$((compared + 1))
+        fi
+        rows+="$name ${base:-0} $current"$'\n'
     done
     if [ -z "$rows" ]; then
         echo "::error::No measurements of $metric were recorded (does a benchmark match the filter?)."
-        return 1
+        return 2
+    fi
+    if [ "$compared" -eq 0 ]; then
+        echo "::error::No benchmark has a measurement of $metric on $ref, so nothing was compared."
+        return 2
     fi
     printf '### %s: this checkout against %s\n\n' "$metric" "$ref"
     sort <<<"$rows" | awk -v tolerance="$tolerance" -v floor="$floor" -v unit="$unit" '
@@ -185,12 +199,38 @@ report() {
         END { exit worse }'
 }
 
+# Measures the base in round $1 (`measure_base <round> <ref> [benchmark flags]`). When the workloads do not build
+# or run against the base in the first round, there is nothing to compare: warns and returns 1, for the caller to
+# end without failing. Once the base has been measured, a failure is an error: returns 2.
+measure_base() {
+    local round=$1 ref=$2
+    shift 2
+    if measure "$base/Benchmarks" "$base/Benchmarks/.benchmarkBaselines/distributions" "$@"; then
+        mkdir -p "$results/base"
+        mv "$base/Benchmarks/.benchmarkBaselines/distributions" "$results/base/$round"
+        return 0
+    fi
+    if [ "$round" -gt 1 ]; then
+        echo "::error::The benchmarks ran against $ref in round 1 and failed in round $round (see the output above)."
+        return 2
+    fi
+    local message="The benchmarks do not build or run against $ref (a new or changed API?), so time was not compared."
+    echo "::warning::$message"
+    printf '> [!WARNING]\n> **%s**\n' "$message" >>"$summary"
+    return 1
+}
+
 compare() {
     local ref=${1:-main}
     shift || true
     local rounds=${BENCHMARK_ROUNDS:-3}
     local metrics=() metric
     for metric in ${BENCHMARK_METRICS:-wallClock}; do
+        if [ "$metric" = instructions ] && [ "$(uname -s)" = Linux ]; then
+            echo "::error::BENCHMARK_METRICS asks for instructions, which are not counted on Linux here: they need" \
+                "perf events, which containers and CI runners do not give. Measure them on macOS."
+            return 2
+        fi
         metrics+=(--metric "$metric")
     done
     trap remove_base EXIT
@@ -200,21 +240,20 @@ compare() {
     # The base is measured with this checkout's workloads, so both sides do the same work.
     copy_benchmarks "$root" "$base"
     # Distributions are written inside each package, where the benchmark plugin may write.
-    local results=$root/Benchmarks/.benchmarkBaselines/compare
+    results=$root/Benchmarks/.benchmarkBaselines/compare
     rm -rf "$results"
     mkdir -p "$results"
     local round
     for round in $(seq 1 "$rounds"); do
-        # Base and current take turns, so a machine that slows down for a while slows both.
-        if ! measure "$base/Benchmarks" "$base/Benchmarks/.benchmarkBaselines/samples" "${metrics[@]}" "$@"; then
-            local message="The benchmarks do not build or run against $ref (a new or changed API?), so time was not compared."
-            echo "::warning::$message"
-            printf '> [!WARNING]\n> **%s**\n' "$message" >>"$summary"
-            return 0
+        # Base and current take turns, so a machine that slows down for a while slows both, and the side that goes
+        # first changes with each round, so neither always runs on the machine the other has just warmed.
+        if [ $((round % 2)) -eq 1 ]; then
+            measure_base "$round" "$ref" "${metrics[@]}" "$@" || return $(($? - 1))
+            measure Benchmarks "$results/current/$round" "${metrics[@]}" "$@"
+        else
+            measure Benchmarks "$results/current/$round" "${metrics[@]}" "$@"
+            measure_base "$round" "$ref" "${metrics[@]}" "$@" || return $(($? - 1))
         fi
-        mkdir -p "$results/base"
-        mv "$base/Benchmarks/.benchmarkBaselines/samples" "$results/base/$round"
-        measure Benchmarks "$results/current/$round" "${metrics[@]}" "$@"
         echo "benchmarks: round $round of $rounds measured"
     done
     local status=0 table worse=""
@@ -222,6 +261,10 @@ compare() {
         local metric_status=0
         table=$(report "$metric" "$results" "$ref") || metric_status=$?
         printf '%s\n\n' "$table" | tee -a "$summary"
+        if [ "$metric_status" -ge 2 ]; then
+            echo "::error::The measurements of $metric could not be compared with $ref (see the message above)."
+            return 1
+        fi
         if [ "$metric_status" -ne 0 ]; then
             status=1
             worse+="${worse:+, }$metric"
