@@ -95,7 +95,9 @@ extension Renderer {
         }
         var context = state.filterContext
         context.allowance = ScoreAllowance(remainingScore: state.remainingScore, deadline: state.deadline)
-        context.selfScopes = selfScopesForFilters()
+        if let scopes = selfScopesForFilters() {
+            context.selfScopes = scopes
+        }
         return try metered(input, arguments, context, &work)
     }
 

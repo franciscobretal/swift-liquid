@@ -73,11 +73,18 @@ extension Renderer {
     }
 
     /// The scopes that `self` objects read, as they stand, for a standard filter that reads a property of one;
-    /// `nil` when the render has made none, which is when no filter can be handed one.
+    /// `nil` when the render has made none, which is when no filter can be handed one. Every standard filter call
+    /// asks, so the answer for a render without `self` is one inlined check.
+    @inline(__always)
     mutating func selfScopesForFilters() -> SelfScopes? {
         guard state.selfDrop != nil || !state.outerScopes.isEmpty else {
             return nil
         }
+        return currentSelfScopes()
+    }
+
+    @inline(never)
+    private mutating func currentSelfScopes() -> SelfScopes {
         var scopes = state.outerScopes
         if let drop = state.selfDrop {
             scopes.append(SelfScope(drop: drop, frames: state.frames, counters: state.counters))
