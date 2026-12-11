@@ -1,5 +1,5 @@
-/// A name a template spells, such as a variable, a key after a dot or a loop variable, with what rendering asks of
-/// it on every read worked out once, when the template is parsed.
+/// A name a template spells, such as a variable, a key after a dot or a loop variable, with whether it is ASCII,
+/// which rendering asks on every read, worked out once, when the template is parsed.
 package struct Name: Sendable {
     /// The name as the template spells it.
     package let text: String
@@ -11,7 +11,8 @@ package struct Name: Sendable {
         isASCII = text.isASCII
     }
 
-    /// The render score of hashing or comparing the name once, at the rate for text.
+    /// The render score of hashing or comparing the name once, at the rate for text. It is worked out from the
+    /// name's length, which a string keeps, on each call.
     var cost: Int {
         LiquidValue.textCost(text.utf8.count)
     }
@@ -19,10 +20,10 @@ package struct Name: Sendable {
     /// Whether both names hold the same UTF-8 bytes, as ``Swift/String/hasSameBytes(as:)`` tells, without asking
     /// either string again whether it is ASCII.
     func hasSameBytes(as other: Name) -> Bool {
-        guard isASCII, other.isASCII else {
-            return isASCII == other.isASCII && text.hasSameBytes(as: other.text)
+        guard isASCII == other.isASCII, text.utf8.count == other.text.utf8.count else {
+            return false
         }
-        return text.utf8.count == other.text.utf8.count && text == other.text
+        return isASCII ? text == other.text : text.utf8.elementsEqual(other.text.utf8)
     }
 }
 

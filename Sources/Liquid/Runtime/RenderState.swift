@@ -48,13 +48,13 @@ struct RenderState {
         registers.custom = filterContext.registers
     }
 
-    /// A state with no scopes, for the renderer that stands in while a custom node renders through a host.
+    /// A state whose only scope is empty, for the renderer that stands in while a custom node renders through a host.
     init(hollowIn template: Template, deadline: Deadline?, filterContext: FilterContext) {
         self.template = template
         self.deadline = deadline
         self.filterContext = filterContext
         escapesHTML = false
-        frames = []
+        frames = [Frame()]
     }
 
     /// The render's limits: the environment's, or those the render was given.

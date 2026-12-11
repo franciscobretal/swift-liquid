@@ -76,20 +76,19 @@ extension Renderer {
         return (nil, searched)
     }
 
-    /// Scores the hashing of a name the template spells `times` over, as ``chargeName(_:times:)-(String,_)`` does,
-    /// from the cost worked out when it was parsed.
+    /// Scores the hashing of a name the template spells `times` over, as ``chargeName(_:times:)-(String,_)`` does.
     mutating func chargeName(_ name: Name, times: Int = 1) throws {
-        guard name.cost > 0 else {
-            return
-        }
-        try charge(name.cost.multipliedReportingOverflow(by: times).overflow ? Int.max : name.cost * times)
+        try chargeHashing(costing: name.cost, times: times)
     }
 
     /// Scores the hashing of a name from the template `times` over, as text read: a name is hashed whole each time
     /// it is looked up or stored, and a template may name a variable, counter, loop variable or partial with up to
     /// ``LiquidLimits/maxSourceBytes`` of text. A name shorter than ``LiquidValue/textBytesPerPoint`` costs nothing.
     mutating func chargeName(_ name: String, times: Int = 1) throws {
-        let cost = LiquidValue.textCost(name.utf8.count)
+        try chargeHashing(costing: LiquidValue.textCost(name.utf8.count), times: times)
+    }
+
+    private mutating func chargeHashing(costing cost: Int, times: Int) throws {
         guard cost > 0 else {
             return
         }
@@ -112,28 +111,32 @@ extension Renderer {
         try charge(scopes - Self.freeScopes)
     }
 
-    /// One step of a path. A key that is an expression is evaluated here, and may hold a path as deep as the
-    /// parser allows: this function's frame stays on the stack for each level, so it keeps nothing else in it.
+    /// One step of a path. A key that is an expression may hold a path as deep as the parser allows, and this
+    /// function's frame stays on the stack for each level, so each kind of step is taken in a function of its own.
     @inline(never)
     private mutating func step(_ reached: Reached, _ segment: PathSegment) throws -> Reached? {
-        guard case .expression(let expression) = segment else {
-            return try stepBySpelledKey(reached, segment)
-        }
-        return try step(reached, key: evaluate(expression), commands: false)
-    }
-
-    private mutating func stepBySpelledKey(_ reached: Reached, _ segment: PathSegment) throws -> Reached? {
-        // The common step, a key read from an object, without the key made a value first.
-        if case .key(let name) = segment, case .value(.object(let object)) = reached {
-            try chargeName(name)
-            return object.value(for: name).map(Reached.value)
-        }
         switch segment {
-        case .key(let key): return try step(reached, key: .string(key.text), commands: false)
+        case .key(let name): return try step(reached, named: name)
         case .command(let key): return try step(reached, key: .string(key.text), commands: true)
         case .index(let index): return try step(reached, key: .int(index), commands: false)
-        case .expression: return nil
+        case .expression(let expression): return try step(reached, computing: expression)
         }
+    }
+
+    /// A step by a key the template spells. The common one, a key read from an object, is taken without the key
+    /// made a value first.
+    private mutating func step(_ reached: Reached, named name: Name) throws -> Reached? {
+        guard case .value(.object(let object)) = reached else {
+            return try step(reached, key: .string(name.text), commands: false)
+        }
+        try chargeName(name)
+        return object.value(for: name).map(Reached.value)
+    }
+
+    /// A step by a key that is an expression, evaluated here.
+    @inline(never)
+    private mutating func step(_ reached: Reached, computing expression: Expression) throws -> Reached? {
+        try step(reached, key: evaluate(expression), commands: false)
     }
 
     private mutating func step(_ reached: Reached, key: LiquidValue, commands: Bool) throws -> Reached? {
