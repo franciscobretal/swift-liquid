@@ -26,4 +26,9 @@ enum VerbatimTag {
         case .doc: Keyword.doc
         }
     }
+
+    /// What ends the body.
+    var closer: VerbatimCloser {
+        VerbatimCloser(name: name, endName: endName, forbiddenNested: forbiddenNested)
+    }
 }

@@ -1,8 +1,23 @@
 extension Lexer {
     /// `raw` or `doc`: the body runs to the first tag that closes it, read as Shopify reads it.
     mutating func lexVerbatim(_ tag: VerbatimTag, markup: Range<Int>, at opening: Int) throws {
-        let closing = try findClosingTag(tag, from: position, opening: opening)
+        let closing = try findClosingTag(tag.closer, from: position, opening: opening)
         pending.append(Token(kind: .verbatim(tag, body: position..<closing.start, markup: markup), offset: opening))
+        position = closing.end
+        trimNextText = closing.trimsRight
+    }
+
+    /// A host's block whose body is kept as written: the body runs to the first tag that closes it, found as `raw`
+    /// finds `endraw`.
+    mutating func lexVerbatimBlock(
+        _ block: any LiquidBlock.Type, name: Range<Int>, markup: Range<Int>, at opening: Int
+    ) throws {
+        let blockName = String(decoding: source[name], as: UTF8.self)
+        let closer = VerbatimCloser(name: blockName, endName: Array(("end" + blockName).utf8), forbiddenNested: nil)
+        let closing = try findClosingTag(closer, from: position, opening: opening)
+        let body = position..<closing.start
+        let token = VerbatimBlockToken(block: block, name: name, markup: markup, body: body)
+        pending.append(Token(kind: .verbatimBlock(token), offset: opening))
         position = closing.end
         trimNextText = closing.trimsRight
     }
@@ -18,7 +33,7 @@ extension Lexer {
                 continue
             }
             if matches(name, Keyword.raw) {
-                index = try findClosingTag(.raw, from: index, opening: opening).end
+                index = try findClosingTag(VerbatimTag.raw.closer, from: index, opening: opening).end
                 continue
             }
             depth += commentDepthChange(name)
@@ -43,7 +58,7 @@ extension Lexer {
     /// The tag that closes a `raw` or `doc` body starting at `start`: the first token that ends with `%}` and whose
     /// last `{%` names the end tag (Shopify's `FullTokenPossiblyInvalid`). When no `%}` is left, nothing can close
     /// the body, so the search stops there instead of scanning on.
-    private func findClosingTag(_ tag: VerbatimTag, from start: Int, opening: Int) throws -> ClosingTag {
+    private func findClosingTag(_ tag: VerbatimCloser, from start: Int, opening: Int) throws -> ClosingTag {
         var index = start
         while let token = nextMarkupToken(from: index) {
             index = token.end

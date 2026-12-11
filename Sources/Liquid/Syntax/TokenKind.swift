@@ -9,6 +9,9 @@ enum TokenKind {
     /// `{% raw %}body{% endraw %}` or `{% doc %}body{% enddoc %}`, with the opening tag's markup, which must be
     /// empty.
     case verbatim(VerbatimTag, body: Range<Int>, markup: Range<Int>)
+    /// A custom block whose body is kept as written, `{% name markup %}body{% endname %}`. Boxed, so that the
+    /// tokens of templates without one stay as small as they were.
+    indirect case verbatimBlock(VerbatimBlockToken)
     /// A whole `{% comment %}…{% endcomment %}` block, or a `comment` block inside `{% liquid %}`.
     case comment
     /// The start of a `{% liquid %}` tag, whose lines follow as tags.

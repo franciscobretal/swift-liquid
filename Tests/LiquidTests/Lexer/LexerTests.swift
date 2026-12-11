@@ -29,6 +29,7 @@ struct LexerTests {
         case .output(let markup): return "output(\(text(markup)))"
         case .tag(let name, let markup): return "tag(\(text(name))|\(text(markup)))"
         case .verbatim(let tag, let body, let markup): return "\(tag.name)(\(text(body))|\(text(markup)))"
+        case .verbatimBlock(let block): return "\(text(block.name))(\(text(block.body))|\(text(block.markup)))"
         case .comment: return "comment"
         case .liquidStart: return "liquid{"
         case .liquidEnd: return "}liquid"

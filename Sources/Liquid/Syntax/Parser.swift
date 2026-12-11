@@ -36,6 +36,8 @@ struct Parser {
             if let node = try parseVerbatim(tag, body: body, markup: markup, offset: token.offset) {
                 append(node, &root, &stack)
             }
+        case .verbatimBlock(let verbatim):
+            append(try parseVerbatimBlock(verbatim, at: token.offset, depth: stack.count), &root, &stack)
         case .comment:
             break
         case .liquidStart:
@@ -147,6 +149,23 @@ struct Parser {
             return nil
         }
         return ParsedNode(node: .raw(context.text(body), offset: offset), isBlank: body.isEmpty)
+    }
+
+    /// A host's block whose body is kept as written. It takes a level of nesting, as any block does, and is blank
+    /// when its body is empty, as `raw` is.
+    private func parseVerbatimBlock(_ verbatim: VerbatimBlockToken, at offset: Int, depth: Int) throws -> ParsedNode {
+        guard depth < context.maxDepth else {
+            throw context.depthExceeded(at: offset)
+        }
+        let head = TagHead(name: verbatim.name, markup: verbatim.markup, offset: offset, keyword: nil)
+        let body = verbatim.body
+        let parts = CustomParts()
+        let text = context.text(body)
+        let nodes: [Node] = body.isEmpty ? [] : [.text(text, offset: body.lowerBound)]
+        var tagParser = TagParser(
+            context: context, head: head, parts: parts, body: LiquidBody(nodes: nodes, owner: parts.owner),
+            verbatimBody: text)
+        return try parseCustom(verbatim.block, &tagParser, at: offset, isBlank: body.isEmpty)
     }
 
     /// Shopify requires every line of an inline comment after the first to start with `#`.
