@@ -55,7 +55,7 @@ struct Renderer {
         output = OutputBuffer()
     }
 
-    /// A renderer that holds no scopes and no output, to stand where `renderer` was while a custom node renders.
+    /// A renderer that holds one empty scope and no output, to stand where `renderer` was while a custom node renders.
     private init(hollowLike renderer: Renderer) {
         root = renderer.root
         globals = [:]
@@ -67,6 +67,7 @@ struct Renderer {
 
     /// Moves the renderer to a host, for a custom node's ``RenderContext`` to reach it there, and leaves a hollow
     /// renderer here until ``takeBack(from:)``.
+    @inline(never)
     mutating func lend() -> RenderHost {
         let host = spareHosts.popLast() ?? RenderHost(Renderer(hollowLike: self))
         swap(&host.renderer, &self)
@@ -74,6 +75,7 @@ struct Renderer {
     }
 
     /// Moves the renderer back from `host`, which keeps the hollow one for the next custom node.
+    @inline(never)
     mutating func takeBack(from host: RenderHost) {
         swap(&host.renderer, &self)
         spareHosts.append(host)
