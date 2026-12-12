@@ -289,12 +289,18 @@ struct PartialAnalysisTests {
             guard name == "slow" else {
                 return nil
             }
-            Thread.sleep(forTimeInterval: 0.1)
+            Thread.sleep(forTimeInterval: 2 * PartialAnalysisTests.slowDeadlineSeconds)
             return .source("")
         }
     }
 
-    private func followSlowly(_ source: String, deadline: Duration = .milliseconds(50)) throws -> TemplateAnalysis {
+    /// The deadline of an analysis that follows ``SlowSource``: 100 ms in a debug build, which the sanitizers'
+    /// timing scale lengthens, so that the walk reaches the slow partial before it, even in an instrumented build
+    /// that runs other tests at the same time.
+    private static let slowDeadlineSeconds = LimitTiming.budget / 60
+
+    private func followSlowly(_ source: String) throws -> TemplateAnalysis {
+        let deadline = Duration.seconds(Self.slowDeadlineSeconds)
         let environment = Environment(limits: LiquidLimits(maxRenderDuration: deadline), partials: SlowSource())
         return try environment.parse(source, name: "test").analyze(followingPartials: true)
     }
@@ -374,9 +380,11 @@ struct PartialAnalysisTests {
         let partials = ["p": String(repeating: "{{ a }}{% if b %}{{ c.d }}{% endif %}", count: 100)]
         let source = String(repeating: "{% include 'p' %}", count: 10_000)
         let limits = LiquidLimits(maxRenderScore: .max, maxRenderDuration: .milliseconds(100))
+        // Parsed before the clock starts: parsing 10,000 tags takes seconds under the thread sanitizer.
+        let template = try AnalysisTesting.environment(limits: limits, partials: partials).parse(source, name: "test")
         let clock = ContinuousClock()
         let start = clock.now
-        let analysis = try follow(source, partials, limits: limits)
+        let analysis = template.analyze(followingPartials: true)
         let elapsed = clock.now - start
         #expect(analysis.problems.last?.kind == .stopped(.deadline))
         #expect(analysis.problems.last?.partialName == nil)

@@ -34,6 +34,6 @@ body:
     attributes:
       label: Versions
       description: swift-liquid version, Swift version, platform.
-      placeholder: "0.1.0, Swift 6.2, Ubuntu 24.04"
+      placeholder: "0.2.0, Swift 6.2, Ubuntu 24.04"
     validations:
       required: true

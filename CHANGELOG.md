@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-12
+
+The `self` object, three additions to the extension API, and analysis that stops at its deadline and runs 10 to 35 times faster. No source that compiles against 0.1.0 stops compiling, except an unapplied reference to `Environment.init` with every argument label, described under *Changed*.
+
 ### Added
 
 - **`self`**, as in Shopify Liquid 5.13: the scope as an object, so a template reads a variable whose name it computes, as `{{ self[name].title }}`. A key reads the variable of that name where `self` was read, as the scope stands at that moment; `render` gives its partial a `self` of its own, a `self` passed into a partial keeps reading its caller's scope, and `include` shares the caller's. A variable, counter or global named `self` hides it. Reads through it are scored as variable reads, and analysis lists them under the variable they reach. All 31 liquid-spec runs that use `self` now pass: 2,740 of the 2,754 that apply ([#20](https://github.com/franciscobretal/swift-liquid/issues/20)).
@@ -57,5 +61,6 @@ The first release: a Liquid template engine for Swift that follows Shopify Liqui
 - **Shopify Liquid 5** is the target, measured by two vendored suites that render every case with Shopify's behaviour: all 1,132 [Golden Liquid](https://github.com/jg-rp/golden-liquid) cases that apply pass, and 2,709 of the 2,754 runs of Shopify's [liquid-spec](https://github.com/Shopify/liquid-spec) that apply.
 - Every case that does not pass is listed with its reason in [`skip-list.json`](https://github.com/franciscobretal/swift-liquid/blob/v0.1.0/Tests/ConformanceTests/Resources/skip-list.json): 31 for the `self` object, which is not implemented ([#20](https://github.com/franciscobretal/swift-liquid/issues/20)), 9 for an unknown filter, which strict mode rejects on purpose, and 5 others. The *Shopify Compatibility* and *Filters* articles describe each deliberate difference.
 
-[Unreleased]: https://github.com/franciscobretal/swift-liquid/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/franciscobretal/swift-liquid/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/franciscobretal/swift-liquid/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/franciscobretal/swift-liquid/releases/tag/v0.1.0
