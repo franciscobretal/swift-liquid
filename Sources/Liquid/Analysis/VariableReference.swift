@@ -11,3 +11,11 @@ public struct VariableReference: Sendable, Hashable {
     /// The tag or output that reads the variable.
     public let location: TemplateLocation
 }
+
+extension VariableReference: UniqueKeyed {
+    func write(into key: inout UniqueKey) {
+        key.write(lookup)
+        key.write(isGlobal)
+        key.write(location)
+    }
+}

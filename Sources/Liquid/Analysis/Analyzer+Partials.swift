@@ -1,20 +1,20 @@
 extension Analyzer {
     /// Reads what the caller evaluates for the partial, in the order rendering evaluates it, records the reference
     /// and, when partials are followed, goes through the partial before leaving the tag.
-    mutating func enterPartial(_ partial: PartialNode, kind: PartialReference.Kind, at node: SyntaxNode) {
-        let reference = PartialReference(partial, kind: kind, location: node.location)
+    mutating func enterPartial(_ partial: PartialNode, kind: PartialReference.Kind, at place: Place) {
+        let reference = PartialReference(partial, kind: kind, location: place.location)
         budget.charge(1 + reference.arguments.count)
-        partials.insert(reference)
-        readHead(of: partial, kind: kind, at: node.location)
+        partials.insert(reference, in: place.name)
+        readHead(of: partial, kind: kind, at: place)
         switch kind {
         case .render:
-            read(partial.arguments.map { .expression($0.value) }, at: node.location)
-            openPartials.append(follow(partial, kind: kind, at: node.location))
+            read(partial.arguments.map { .expression($0.value) }, at: place)
+            openPartials.append(follow(partial, kind: kind, at: place))
         case .include:
             // The arguments are set one by one in a new scope, so each may read the ones before it.
             scopes.push([])
-            readArguments(of: partial, at: node.location)
-            let followed = follow(partial, kind: kind, at: node.location)
+            readArguments(of: partial, at: place)
+            let followed = follow(partial, kind: kind, at: place)
             if case .none = followed {
                 scopes.pop()
             }
@@ -23,25 +23,24 @@ extension Analyzer {
     }
 
     /// The computed name, then the bound value or, for `include` without one, the variable named like the partial.
-    private mutating func readHead(of partial: PartialNode, kind: PartialReference.Kind, at location: TemplateLocation)
-    {
+    private mutating func readHead(of partial: PartialNode, kind: PartialReference.Kind, at place: Place) {
         if case .dynamic(let name) = partial.name {
-            read([.expression(name)], at: location)
+            read([.expression(name)], at: place)
         }
         switch partial.binding {
         case .with(let value)?, .for(let value)?:
-            read([.expression(value)], at: location)
+            read([.expression(value)], at: place)
         case nil:
             guard kind == .include, case .literal(let name) = partial.name else {
                 return
             }
-            read(VariableLookup([.key(name)]), at: location)
+            read(VariableLookup([.key(name)]), at: place)
         }
     }
 
-    private mutating func readArguments(of partial: PartialNode, at location: TemplateLocation) {
+    private mutating func readArguments(of partial: PartialNode, at place: Place) {
         for argument in partial.arguments {
-            read([.expression(argument.value)], at: location)
+            read([.expression(argument.value)], at: place)
             scopes.add(argument.name)
         }
     }
@@ -49,20 +48,21 @@ extension Analyzer {
     /// Records the partial a custom node renders and, when partials are followed, goes through it as through a
     /// `render` partial, as the renderer counts it.
     mutating func enterCustomPartial(_ partial: CustomPartial, in template: Int) {
-        let location = walker.location(at: partial.offset, template: template)
+        let place = walker.place(at: partial.offset, template: template)
         budget.charge(1 + partial.arguments.count)
         partials.insert(
             PartialReference(
                 kind: .render, name: partial.name, binding: nil, alias: nil, arguments: partial.arguments,
-                location: location))
+                location: place.location),
+            in: place.name)
         guard followsPartials else {
             return openPartials.append(nil)
         }
         guard let name = partial.name else {
-            report(.dynamicPartialName, nil, at: location)
+            report(.dynamicPartialName, nil, at: place)
             return openPartials.append(nil)
         }
-        openPartials.append(follow(named: name, kind: .render, names: partial.names, at: location))
+        openPartials.append(follow(named: name, kind: .render, names: partial.names, at: place))
     }
 
     mutating func leavePartial() {
@@ -87,25 +87,25 @@ extension Analyzer {
     private static let partialNesting = Renderer.partialNesting + 1
 
     /// Starts going through the partial, in the scope it renders in, or records why it cannot.
-    private mutating func follow(_ partial: PartialNode, kind: PartialReference.Kind, at location: TemplateLocation)
+    private mutating func follow(_ partial: PartialNode, kind: PartialReference.Kind, at place: Place)
         -> FollowedPartial?
     {
         guard followsPartials else {
             return nil
         }
         guard case .literal(let name) = partial.name else {
-            report(.dynamicPartialName, nil, at: location)
+            report(.dynamicPartialName, nil, at: place)
             return nil
         }
-        return follow(named: name, kind: kind, names: partial.boundNames(kind: kind, name: name), at: location)
+        return follow(named: name, kind: kind, names: partial.boundNames(kind: kind, name: name), at: place)
     }
 
     /// Starts going through the partial `name`, whose scope starts with `names`, or records why it cannot.
     private mutating func follow(
-        named name: String, kind: PartialReference.Kind, names: Set<String>, at location: TemplateLocation
+        named name: String, kind: PartialReference.Kind, names: Set<String>, at place: Place
     ) -> FollowedPartial? {
         guard kind == .render || includeIsAllowed else {
-            report(.includeNotAllowed, name, at: location)
+            report(.includeNotAllowed, name, at: place)
             return nil
         }
         guard !activePartials.contains(where: { $0.name == name }) else {
@@ -116,7 +116,7 @@ extension Analyzer {
         guard kind == .include || !renderedScopes.contains(rendered) else {
             return nil
         }
-        guard let template = admit(name, at: location) else {
+        guard let template = admit(name, at: place) else {
             return nil
         }
         if kind == .render {
@@ -132,22 +132,22 @@ extension Analyzer {
 
     /// The partial's number in the walker, once the limits allow following it and it is loaded, its source charged
     /// to the score.
-    private mutating func admit(_ name: String, at location: TemplateLocation) -> Int? {
+    private mutating func admit(_ name: String, at place: Place) -> Int? {
         if let limit = limitReached() {
-            report(.limitExceeded(limit), name, at: location)
+            report(.limitExceeded(limit), name, at: place)
             return nil
         }
-        switch loadedPartials[ByteKey(text: name)] ?? load(name, at: location) {
+        switch loadedPartials[ByteKey(text: name)] ?? load(name, at: place) {
         case .template(let template):
             let cost = 1 + walker.sourceBytes(of: template) / Renderer.sourceBytesPerPoint
             guard budget.allows(cost) else {
-                report(.limitExceeded(.renderScore), name, at: location)
+                report(.limitExceeded(.renderScore), name, at: place)
                 return nil
             }
             budget.charge(cost)
             return template
         case .failed(let kind, let error):
-            report(kind, name, at: location, error: error)
+            report(kind, name, at: place, error: error)
             return nil
         }
     }
@@ -189,13 +189,13 @@ extension Analyzer {
     }
 
     /// Asks the environment's ``PartialSource`` for the partial once, and parses it as a render would.
-    private mutating func load(_ name: String, at location: TemplateLocation) -> LoadedPartial {
-        let loaded = fetch(name, at: location)
+    private mutating func load(_ name: String, at place: Place) -> LoadedPartial {
+        let loaded = fetch(name, at: place)
         loadedPartials[ByteKey(text: name)] = loaded
         return loaded
     }
 
-    private mutating func fetch(_ name: String, at location: TemplateLocation) -> LoadedPartial {
+    private mutating func fetch(_ name: String, at place: Place) -> LoadedPartial {
         guard let source = environment.partials else {
             return .failed(.partialNotFound, nil)
         }
@@ -204,7 +204,7 @@ extension Analyzer {
         do {
             content = try source.partial(named: name)
         } catch {
-            return .failed(.partialFailed, Self.liquidError(error, at: location))
+            return .failed(.partialFailed, Self.liquidError(error, at: place))
         }
         switch content {
         case .template(let template):
@@ -217,32 +217,33 @@ extension Analyzer {
                 return .failed(.limitExceeded(.renderScore), nil)
             }
             budget.charge(cost)
-            return parse(text, name: name, at: location)
+            return parse(text, name: name, at: place)
         case nil:
             return .failed(.partialNotFound, nil)
         }
     }
 
-    private mutating func parse(_ text: String, name: String, at location: TemplateLocation) -> LoadedPartial {
+    private mutating func parse(_ text: String, name: String, at place: Place) -> LoadedPartial {
         do {
             return .template(walker.add(try environment.parse(text, name: name)))
         } catch {
-            return .failed(.partialFailed, Self.liquidError(error, at: location))
+            return .failed(.partialFailed, Self.liquidError(error, at: place))
         }
     }
 
     private mutating func report(
-        _ kind: AnalysisProblem.Kind, _ name: String?, at location: TemplateLocation, error: LiquidError? = nil
+        _ kind: AnalysisProblem.Kind, _ name: String?, at place: Place, error: LiquidError? = nil
     ) {
-        problems.insert(AnalysisProblem(kind: kind, partialName: name, location: location, error: error))
+        problems.insert(
+            AnalysisProblem(kind: kind, partialName: name, location: place.location, error: error), in: place.name)
     }
 
     /// `error` as a ``LiquidError``, located at the tag when it has no location of its own.
-    private static func liquidError(_ error: any Error, at location: TemplateLocation) -> LiquidError {
+    private static func liquidError(_ error: any Error, at place: Place) -> LiquidError {
         guard let error = error as? LiquidError else {
-            return LiquidError(kind: .render, message: String(describing: error), location: location)
+            return LiquidError(kind: .render, message: String(describing: error), location: place.location)
         }
-        return LiquidError(kind: error.kind, message: error.message, location: error.location ?? location)
+        return LiquidError(kind: error.kind, message: error.message, location: error.location ?? place.location)
     }
 }
 

@@ -8,3 +8,10 @@ public struct TagReference: Sendable, Hashable {
     /// The tag in the template.
     public let location: TemplateLocation
 }
+
+extension TagReference: UniqueKeyed {
+    func write(into key: inout UniqueKey) {
+        key.write(name)
+        key.write(location)
+    }
+}

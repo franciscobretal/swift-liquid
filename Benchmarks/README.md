@@ -21,8 +21,9 @@ scripts/benchmarks run --filter 'product-listing.*'     # one workload, parse an
 cd Benchmarks && swift package benchmark --help         # everything else package-benchmark can do
 ```
 
-Each benchmark is named `<workload>.parse`, `<workload>.render` or `catalog-json.decode`. A run takes about a minute
-and prints a table per benchmark: percentiles of each metric over up to 200 iterations or 2 seconds.
+Each benchmark is named `<workload>.parse`, `<workload>.analyze` (analysis that follows the workload's partials),
+`<workload>.render` or `catalog-json.decode`. A run takes about a minute and prints a table per benchmark:
+percentiles of each metric over up to 200 iterations or 2 seconds.
 
 `swift test --package-path Benchmarks` checks that every workload renders what it is meant to, with every variable
 it reads defined, so a misspelt path cannot quietly measure less work.

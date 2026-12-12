@@ -143,4 +143,55 @@ struct AnalysisEndToEndTests {
         #expect(analysis.globals.map(\.lookup.description).contains("v5"))
         #expect(analysis.partials.count <= 30 * 10 + 1)
     }
+
+    /// A template of 30,000 partial tags took 7 to 10 s to analyse, past the 5 s default: past the deadline, only
+    /// following partials stopped.
+    @Test func analysisOfAHugeTemplateStopsAtTheDeadlineAndSaysWhere() throws {
+        let card = "{{ product.title }}{% if product.available %}{{ product.price }}{% endif %}"
+        let partials = ["card": String(repeating: card, count: 100)]
+        let source = String(repeating: "{% include 'card' %}", count: 10_000) + "{{ footer }}"
+        let environment = Environment(
+            limits: LiquidLimits(maxRenderScore: .max, maxRenderDuration: .milliseconds(50)),
+            partials: Rendering.Partials(partials))
+        let template = try environment.parse(source)
+        let clock = ContinuousClock()
+        let start = clock.now
+        let analysis = template.analyze(followingPartials: true)
+        #expect(clock.now - start < .milliseconds(50) + .seconds(LimitTiming.budget))
+        let stop = try #require(analysis.problems.last)
+        #expect(stop.kind == .stopped(.deadline))
+        #expect(stop.partialName == nil)
+        #expect(!analysis.globals.contains { $0.lookup.description == "footer" })
+        // A host that accepts only fully analysed templates rejects this one.
+        #expect(!analysis.problems.isEmpty)
+    }
+
+    /// Entries are told apart byte for byte, as Shopify tells keys apart: a precomposed `é` and an `e` with a
+    /// combining accent are two keys, which `String` would call equal.
+    @Test func entriesAreToldApartByTheirBytes() throws {
+        let template = try Environment().parse("{{ page['\u{E9}'] }}{{ page['e\u{301}'] }}")
+        let keys = template.analyze().variables.map(\.lookup.components.last)
+        // Equal as `String`s, so compared by their UTF-8 bytes.
+        let bytes = keys.map { component -> [UInt8] in
+            guard case .key(let key)? = component else {
+                return []
+            }
+            return Array(key.utf8)
+        }
+        #expect(bytes == [[0xC3, 0xA9], [0x65, 0xCC, 0x81]])
+    }
+
+    /// A read repeated in one place is listed once, and the same read in two places twice.
+    @Test func anEntryIsListedOncePerPlace() throws {
+        let once = try Environment().parse("{{ a | plus: a }}").analyze()
+        #expect(once.variables.map(\.lookup.description) == ["a"])
+        let twice = try Environment().parse("{{ a | plus: 1 }}\n{{ a | plus: 1 }}").analyze()
+        #expect(twice.variables.map(\.location.line) == [1, 2])
+        #expect(twice.filters.map(\.location.line) == [1, 2])
+        let partials = Rendering.Partials(["p": "{{ inside }}"])
+        let followed = try Environment(partials: partials).parse("{% include 'p' %}{% include 'p' %}")
+            .analyze(followingPartials: true)
+        #expect(followed.variables.map(\.lookup.description) == ["p", "inside", "p"])
+        #expect(followed.partials.count == 2)
+    }
 }

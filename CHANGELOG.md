@@ -14,6 +14,12 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Changed
 
 - **`Environment.init(limits:syntax:undefined:outputEscaping:filters:tags:partials:allowsInclude:)` is now overloaded** on the type of `tags`. Every call compiles as before, but an unapplied reference to the initialiser, such as passing `Environment.init(limits:syntax:undefined:outputEscaping:filters:tags:partials:allowsInclude:)` as a function value, is now ambiguous between the two overloads and needs its type written out.
+- **`TemplateAnalysis.problems` can be non-empty when partials are not followed.** It used to be documented as always empty then; it now ends with where analysis stopped if it ran past `maxRenderDuration`, as the new case `AnalysisProblem.Kind.stopped(LimitKind)`. A `switch` over `AnalysisProblem.Kind` already needs a `default` branch, since the enum is open to new cases in 0.x releases.
+- **Analysis is 10 to 35 times faster.** Telling an analysis's entries apart reflected on each of them with `dump`, about 280,000 instructions per entry and nine tenths of analysis's time. Each entry now writes its own key, with its location's template named by a number rather than copied, so a partial with a very long name no longer multiplies the memory analysis takes: analysing the `large-template` benchmark went from 113 ms to 11 ms, and `output-heavy` from 118 ms to 7.4 ms. The benchmarks measure analysis too, as `<workload>.analyze`.
+
+### Fixed
+
+- **Analysis stops at the deadline.** `maxRenderDuration` only stopped analysis from following more partials: the walk of the template itself, and of a partial already entered, went on to its end, so a template of 30,000 partial tags took 7 to 10 s to analyse, past the 5 s default. Analysis now stops at the first node it reaches after reading that the deadline has passed, in the template or a partial, and reports that node as the last problem, of kind `.stopped(.deadline)` with no `partialName`, listed even when 100 other problems fill the list. The clock is read when analysis starts and every 1,024 points after, so it ends within milliseconds of the deadline ([#32](https://github.com/franciscobretal/swift-liquid/issues/32)).
 
 ## [0.1.0] - 2026-12-11
 

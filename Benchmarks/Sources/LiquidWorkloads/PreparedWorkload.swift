@@ -42,4 +42,11 @@ public struct PreparedWorkload: Sendable {
     public func render(_ globals: [String: LiquidValue]) throws -> String {
         try template.render(globals)
     }
+
+    /// Analyses the template, following its partials, as a host does before it accepts a template.
+    ///
+    /// - Returns: The analysis.
+    public func analyze() -> TemplateAnalysis {
+        template.analyze(followingPartials: true)
+    }
 }

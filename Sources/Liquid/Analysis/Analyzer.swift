@@ -43,7 +43,7 @@ struct Analyzer {
     }
 
     mutating func run() -> TemplateAnalysis {
-        while let event = walker.next() {
+        while let event = walker.next(), !stopsAtTheDeadline(before: event) {
             budget.charge(1)
             switch event {
             case .enter(let node): enter(node)
@@ -57,15 +57,30 @@ struct Analyzer {
             omittedProblemCount: problems.omitted)
     }
 
+    /// Whether the walk ends before `event` because analysis has run past ``LiquidLimits/maxRenderDuration``,
+    /// recording where. Only a node entered is a place to stop: what follows one, its actions and its leaving, is
+    /// bounded by the node itself.
+    private mutating func stopsAtTheDeadline(before event: WalkEvent) -> Bool {
+        guard budget.isOutOfTime, case .enter(let node) = event else {
+            return false
+        }
+        let place = walker.place(of: node.location, template: walker.currentTemplate)
+        problems.insert(
+            AnalysisProblem(kind: .stopped(.deadline), partialName: nil, location: node.location, error: nil),
+            in: place.name, ignoringCapacity: true)
+        return true
+    }
+
     private mutating func enter(_ node: SyntaxNode) {
         let template = walker.currentTemplate
+        let place = walker.place(of: node.location, template: template)
         nesting += node.element.nestingLevels
         guard case .node(let syntax) = node.element else {
             recordFilters(of: node.element.expressions, in: template)
-            return read(node.element.expressions, at: node.location)
+            return read(node.element.expressions, at: place)
         }
         if let name = syntax.tagName {
-            tags.insert(TagReference(name: name, location: node.location))
+            tags.insert(TagReference(name: name, location: node.location), in: place.name)
         }
         switch syntax {
         case .text(let text, _):
@@ -76,12 +91,12 @@ struct Analyzer {
             recordFilters(of: custom.expressions.map(ExpressionSource.init), in: template)
             enterCustom(custom, in: template)
         case .render(let partial):
-            enterPartial(partial, kind: .render, at: node)
+            enterPartial(partial, kind: .render, at: place)
         case .include(let partial):
-            enterPartial(partial, kind: .include, at: node)
+            enterPartial(partial, kind: .include, at: place)
         default:
             recordFilters(of: node.element.expressions, in: template)
-            read(node.element.expressions, at: node.location)
+            read(node.element.expressions, at: place)
         }
     }
 
@@ -104,13 +119,13 @@ struct Analyzer {
     private mutating func perform(_ action: AnalysisAction, in template: Int) {
         switch action {
         case .read(let expression, let offset):
-            read([expression], at: walker.location(at: offset, template: template))
+            read([expression], at: walker.place(at: offset, template: template))
         case .assign(let name) where state.isReachable:
             state.assigned.insert(name)
         case .assign:
             break
         case .count(let name, let offset):
-            countCounter(name, at: walker.location(at: offset, template: template))
+            countCounter(name, at: walker.place(at: offset, template: template))
         case .pushScope(let names):
             scopes.push(names)
         case .popScope:
@@ -148,29 +163,31 @@ struct Analyzer {
 
     /// A counter starts from the global of its name, as in Shopify, so an `increment` or `decrement` of a name not
     /// certainly counted yet reads that global; reads of the name after it are local.
-    private mutating func countCounter(_ name: String, at location: TemplateLocation) {
+    private mutating func countCounter(_ name: String, at place: Place) {
         if !state.counters.contains(name) {
             variables.insert(
-                VariableReference(lookup: VariableLookup([.key(name)]), isGlobal: true, location: location))
+                VariableReference(lookup: VariableLookup([.key(name)]), isGlobal: true, location: place.location),
+                in: place.name)
         }
         if state.isReachable {
             state.counters.insert(name)
         }
     }
 
-    mutating func read(_ expressions: [ExpressionSource], at location: TemplateLocation) {
+    mutating func read(_ expressions: [ExpressionSource], at place: Place) {
         for expression in expressions {
             let lookups = expression.lookups
             budget.charge(1 + lookups.count)
             for lookup in lookups {
-                read(lookup, at: location)
+                read(lookup, at: place)
             }
         }
     }
 
-    mutating func read(_ lookup: VariableLookup, at location: TemplateLocation) {
+    mutating func read(_ lookup: VariableLookup, at place: Place) {
         let lookup = readingThroughSelf(lookup)
-        variables.insert(VariableReference(lookup: lookup, isGlobal: isGlobal(lookup), location: location))
+        variables.insert(
+            VariableReference(lookup: lookup, isGlobal: isGlobal(lookup), location: place.location), in: place.name)
     }
 
     private func isGlobal(_ lookup: VariableLookup) -> Bool {
@@ -211,8 +228,8 @@ struct Analyzer {
         for expression in expressions {
             for call in expression.filterCalls {
                 budget.charge(1 + call.positional.count + call.keyword.count)
-                let location = walker.location(at: call.sourceOffset, template: template)
-                filters.insert(FilterReference(name: call.filter.name, location: location))
+                let place = walker.place(at: call.sourceOffset, template: template)
+                filters.insert(FilterReference(name: call.filter.name, location: place.location), in: place.name)
             }
         }
     }

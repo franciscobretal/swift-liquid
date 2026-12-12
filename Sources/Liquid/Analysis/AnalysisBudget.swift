@@ -13,6 +13,9 @@ struct AnalysisBudget {
     init(_ limits: LiquidLimits) {
         maxScore = limits.maxRenderScore
         deadline = limits.maxRenderDuration.map { ContinuousClock.now.advanced(by: $0) }
+        // Read once at the start, so that a deadline already passed stops even an analysis of fewer points than
+        // pass between two readings.
+        checkClock()
     }
 
     mutating func charge(_ points: Int) {
