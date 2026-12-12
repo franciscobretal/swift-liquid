@@ -62,6 +62,31 @@ extension Renderer {
         return signal
     }
 
+    /// The partial `name`, rendered for a custom node as `render` renders one: loaded through the render's partial
+    /// cache within ``LiquidLimits/maxPartialDepth``, in an isolated scope holding `variables` and the globals, its
+    /// name and each variable scored as `render` scores its name and arguments. It nests as many levels as a `render`
+    /// partial, so that a chain of custom tags' partials reaches ``LiquidLimits/maxPartialDepth`` at the default
+    /// limits as a chain of `render` does; the host's frames below it are covered by the margin the stack-depth tests
+    /// measure. ``RenderContext`` scores the point each call costs before it calls this.
+    @inline(never)
+    mutating func renderCustomPartial(named name: String, with variables: [String: LiquidValue], at offset: Int)
+        throws
+    {
+        state.offset = offset
+        try chargeName(name, times: Self.nameUses)
+        let partial = try loadPartial(name)
+        let arguments = try variables.sorted { $0.key < $1.key }.map { variable in
+            try chargeName(variable.key)
+            return (variable.key, variable.value)
+        }
+        let scopeCost = arguments.reduce(0) { $0 + 1 + LiquidValue.textCost($1.0.utf8.count) }
+        let call = PartialCall(
+            partial: partial, name: name, alias: name, value: .null, binding: nil, arguments: arguments,
+            elements: nil, scopeCost: scopeCost)
+        try renderIsolated(call, value: .null, loop: nil)
+        state.offset = offset
+    }
+
     /// A custom block's body rendered aside, as `capture` renders its body, bounded by what the render may still
     /// assign.
     @inline(never)

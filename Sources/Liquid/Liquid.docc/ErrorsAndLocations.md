@@ -101,7 +101,7 @@ do {
 }
 ```
 
-A custom tag's name must be a word of letters, digits and underscores, used by no other tag, and not the name of a standard tag or of one of its delimiters such as `else` or `endif`. The same goes for a ``LiquidBlock``'s end tag, and its clauses may be named `else`, `elsif` or `when` but not after any other tag. ``Environment/init(limits:syntax:undefined:outputEscaping:filters:tags:partials:allowsInclude:)`` throws ``LiquidError/Kind/argument`` otherwise.
+A custom tag's name must be a word of letters, digits and underscores, used by no other tag, and not the name of a standard tag or of one of its delimiters such as `else` or `endif`. The same goes for a ``LiquidBlock``'s end tag, and its clauses may be named `else`, `elsif` or `when` but not after any other tag. ``Environment/init(limits:syntax:undefined:outputEscaping:filters:tags:partials:allowsInclude:)-(_,_,_,_,_,[LiquidTag.Type],_,_)`` throws ``LiquidError/Kind/argument`` otherwise.
 
 ### Messages that follow Shopify
 

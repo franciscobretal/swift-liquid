@@ -114,7 +114,7 @@ extension Renderer {
             elements: iterates ? LoopSegment(value, from: 0, to: nil) : nil, scopeCost: scopeCost)
     }
 
-    private mutating func renderIsolated(_ call: PartialCall, value: LiquidValue, loop: Int?) throws {
+    mutating func renderIsolated(_ call: PartialCall, value: LiquidValue, loop: Int?) throws {
         try charge(call.scopeCost)
         let outerSelf = setSelfAside()
         let saved = isolate(call, value: value, loop: loop)
@@ -262,7 +262,7 @@ extension Renderer {
 
     /// The partial called `name`: loaded once per render from the environment's ``PartialSource``, after the depth
     /// is checked, and parsed within the render's limits, its bytes counted towards the render score.
-    private mutating func loadPartial(_ name: String) throws -> Template {
+    mutating func loadPartial(_ name: String) throws -> Template {
         try checkPartialDepth()
         if let loaded = state.loadedPartials[ByteKey(text: name)] {
             return loaded

@@ -191,6 +191,45 @@ public struct RenderContext: ~Copyable {
         return interrupted != .break
     }
 
+    // MARK: Partials
+
+    /// Renders the partial `name` where the node is, as `{% render %}` renders one: in a scope of its own that holds
+    /// only `variables` and the globals.
+    ///
+    /// ```swift
+    /// try context.renderPartial(named: "product-card", with: ["product": product, "size": .int(2)])
+    /// ```
+    ///
+    /// The partial comes from the environment's ``PartialSource``, asked once per name in each render, as for
+    /// `render`. It is isolated as a `render` partial is: what it assigns and counts stays inside it, it reads the
+    /// node's registers but what it sets in them stays inside it too, a `{% break %}` or `{% continue %}` in it ends
+    /// only the partial, and `include` cannot be used in it. It is counted as `render` counts one: against
+    /// ``LiquidLimits/maxPartialDepth``, the nesting limit and the render score, and what it writes against
+    /// ``LiquidLimits/maxOutputBytes``. Errors in the partial are located in the partial; a partial that cannot be
+    /// found, or a limit reached in entering it, fails at the node's tag.
+    ///
+    /// Each call scores a point even while ``interrupt`` is set, and renders nothing then. Tell analysis about the
+    /// partial with ``NodeAnalysis/renderPartial(named:arguments:variables:)``.
+    ///
+    /// - Parameters:
+    ///   - name: The partial's name, as the ``PartialSource`` knows it.
+    ///   - variables: The variables the partial reads, besides the globals.
+    /// - Throws: ``LiquidError`` when the partial cannot be found or parsed, fails, or reaches a limit.
+    public mutating func renderPartial(named name: String, with variables: [String: LiquidValue] = [:]) throws {
+        try chargeCall()
+        guard interrupt == nil else {
+            return
+        }
+        let host = self.host
+        let offset = self.offset
+        do {
+            try host.renderer.renderCustomPartial(named: name, with: variables, at: offset)
+        } catch {
+            failure = error
+            throw error
+        }
+    }
+
     // MARK: Limits
 
     /// Counts one iteration of a loop the node runs against ``LiquidLimits/maxLoopIterations``, which bounds the

@@ -13,10 +13,14 @@ struct Lexer {
     /// read together with the delimiter that trims it, so it never needs a token already handed out.
     var pending: [Token] = []
     private var handedOut = 0
+    /// The host's blocks whose bodies are kept as written, by name; empty for most environments, which then pay
+    /// nothing for them.
+    let verbatimBlocks: VerbatimBlockTable
 
     init(context: ParseContext) {
         self.context = context
         source = context.source
+        verbatimBlocks = context.environment.verbatimBlocks
     }
 
     /// The next token, or `nil` after the last.
@@ -126,9 +130,20 @@ struct Lexer {
             try lexVerbatim(.doc, markup: markup, at: start)
         } else if matches(name, Keyword.liquid) {
             try lexLiquid(markup: markup, at: start)
+        } else if let block = verbatimBlock(named: name) {
+            try lexVerbatimBlock(block, markup: markup, at: start)
         } else {
             pending.append(Token(kind: .tag(name: name, markup: markup), offset: start))
         }
+    }
+
+    /// The position in the environment's ``VerbatimBlockTable`` of the host's block named by the bytes at `name`,
+    /// when its body is kept as written.
+    func verbatimBlock(named name: Range<Int>) -> Int32? {
+        guard !verbatimBlocks.isEmpty else {
+            return nil
+        }
+        return verbatimBlocks.index(named: name, in: source)
     }
 
     /// A tag's name is `#` or a run of word bytes; its markup is the rest after whitespace.

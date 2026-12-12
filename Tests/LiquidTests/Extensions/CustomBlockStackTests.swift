@@ -64,4 +64,26 @@ struct CustomBlockStackTests {
         #expect(error?.kind == .limitExceeded(.partialDepth))
         #expect(error?.message.hasPrefix("Nesting too deep") == true)
     }
+
+    /// A partial a custom tag renders keeps the tag's frames on the stack below it, as a custom body does.
+    @Test(arguments: 0..<blocks.count, ["{% component 'self' %}", "{% layout 'self' %}x{% endlayout %}"])
+    func recursionThroughACustomTagsPartialStopsAtTheNestingLimit(block: Int, call: String) async throws {
+        let partial = Self.nested(Self.blocks[block], 100, around: call)
+        let environment = try ExtensionTesting.environment(
+            limits: LiquidLimits(maxParseDepth: Self.depth, maxPartialDepth: 1_000, maxRenderDuration: nil),
+            partials: ["self": partial])
+        let error = await renderOnSmallStack(try environment.parse(call))
+        #expect(error?.kind == .limitExceeded(.partialDepth))
+        #expect(error?.message.hasPrefix("Nesting too deep") == true)
+    }
+
+    @Test(arguments: ["{% component 'self' %}", "{% layout 'self' %}x{% endlayout %}"])
+    func recursionThroughOnlyCustomTagsPartialsStopsAtTheNestingLimit(call: String) async throws {
+        let environment = try ExtensionTesting.environment(
+            limits: LiquidLimits(maxParseDepth: Self.depth, maxPartialDepth: 1_000, maxRenderDuration: nil),
+            partials: ["self": call])
+        let error = await renderOnSmallStack(try environment.parse(call))
+        #expect(error?.kind == .limitExceeded(.partialDepth))
+        #expect(error?.message.hasPrefix("Nesting too deep") == true)
+    }
 }
