@@ -13,7 +13,7 @@ Add swift-liquid to the dependencies of your `Package.swift`, and its `Liquid` p
 <!-- untested: package manifest -->
 ```swift
 dependencies: [
-    .package(url: "https://github.com/franciscobretal/swift-liquid.git", from: "0.1.0"),
+    .package(url: "https://github.com/franciscobretal/swift-liquid.git", from: "0.2.0"),
 ],
 targets: [
     .target(name: "MyApp", dependencies: [
