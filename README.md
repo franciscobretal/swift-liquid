@@ -180,7 +180,7 @@ let html = try template.render(["post": ["body": "A short body"]])
 // <p>A short body</p>
 ```
 
-Custom tags and blocks read their markup with the same parser the standard tags use, and render through a context that counts everything they do against the render's limits. [Extending](https://franciscobretal.com/swift-liquid/documentation/liquid/extending) covers filters, tags, blocks, drops and partial sources.
+Custom tags and blocks read their markup with the same parser the standard tags use, and render through a context that counts everything they do against the render's limits. A block can keep its body as written, as `raw` does; a tag can render a partial as `render` does; and one tag type can be registered under several names. [Extending](https://franciscobretal.com/swift-liquid/documentation/liquid/extending) covers filters, tags, blocks, drops and partial sources.
 
 ## Analysis
 

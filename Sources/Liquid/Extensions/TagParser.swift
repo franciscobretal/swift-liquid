@@ -26,13 +26,25 @@
 /// A parser lives only while the tag is parsed. Keep what it returns, ``LiquidExpression`` and ``LiquidBody``
 /// values, in the tag's node.
 public struct TagParser {
-    /// The name of the tag, or of the clause, whose markup this is.
+    /// The name of the tag, or of the clause, whose markup this is, as the template wrote it: for a tag registered
+    /// under several names, the one this occurrence uses.
     public let name: String
     /// The body of a ``LiquidBlock``, up to its first clause or its end tag. Empty for a tag without a body.
     public let body: LiquidBody
     /// The clauses of a ``LiquidBlock``, in order, each with its markup and the body that follows it. Empty for a
     /// tag without a body.
     public var clauses: [BlockClause]
+    /// The body of a block whose ``LiquidBlock/bodyIsVerbatim`` is `true`, exactly as written between the opening
+    /// tag and the end tag; `nil` for any other tag.
+    ///
+    /// ```swift
+    /// // {% highlight 'liquid' %}{{ product.title }}{% endhighlight %}
+    /// let language = try parser.parseExpression()
+    /// try parser.expectEnd()
+    /// let code = parser.verbatimBody ?? ""
+    /// // code == "{{ product.title }}"
+    /// ```
+    public let verbatimBody: String?
 
     let context: ParseContext
     /// What this parser and those of the same tag's clauses handed out, kept in the tag's node for analysis.
@@ -48,17 +60,19 @@ public struct TagParser {
     private let stallWatch = StallWatch()
 
     init(
-        context: ParseContext, head: TagHead, parts: CustomParts, body: LiquidBody = LiquidBody(),
-        clauses: [BlockClause] = []
+        context: ParseContext, name: String, markup: Range<Int>, offset: Int, parts: CustomParts,
+        body: LiquidBody = LiquidBody(),
+        clauses: [BlockClause] = [], verbatimBody: String? = nil
     ) {
         self.context = context
         self.parts = parts
-        name = context.text(head.name)
-        markupRange = head.markup
-        tagOffset = head.offset
+        self.name = name
+        markupRange = markup
+        tagOffset = offset
         self.body = body
         self.clauses = clauses
-        cursor = ExpressionParser(context: context, markup: head.markup)
+        self.verbatimBody = verbatimBody
+        cursor = ExpressionParser(context: context, markup: markup)
     }
 
     /// The whole markup: the text between the tag's name and `%}`.

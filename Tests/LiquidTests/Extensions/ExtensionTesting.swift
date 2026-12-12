@@ -5,6 +5,7 @@ import LiquidTestSupport
 enum ExtensionTesting {
     static let tags: [any LiquidTag.Type] = [
         LoudTag.self, RepeatBlock.self, OnlyIfBlock.self, SetTag.self, LoudBlock.self, TallyTag.self, HostileTag.self,
+        ComponentTag.self, LayoutBlock.self, HighlightBlock.self,
     ]
 
     static func environment(

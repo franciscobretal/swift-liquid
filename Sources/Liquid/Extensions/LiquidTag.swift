@@ -15,10 +15,15 @@
 /// ```
 ///
 /// A tag with a body, closed by an end tag, conforms to ``LiquidBlock``. Register both kinds with
-/// ``Environment/init(limits:syntax:undefined:outputEscaping:filters:tags:partials:allowsInclude:)``, which rejects a
-/// name that is already taken. <doc:Extending> has the details.
+/// ``Environment/init(limits:syntax:undefined:outputEscaping:filters:tags:partials:allowsInclude:)-(_,_,_,_,_,[LiquidTag.Type],_,_)``,
+/// which rejects a name that is already taken, or under names of your choosing with
+/// ``Environment/init(limits:syntax:undefined:outputEscaping:filters:tags:partials:allowsInclude:)-(_,_,_,_,_,[String:LiquidTag.Type],_,_)``.
+/// <doc:Extending> has the details.
 public protocol LiquidTag: Sendable {
     /// The name the tag is written with, as in `{% name markup %}`: a word of letters, digits and underscores.
+    ///
+    /// An environment that registers the tag by name uses the names it is given instead; ``TagParser/name`` tells
+    /// the tag which one an occurrence uses.
     static var name: String { get }
 
     /// Parses one occurrence of the tag.

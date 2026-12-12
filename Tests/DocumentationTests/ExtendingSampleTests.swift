@@ -76,6 +76,55 @@ struct ExtendingSampleTests {
         #expect(twoElses.message == "repeat takes one else")
     }
 
+    @Test func verbatimBlocks() throws {
+        let environment = try Environment(tags: [HighlightBlock.self])
+        let template = try environment.parse("{% highlight 'liquid' %}{{ product.title }}{% endhighlight %}")
+        let output = try template.render()
+        // output == "<pre class=\"language-liquid\">{{ product.title }}</pre>"
+        #expect(output == "<pre class=\"language-liquid\">{{ product.title }}</pre>")
+        let escaped = try environment.parse("{% highlight '<b>' %}a < b{% endhighlight %}").render()
+        #expect(escaped == "<pre class=\"language-&lt;b&gt;\">a &lt; b</pre>")
+    }
+
+    @Test func renderingPartials() throws {
+        struct Cards: PartialSource {
+            func partial(named name: String) throws -> PartialContent? {
+                name == "product-card" ? .source("<li>{{ product.title }} ({{ size }})</li>") : nil
+            }
+        }
+
+        let environment = try Environment(tags: [ProductCardTag.self], partials: Cards())
+        let template = try environment.parse("<ul>{% product_card product %}</ul>")
+        let html = try template.render(["product": ["title": "Mug"]])
+        // html == "<ul><li>Mug (2)</li></ul>"
+        #expect(html == "<ul><li>Mug (2)</li></ul>")
+        let analysis = template.analyze(followingPartials: true)
+        // analysis.partials.map(\.name) == ["product-card"]
+        // analysis.globals.map(\.lookup.description) == ["product"]
+        #expect(analysis.partials.map(\.name) == ["product-card"])
+        #expect(analysis.globals.map(\.lookup.description) == ["product"])
+        #expect(analysis.locals.map(\.lookup.description) == ["product.title", "size"])
+        #expect(analysis.partials.first?.arguments.map(\.name) == ["product"])
+    }
+
+    @Test func oneTypeUnderSeveralNames() throws {
+        let environment = try Environment(tags: ["shout": ShoutTag.self, "yell": ShoutTag.self])
+        let template = try environment.parse("{% shout 'hi' %} {% yell 'there' %}")
+        let output = try template.render()
+        // output == "HI THERE"
+        #expect(output == "HI THERE")
+        #expect(template.analyze().tags.map(\.name) == ["shout", "yell"])
+    }
+
+    @Test func literalValuesAreKnownWhenParsing() throws {
+        let environment = try Environment(tags: [ComponentNameTag.self])
+        #expect(try environment.parse("{% component 'product-card' %}").render() == "product-card")
+        let error = thrownLiquidError { try environment.parse("{% component handle %}") }
+        #expect(error?.message == "The component's name must be a quoted string")
+        let filtered = thrownLiquidError { try environment.parse("{% component 'a' | upcase %}") }
+        #expect(filtered?.kind == .syntax)
+    }
+
     @Test func registers() throws {
         let site = try Environment(tags: [SiteNameTag.self]).parse("<title>{% site_name %}</title>")
         let title = try site.render(options: RenderOptions(registers: ["site_name": "Example"]))

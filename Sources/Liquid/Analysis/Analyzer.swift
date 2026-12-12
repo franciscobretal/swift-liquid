@@ -117,6 +117,10 @@ struct Analyzer {
             scopes.pop()
         case .beginChoice, .endBranch, .endChoice:
             choose(action)
+        case .renderPartial(let partial):
+            enterCustomPartial(partial, in: template)
+        case .leavePartial:
+            leavePartial()
         }
     }
 

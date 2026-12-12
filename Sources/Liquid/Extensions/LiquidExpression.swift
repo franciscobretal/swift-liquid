@@ -20,4 +20,27 @@ public struct LiquidExpression: Sendable {
     let owner: PartOwner
     /// The offset of the tag or clause whose markup it was read from, where analysis locates it.
     let origin: Int
+
+    /// The expression's value when the template states it, a literal without filters such as `'card'`, `3`, `true`
+    /// or `nil` (``LiquidValue/null``); `nil` for anything evaluated when rendering, such as a variable, a range or a
+    /// literal with filters.
+    ///
+    /// A tag reads it when it parses to require a literal, as `render` requires its partial's name to be a quoted
+    /// string, or to tell analysis what it knows before rendering:
+    ///
+    /// ```swift
+    /// // {% component 'product-card' %}
+    /// let name = try parser.parseExpression()
+    /// guard case .string(let partial)? = name.literalValue else {
+    ///     throw parser.syntaxError("The component's name must be a quoted string")
+    /// }
+    /// // partial == "product-card"
+    /// ```
+    public var literalValue: LiquidValue? {
+        guard case .value(let value) = storage, value.filters.isEmpty, case .literal(let literal) = value.expression
+        else {
+            return nil
+        }
+        return literal
+    }
 }

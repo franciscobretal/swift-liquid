@@ -52,7 +52,7 @@ extension Lexer {
     /// `comment` it opens.
     private mutating func appendLiquidLineTag(_ head: LineHead, nested: Bool, next: Int, bodyEnd: Int) throws -> Int {
         let offset = head.name.lowerBound
-        if matches(head.name, Keyword.raw) || matches(head.name, Keyword.doc) {
+        if opensVerbatimBody(head.name) {
             let name = String(decoding: source[head.name], as: UTF8.self)
             throw ParseFailure.syntax("'\(name)' tag was never closed", at: offset)
         }
@@ -67,6 +67,11 @@ extension Lexer {
         let end = try skipLiquidComment(min(next, bodyEnd)..<bodyEnd, opening: offset)
         pending.append(Token(kind: .comment, offset: offset))
         return end
+    }
+
+    /// Whether the tag named at `name` has a body kept as written, which a line of `{% liquid %}` cannot hold.
+    private func opensVerbatimBody(_ name: Range<Int>) -> Bool {
+        matches(name, Keyword.raw) || matches(name, Keyword.doc) || verbatimBlock(named: name) != nil
     }
 
     /// Skips the lines of a comment inside `{% liquid %}` up to its `endcomment`, counting nested comments.

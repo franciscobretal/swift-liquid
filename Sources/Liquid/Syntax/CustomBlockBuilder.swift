@@ -3,6 +3,8 @@
 struct CustomBlockBuilder: BlockBuilder {
     let opening: TagHead
     let tag: any LiquidBlock.Type
+    /// The name the block is written with, which may be any of the names it is registered under.
+    let blockName: String
     let endName: String
     /// The block's clauses, as the environment read them when it accepted the block.
     let clauseNames: Set<String>
@@ -12,15 +14,12 @@ struct CustomBlockBuilder: BlockBuilder {
     /// Whether every section read so far is blank.
     private var isBlank = true
 
-    init(opening: TagHead, tag: any LiquidBlock.Type, endName: String, clauseNames: Set<String>) {
+    init(opening: TagHead, tag: any LiquidBlock.Type, name: String, clauseNames: Set<String>) {
         self.opening = opening
         self.tag = tag
-        self.endName = endName
+        blockName = name
+        endName = "end" + name
         self.clauseNames = clauseNames
-    }
-
-    var blockName: String {
-        tag.name
     }
 
     mutating func endSection(_ section: ParsedBody, at next: TagHead, parser: Parser) throws -> Bool {
@@ -43,11 +42,14 @@ struct CustomBlockBuilder: BlockBuilder {
         let parts = CustomParts()
         let blockClauses = clauses.enumerated().map { position, clause in
             BlockClause(
-                parser: TagParser(context: context, head: clause.head, parts: parts),
+                parser: TagParser(
+                    context: context, name: context.text(clause.head.name), markup: clause.head.markup,
+                    offset: clause.head.offset, parts: parts),
                 body: LiquidBody(nodes: clause.body, index: position + 1, owner: parts.owner))
         }
         var tagParser = TagParser(
-            context: context, head: opening, parts: parts, body: LiquidBody(nodes: body, owner: parts.owner),
+            context: context, name: blockName, markup: opening.markup, offset: opening.offset, parts: parts,
+            body: LiquidBody(nodes: body, owner: parts.owner),
             clauses: blockClauses)
         let firstWarning = context.storedWarningCount
         let node = try parser.parseCustom(tag, &tagParser, at: opening.offset, isBlank: isBlank)
