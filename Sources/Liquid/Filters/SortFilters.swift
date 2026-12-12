@@ -3,7 +3,7 @@
 enum SortFilters {
     static let all: [Filter] = [sort, sortNatural]
 
-    static let sort = FilterBuilder.make("sort", optional: 1) { input, run in
+    static let sort = FilterBuilder.make("sort", optional: 1, readsProperties: true) { input, run in
         try sorted(input, run) { left, right in
             try orderPlacingNilLast(left, right) { first, second in
                 guard let order = try FilterValues.compare(first, second) else {
@@ -14,7 +14,7 @@ enum SortFilters {
         }
     }
 
-    static let sortNatural = FilterBuilder.make("sort_natural", optional: 1) { input, run in
+    static let sortNatural = FilterBuilder.make("sort_natural", optional: 1, readsProperties: true) { input, run in
         let text: (LiquidValue) throws -> LiquidValue = { $0 == .null ? .null : .string(try run.text($0)) }
         return try sorted(input, run, keyedBy: text) { left, right in
             try orderPlacingNilLast(left, right) { first, second in

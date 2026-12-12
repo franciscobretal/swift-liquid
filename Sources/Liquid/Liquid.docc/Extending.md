@@ -343,13 +343,7 @@ The tag reads the name it was written with in ``TagParser/name``, and analysis l
 
 A ``LiquidDrop`` is an object of yours that templates read key by key, without converting it to a ``LiquidValue`` first. <doc:WorkingWithValues> shows one. A drop is synchronous and must not block: it returns what it holds or computes without I/O.
 
-Drops are host code that templates call, so they are bounded as everything else is. Each key a template reads from a drop counts a point of render score, as does each key a filter such as `map`, `where` or `sort` reads from a drop, counted as it is read, so a loop that reads a drop many times stops at ``LiquidLimits/maxRenderScore`` and the deadline. What a drop returns is a value like any other: text written counts against ``LiquidLimits/maxOutputBytes``, a value assigned against ``LiquidLimits/maxAssignBytes``, the elements a loop reads from ``LiquidDrop/liquidElements`` against ``LiquidLimits/maxLoopIterations``, and a value nested too deeply, such as a drop whose ``LiquidDrop/toLiquid()`` contains itself, fails the render instead of recursing.
-
-### Not supported yet
-
-This is not part of the extension API yet, and has an issue open:
-
-- Reading a variable whose name is computed during the render, beyond what ``RenderContext/evaluate(_:)`` of a parsed expression reads: the `self` object ([issue #20](https://github.com/franciscobretal/swift-liquid/issues/20)).
+Drops are host code that templates call, so they are bounded as everything else is. Each key a template reads from a drop counts a point of render score, as does each key a filter such as `map`, `where` or `sort` reads from a drop, counted as it is read, so a loop that reads a drop many times stops at ``LiquidLimits/maxRenderScore`` and the deadline. The `self` object, which reads the template's variables by name, is a drop the renderer answers itself: a filter of yours that receives it reads nothing from it, and a custom tag reads variables by name by evaluating an expression such as `self[name]` with ``RenderContext/evaluate(_:)``. What a drop returns is a value like any other: text written counts against ``LiquidLimits/maxOutputBytes``, a value assigned against ``LiquidLimits/maxAssignBytes``, the elements a loop reads from ``LiquidDrop/liquidElements`` against ``LiquidLimits/maxLoopIterations``, and a value nested too deeply, such as a drop whose ``LiquidDrop/toLiquid()`` contains itself, fails the render instead of recursing.
 
 ### Partial sources
 

@@ -17,6 +17,12 @@ package struct Name: Sendable {
         LiquidValue.textCost(text.utf8.count)
     }
 
+    /// Whether the name is `self`, which reads the scope's `self` object when no variable has the name. The length is
+    /// checked first, so a long name is never compared.
+    var isSelf: Bool {
+        text.utf8.count == 4 && text == "self"
+    }
+
     /// Whether both names hold the same UTF-8 bytes, as ``Swift/String/hasSameBytes(as:)`` tells, without asking
     /// either string again whether it is ASCII.
     func hasSameBytes(as other: Name) -> Bool {

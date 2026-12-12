@@ -169,6 +169,7 @@ struct Analyzer {
     }
 
     mutating func read(_ lookup: VariableLookup, at location: TemplateLocation) {
+        let lookup = readingThroughSelf(lookup)
         variables.insert(VariableReference(lookup: lookup, isGlobal: isGlobal(lookup), location: location))
     }
 
@@ -176,7 +177,34 @@ struct Analyzer {
         guard let root = lookup.root else {
             return true
         }
-        return !scopes.contains(root) && !state.assigned.contains(root) && !state.counters.contains(root)
+        return !isSet(root)
+    }
+
+    /// Whether the template has certainly set `name` here: in a scope it is in, by `assign` or `capture`, or as a
+    /// counter.
+    private func isSet(_ name: String) -> Bool {
+        scopes.contains(name) || state.assigned.contains(name) || state.counters.contains(name)
+    }
+
+    /// A read through the scope's `self` object as the read of the variable it reaches, as rendering reads it:
+    /// `self.title` and `self["title"]` read `title`, `self[key]` a variable whose name is computed, and
+    /// `self.self.title` the variable `self`, which only a global may hold here. `self` read whole or by an index
+    /// stays as it is written, and so does every read once the template has set `self` itself, which then hides the
+    /// object. Analysis cannot tell whether a global named `self` hides it.
+    private func readingThroughSelf(_ lookup: VariableLookup) -> VariableLookup {
+        let components = lookup.components
+        guard lookup.root == "self", components.count > 1, Self.namesVariable(components[1]), !isSet("self") else {
+            return lookup
+        }
+        return VariableLookup(Array(components.dropFirst()))
+    }
+
+    /// Whether a step read from `self` names a variable: a key does, and a computed key may; an index does not.
+    private static func namesVariable(_ component: PathComponent) -> Bool {
+        guard case .index = component else {
+            return true
+        }
+        return false
     }
 
     private mutating func recordFilters(of expressions: [ExpressionSource], in template: Int) {

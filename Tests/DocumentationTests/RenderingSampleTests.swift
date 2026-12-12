@@ -16,6 +16,21 @@ struct RenderingSampleTests {
         // html == "<li>Mug</li><li>Poster</li>"
         #expect(html == "<li>Mug</li><li>Poster</li>")
 
+        do {
+            let environment = Environment()
+            let template = try environment.parse(
+                "{% for name in page.sections %}<h2>{{ self[name].title }}</h2>{% endfor %}",
+                name: "page"
+            )
+            let html = try template.render([
+                "page": ["sections": ["intro", "contact"]],
+                "intro": ["title": "Welcome"],
+                "contact": ["title": "Write to us"],
+            ])
+            // html == "<h2>Welcome</h2><h2>Write to us</h2>"
+            #expect(html == "<h2>Welcome</h2><h2>Write to us</h2>")
+        }
+
         let strict = Environment(undefined: .strict)
         let page = try strict.parse("<h1>{{ page.title }}</h1>", name: "page")
 

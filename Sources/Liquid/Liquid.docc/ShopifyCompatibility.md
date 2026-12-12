@@ -49,7 +49,7 @@ Of the 3,194 cases kept, 451 cannot run here and are left out by category. A cat
 | Invalid UTF-8 | 5 | the case needs strings that are not valid UTF-8, which a Swift `String` cannot hold |
 | Data JSON cannot hold | 97 | the case's data has a key that is not a string (81), a Ruby date (7), an integer wider than 64 bits (7), a Ruby symbol (1) or a value that contains itself (1) |
 
-The other 2,743 cases make 2,754 runs, 11 of them running in both modes. **2,709 runs pass** and 45 are in the skip list.
+The other 2,743 cases make 2,754 runs, 11 of them running in both modes. **2,740 runs pass** and 14 are in the skip list.
 
 ### The skip list
 
@@ -63,9 +63,9 @@ A reason starts with what kind of difference it is:
 - `harness:` the case depends on how liquid-spec hands data to Shopify, which has no counterpart here.
 - `unconfirmed:` the case's expectation could not be matched with Shopify Liquid 5's source, and waits for a check against it.
 
-Golden Liquid has no entry: none of its cases exercises a difference. liquid-spec has 45: 31 `bug:` for `self`, the object that reads the variables in scope, which is not implemented yet ([issue #20](https://github.com/franciscobretal/swift-liquid/issues/20)); 9 `deliberate:` for an unknown filter in strict mode; 3 `harness:` for counters named like a global; 1 `API:` for liquid-spec's `ErrorDrop`; and 1 `unconfirmed:`. A test fails when a listed case starts passing, or fails at another stage than its entry says, so the list cannot outlive what it excuses.
+Golden Liquid has no entry: none of its cases exercises a difference. liquid-spec has 14: 9 `deliberate:` for an unknown filter in strict mode; 3 `harness:` for counters named like a global; 1 `API:` for liquid-spec's `ErrorDrop`; and 1 `unconfirmed:`. A test fails when a listed case starts passing, or fails at another stage than its entry says, so the list cannot outlive what it excuses.
 
-`self` is a bug and strict2 is not because of what each is. Shopify Liquid 5.13 added `self` to the language, in every parse mode, so a template written for Shopify can use it in strict and lax mode alike; the target includes it. strict2 is a third parse mode, which Shopify added beside strict and lax in 5.11; this library offers ``SyntaxMode/strict``, ``SyntaxMode/warn`` and ``SyntaxMode/lax`` and does not add it.
+Shopify Liquid 5.13 added `self`, the object that reads the variables in scope by name, to the language in every parse mode, so the target includes it, and all 31 of liquid-spec's runs that use it pass. strict2 is different: it is a third parse mode, which Shopify added beside strict and lax in 5.11; this library offers ``SyntaxMode/strict``, ``SyntaxMode/warn`` and ``SyntaxMode/lax`` and does not add it.
 
 ### Defaults that differ from Shopify
 
@@ -108,4 +108,5 @@ Each difference below makes a template fail safe where Shopify's behaviour would
 | Inspecting a string with unassigned code points | escaped as `\u` when the Swift runtime's Unicode version leaves them unassigned | escaped when Ruby's Unicode version (15.0 for Ruby 3.3) leaves them unassigned | the standard library's Unicode tables decide; a code point assigned in a newer Unicode version prints as it is |
 | Markup in ``SyntaxMode/lax`` that the strict grammar accepts | read with the strict grammar; Shopify's lax expressions read only what it rejects, except in `assign`, `capture`, `case`, `when`, `cycle`, `tablerow`, `include` and `render`, which every mode reads with them | read with the lax expressions, which reject some of it: `{% if a ==b %}` raises `Unknown operator ==b` | one grammar reads every well-formed template the same way in every mode, so switching modes never changes what valid markup means |
 | An unknown filter in ``SyntaxMode/strict`` | a ``LiquidError/Kind/undefinedFilter`` error when the template is parsed | ignored: the filter returns its input, unless the host asks for strict filters when it renders | a misspelt filter is reported with its location when the template is saved, instead of silently doing nothing; ``SyntaxMode/lax`` keeps Shopify's behaviour |
+| A `self` object outside the template | a filter of the host's reads nothing from it, nor does one kept after its scope ends or passed to another render | reads its scope wherever it is | the scopes live in the render's own state, which no other code reaches; a host filter that needs a variable takes it as an argument |
 | A `cycle` group named by a value | groups are told apart by the value's type and text | groups are told apart by the value itself | equal-looking arrays, objects and drops share a group here; this needs no hashing of arbitrarily large values |

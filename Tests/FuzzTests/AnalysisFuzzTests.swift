@@ -70,6 +70,7 @@ struct AnalysisFuzzTests {
             "{% case x %}{% when 1, 2 or 3 %}{% render 'p' with x as y, k: 1 %}{% else %}{% include s %}{% endcase %}",
             "{% liquid\nassign a = b | upcase\nif a\necho a\nendif\n%}{% capture c %}{{- a[c] -}}{% endcapture %}",
             "{% tablerow i in (1..n) cols: 2 %}{% include 'a' for i %}{% increment k %}{% endtablerow %}",
+            "{% assign self = x %}{{ self.self[a].b }}{% render 'p', self: self, o: self[0] %}{% increment self %}",
         ]
         var generator = SplitMix64(seed: 0xA7A2)
         for _ in 0..<1_000 {

@@ -215,9 +215,9 @@ A `TemplateVisitor` walks the syntax tree for checks of your own. See [Analysis]
 The target is **Shopify Liquid 5**. Two suites, vendored in `Tests/ConformanceTests`, render every case with Shopify's behaviour:
 
 - [Golden Liquid](https://github.com/jg-rp/golden-liquid): all 1,132 cases that apply pass.
-- Shopify's [liquid-spec](https://github.com/Shopify/liquid-spec): 2,709 of the 2,754 runs that apply pass.
+- Shopify's [liquid-spec](https://github.com/Shopify/liquid-spec): 2,740 of the 2,754 runs that apply pass.
 
-Every case that does not pass is listed with its reason in [`skip-list.json`](Tests/ConformanceTests/Resources/skip-list.json): 31 for the `self` object, which is not supported ([#20](https://github.com/franciscobretal/swift-liquid/issues/20)), 9 for an unknown filter, which strict mode rejects on purpose, and 5 others.
+Every case that does not pass is listed with its reason in [`skip-list.json`](Tests/ConformanceTests/Resources/skip-list.json): 9 for an unknown filter, which strict mode rejects on purpose, and 5 others.
 
 Two defaults differ from Shopify on purpose, because both fail safe for templates you did not write: parsing is strict where Shopify's is lax, and output is HTML-escaped where Shopify never escapes. Shopify's behaviour is one line away:
 

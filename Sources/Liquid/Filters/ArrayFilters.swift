@@ -67,7 +67,7 @@ enum ArrayFilters {
         .array(try FilterValues.elements(input, run).reversed())
     }
 
-    static let compact = FilterBuilder.make("compact", optional: 1) { input, run in
+    static let compact = FilterBuilder.make("compact", optional: 1, readsProperties: true) { input, run in
         let elements = try FilterValues.elements(input, run)
         guard let property = run.argument(0) else {
             return .array(elements.filter { $0 != .null })
@@ -84,7 +84,7 @@ enum ArrayFilters {
         return .array(kept)
     }
 
-    static let uniq = FilterBuilder.make("uniq", optional: 1) { input, run in
+    static let uniq = FilterBuilder.make("uniq", optional: 1, readsProperties: true) { input, run in
         let elements = try FilterValues.elements(input, run)
         var seen = Set<UniquenessKey>()
         var kept: [LiquidValue] = []
@@ -99,7 +99,7 @@ enum ArrayFilters {
         return .array(kept)
     }
 
-    static let map = FilterBuilder.make("map", required: 1) { input, run in
+    static let map = FilterBuilder.make("map", required: 1, readsProperties: true) { input, run in
         let property = run.argument(0) ?? .null
         let elements = try FilterValues.elements(input, run)
         if case .string(let name) = property, name.hasSameBytes(as: "to_liquid") {
@@ -108,7 +108,7 @@ enum ArrayFilters {
         return .array(try elements.map { try PropertyLookup.value(of: $0, at: property, run) ?? .null })
     }
 
-    static let sum = FilterBuilder.make("sum", optional: 1) { input, run in
+    static let sum = FilterBuilder.make("sum", optional: 1, readsProperties: true) { input, run in
         let elements = try FilterValues.elements(input, run)
         let property = run.argument(0) ?? .null
         let values =
