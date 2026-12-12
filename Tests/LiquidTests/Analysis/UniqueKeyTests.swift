@@ -8,8 +8,8 @@ import Testing
 struct UniqueKeyTests {
     private static let here = TemplateLocation(templateName: "t", line: 1, column: 1, offset: 0)
 
-    private func key(_ element: some UniqueKeyed) -> String {
-        var key = UniqueKey()
+    private func key(_ element: some UniqueKeyed, in name: Int = 0) -> String {
+        var key = UniqueKey(name: name)
         element.write(into: &key)
         return key.text
     }
@@ -40,9 +40,8 @@ struct UniqueKeyTests {
             variable([.key("1:a")]), variable([.key("a"), .index(1)]), variable([.key("a"), .dynamic]),
             variable([.key("a")], global: false), variable([.key("é")]), variable([.key("e\u{301}")]),
             variable([.key("a")], at: TemplateLocation(templateName: "t", line: 1, column: 2, offset: 1)),
-            variable([.key("a")], at: TemplateLocation(templateName: "t;", line: 1, column: 1, offset: 0)),
-        ].map(key)
-        expectDistinct(keys)
+        ].map { key($0) }
+        expectDistinct(keys + [key(variable([.key("a")]), in: 1)])
         #expect(key(variable([.key("é")])) == key(variable([.key("é")])))
     }
 
@@ -75,7 +74,7 @@ struct UniqueKeyTests {
                 kind: .render, name: "p", binding: .for(literal(1)), alias: nil, arguments: [], location: Self.here),
             PartialReference(
                 kind: .render, name: "p", binding: .for(literal(1)), alias: "q", arguments: [], location: Self.here),
-        ].map(key)
+        ].map { key($0) }
         expectDistinct(keys)
     }
 
@@ -96,17 +95,45 @@ struct UniqueKeyTests {
                 kind: .partialFailed, partialName: "p", location: Self.here,
                 error: LiquidError(kind: .render, message: "m", location: nil)),
         ]
-        expectDistinct(problems.map(key))
+        expectDistinct(problems.map { key($0) })
     }
 
     @Test func filtersAndTagsAreToldApartByNameAndPlace() {
-        let elsewhere = TemplateLocation(templateName: "u", line: 1, column: 1, offset: 0)
+        let next = TemplateLocation(templateName: "t", line: 1, column: 2, offset: 1)
         let filters = [
-            FilterReference(name: "a", location: Self.here), FilterReference(name: "b", location: Self.here),
-            FilterReference(name: "a", location: elsewhere),
+            key(FilterReference(name: "a", location: Self.here)), key(FilterReference(name: "b", location: Self.here)),
+            key(FilterReference(name: "a", location: next)),
+            key(FilterReference(name: "a", location: Self.here), in: 1),
         ]
-        let tags = [TagReference(name: "a", location: Self.here), TagReference(name: "a", location: elsewhere)]
-        expectDistinct(filters.map(key))
-        expectDistinct(tags.map(key))
+        let tags = [
+            key(TagReference(name: "a", location: Self.here)), key(TagReference(name: "a", location: next)),
+            key(TagReference(name: "a", location: Self.here), in: 1),
+        ]
+        expectDistinct(filters)
+        expectDistinct(tags)
+    }
+
+    /// A template's name, which may be as long as a source, is written as its number, not copied into every key.
+    @Test func aLocationIsKeyedByTheNumberOfItsTemplatesName() {
+        let long = TemplateLocation(templateName: String(repeating: "n", count: 400_000), line: 1, column: 1, offset: 0)
+        #expect(key(variable([.key("a")], at: long)).utf8.count < 32)
+        #expect(key(variable([.key("a")], at: long), in: 3) == key(variable([.key("a")]), in: 3))
+    }
+
+    /// Every stored property of an entry is in its key: a property added to one of these types fails here until its
+    /// key writes it too.
+    @Test func everyKeyedTypeHasTheFieldsItsKeyWrites() {
+        let summary = ExpressionSummary(kind: .empty, filters: [], variables: [])
+        let error = LiquidError(kind: .syntax, message: "m", location: Self.here)
+        let fields: [(Any, Int)] = [
+            (variable([.key("a")]), 3), (FilterReference(name: "f", location: Self.here), 2),
+            (TagReference(name: "t", location: Self.here), 2), (render([("a", summary)]), 6),
+            (PartialReference.Argument(name: "a", value: summary), 2), (summary, 3),
+            (AnalysisProblem(kind: .partialFailed, partialName: "p", location: Self.here, error: error), 4),
+            (error, 3), (Self.here, 4),
+        ]
+        for (value, count) in fields {
+            #expect(Mirror(reflecting: value).children.count == count, "\(type(of: value))")
+        }
     }
 }

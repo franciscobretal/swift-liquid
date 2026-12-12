@@ -17,7 +17,10 @@ public struct PartialReference: Sendable, Hashable {
 
 extension PartialReference: UniqueKeyed {
     func write(into key: inout UniqueKey) {
-        key.tag(kind == .render ? "r" : "i")
+        switch kind {
+        case .render: key.tag("r")
+        case .include: key.tag("i")
+        }
         key.write(name)
         switch binding {
         case .with(let value)?:

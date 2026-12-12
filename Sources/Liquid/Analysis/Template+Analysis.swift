@@ -17,8 +17,8 @@ extension Template {
     /// refuse. Following stays within the environment's limits: partials nest at most
     /// ``LiquidLimits/maxPartialDepth`` deep and no deeper than rendering allows with their blocks, work is scored
     /// against ``LiquidLimits/maxRenderScore`` as rendering scores it, and analysis stops, with a problem saying
-    /// where, once it has run for ``LiquidLimits/maxRenderDuration``. A partial that names itself, directly or through others, is not entered
-    /// again while it is being analysed.
+    /// where (``AnalysisProblem/Kind/stopped(_:)``), once it has run for ``LiquidLimits/maxRenderDuration``. A
+    /// partial that names itself, directly or through others, is not entered again while it is being analysed.
     ///
     /// - Parameter followingPartials: Whether to load the partials that `render` and `include` name from the
     ///   environment's ``PartialSource`` and analyse them too. Their entries are located in the partial, under the

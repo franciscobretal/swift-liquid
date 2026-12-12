@@ -6,8 +6,17 @@
 /// a list as its count, then its elements. So the text of a whole entry is never the text of another. Writing it
 /// costs a few instructions per byte, where `dump`, which this replaces, reflected on every field and took about
 /// 280,000 instructions per entry.
+///
+/// The entry's own location is written with the number of its template's name, not the name, which may be as long
+/// as a source and would otherwise be copied into the key of every entry located in that template.
 struct UniqueKey {
     private(set) var text = ""
+    /// The number of the name of the template the entry's own location is in.
+    private let name: Int
+
+    init(name: Int) {
+        self.name = name
+    }
 
     var byteKey: ByteKey {
         ByteKey(text: text)
@@ -41,19 +50,24 @@ struct UniqueKey {
         text.unicodeScalars.append(letter)
     }
 
+    /// The entry's own location, in the template whose name is numbered ``name``.
     mutating func write(_ location: TemplateLocation) {
-        write(location.templateName)
+        write(name)
         write(location.line)
         write(location.column)
         write(location.offset)
     }
 
-    mutating func write(_ location: TemplateLocation?) {
+    /// A location that may be in any template, such as an error's: written with its template's name.
+    private mutating func write(anywhere location: TemplateLocation?) {
         guard let location else {
             return tag("n")
         }
         tag("s")
-        write(location)
+        write(location.templateName)
+        write(location.line)
+        write(location.column)
+        write(location.offset)
     }
 
     mutating func write(_ lookup: VariableLookup) {
@@ -108,8 +122,8 @@ struct UniqueKey {
         }
     }
 
-    /// A literal a template writes: nil, a boolean, a number or a string. Any other value, which no template writes,
-    /// is written as `dump` writes it.
+    /// A literal a template writes: nil, a boolean, a number or a string. No template writes any other value; one is
+    /// written by its case, and a range by its bounds, without reading what an array, object or drop holds.
     private mutating func write(literal value: LiquidValue) {
         switch value {
         case .null: tag("n")
@@ -126,11 +140,16 @@ struct UniqueKey {
         case .string(let string):
             tag("s")
             write(string)
-        default:
-            var dumped = ""
-            dump(value, to: &dumped)
-            tag("o")
-            write(dumped)
+        case .safe(let string):
+            tag("h")
+            write(string)
+        case .range(let range):
+            tag("r")
+            write(range.lowerBound)
+            write(range.upperBound)
+        case .array: tag("a")
+        case .object: tag("o")
+        case .drop: tag("p")
         }
     }
 
@@ -139,8 +158,25 @@ struct UniqueKey {
             return tag("n")
         }
         tag("s")
-        write(error.kind.description)
+        write(error.kind)
         write(error.message)
-        write(error.location)
+        write(anywhere: error.location)
+    }
+
+    private mutating func write(_ kind: LiquidError.Kind) {
+        switch kind {
+        case .syntax: tag("s")
+        case .render: tag("r")
+        case .limitExceeded(let limit):
+            tag("l")
+            write(limit)
+        case .undefinedVariable: tag("v")
+        case .undefinedFilter: tag("f")
+        case .argument: tag("a")
+        }
+    }
+
+    mutating func write(_ limit: LimitKind) {
+        write(limit.rawValue)
     }
 }

@@ -226,6 +226,27 @@ struct LimitTortureTests {
         #expect(tablerow.kind == .limitExceeded(.outputBytes))
     }
 
+    /// Analysis copied a partial's name into the key of every entry located in it: a partial named by 400,000 bytes
+    /// whose one `cycle` reads 20,000 variables took 10.6 s and 6.4 GB to analyse, with no limit reported.
+    @Test func analysisOfAPartialWithAHugeName() throws {
+        let name = String(repeating: "n", count: 400_000)
+        let values = (0..<20_000).map { "v\($0)" }.joined(separator: ",")
+        let environment = Rendering.environment(
+            limits: LiquidLimits(maxRenderDuration: .milliseconds(50)), partials: [name: "{% cycle \(values) %}"])
+        let template = try environment.parse("{% render '\(name)' %}")
+        let clock = ContinuousClock()
+        var analysis: TemplateAnalysis?
+        let elapsed = clock.measure { analysis = template.analyze(followingPartials: true) }
+        #expect(elapsed < .milliseconds(50) + .seconds(LimitTiming.budget), "took \(elapsed)")
+        let result = try #require(analysis)
+        if result.problems.isEmpty {
+            #expect(result.globals.count == 20_000)
+            #expect(result.globals.allSatisfy { $0.location.templateName == name })
+        } else {
+            #expect(result.problems.last?.kind == .stopped(.deadline))
+        }
+    }
+
     // MARK: Every filter with a million elements
 
     private static let million = LiquidValue.array((0..<1_000_000).map { .int($0 % 10) })

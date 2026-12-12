@@ -79,7 +79,7 @@ let reads = followed.variables.map { read in
 
 The source is asked once for each name. A `render` partial reached again is analysed again only when it receives other arguments; an `include` is analysed each time, because what it sees depends on its caller's scope. A partial that renders itself, directly or through others, is not entered again while it is being analysed. An `include` that rendering would refuse, inside a `render` partial or in an environment that does not allow `include`, is not followed, and the source is not asked for it.
 
-Analysis never throws. A partial it cannot follow is listed in ``TemplateAnalysis/problems`` as an ``AnalysisProblem``, located at the tag that names it, and the rest of the analysis goes on:
+Analysis never throws. A partial it cannot follow is listed in ``TemplateAnalysis/problems`` as an ``AnalysisProblem``, located at the tag that names it, and the rest of the analysis goes on. If analysis runs out of time, the last problem says where it stopped:
 
 | ``AnalysisProblem/Kind`` | When |
 |---|---|
@@ -87,16 +87,17 @@ Analysis never throws. A partial it cannot follow is listed in ``TemplateAnalysi
 | ``AnalysisProblem/Kind/partialFailed`` | The source threw, or the partial does not parse; ``AnalysisProblem/error`` holds the error |
 | ``AnalysisProblem/Kind/dynamicPartialName`` | `include` computes the partial's name when rendering |
 | ``AnalysisProblem/Kind/includeNotAllowed`` | Rendering would refuse the `include` |
-| ``AnalysisProblem/Kind/limitExceeded(_:)`` | Following the partial would pass a limit; with ``LimitKind/deadline`` and no ``AnalysisProblem/partialName``, analysis stopped there |
+| ``AnalysisProblem/Kind/limitExceeded(_:)`` | Following the partial would pass a limit |
+| ``AnalysisProblem/Kind/stopped(_:)`` | Analysis ran past ``LiquidLimits/maxRenderDuration`` and stopped at this node, in the template or a partial; nothing from it on is analysed |
 
-An empty list of problems, with ``TemplateAnalysis/omittedProblemCount`` at 0, means the analysis saw every partial the template can render. When it is not empty, treat the analysis as incomplete: a host that rejects templates reading unknown globals should reject one it could not fully analyse.
+An empty list of problems, with ``TemplateAnalysis/omittedProblemCount`` at 0, means the analysis saw the whole template and every partial it can render. When it is not empty, treat the analysis as incomplete: a host that rejects templates reading unknown globals should reject one it could not fully analyse.
 
 Following partials is bounded by the environment's ``LiquidLimits``, so a template whose partials name each other many times over cannot make analysis run away:
 
 - Partials nest at most ``LiquidLimits/maxPartialDepth`` deep, and partials and their blocks nest no deeper than rendering allows them to.
 - Work is scored as rendering scores it: a point for each step of the walk, each variable lookup read, each filter and filter argument, each partial argument, each 32 bytes of text and each call to the partial source, and a point for each byte of a partial's source every time it is followed, as well as when it is parsed. A partial whose cost would take the score past ``LiquidLimits/maxRenderScore`` is neither parsed nor followed.
-- Once analysis has run for ``LiquidLimits/maxRenderDuration``, 5 seconds by default, it follows no more partials, and it stops at the next node it reaches, in the template or in a partial. That node is reported as a ``LimitKind/deadline`` problem with no partial name, and nothing from it on is analysed. The clock is read every 1,024 points of work, so analysis ends within milliseconds of the deadline.
-- The result lists at most 100 problems and 10,000 partial references; ``TemplateAnalysis/omittedProblemCount`` and ``TemplateAnalysis/omittedPartialCount`` count the rest.
+- Once analysis has run for ``LiquidLimits/maxRenderDuration``, 5 seconds by default, it follows no more partials, and it stops at the next node it reaches after reading the clock, in the template or in a partial. That node is reported as the last problem, ``AnalysisProblem/Kind/stopped(_:)`` with no partial name, and nothing from it on is analysed. The clock is read when analysis starts and every 1,024 points of work after, so analysis ends within milliseconds of the deadline.
+- The result lists at most 100 problems, plus the stop, and 10,000 partial references; ``TemplateAnalysis/omittedProblemCount`` and ``TemplateAnalysis/omittedPartialCount`` count the rest.
 
 Within the deadline, the template itself is always analysed in full: its size is bounded by ``LiquidLimits/maxSourceBytes`` when it is parsed. Analysis walks the syntax tree on a stack of its own, so neither deep nesting nor long chains of partials use more native stack, and it reads each source without copying it.
 

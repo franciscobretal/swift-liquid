@@ -7,6 +7,9 @@ struct SyntaxWalker {
     private var frames: [WalkFrame] = []
     private var locators: [SourceLocator] = []
     private var roots: [[Node]] = []
+    /// For each numbered template, the number of its name: templates of the same name share one.
+    private var names: [Int] = []
+    private var nameNumbers: [ByteKey: Int] = [:]
 
     /// A walker over `template`'s nodes, numbered 0.
     init(_ template: Template) {
@@ -17,6 +20,10 @@ struct SyntaxWalker {
     mutating func add(_ template: Template) -> Int {
         locators.append(SourceLocator(source: template.source, templateName: template.name))
         roots.append(template.nodes)
+        let name = ByteKey(text: template.name)
+        let number = nameNumbers[name] ?? nameNumbers.count
+        nameNumbers[name] = number
+        names.append(number)
         return locators.count - 1
     }
 
@@ -46,6 +53,16 @@ struct SyntaxWalker {
     /// The location of `offset` in the numbered template.
     mutating func location(at offset: Int, template: Int) -> TemplateLocation {
         locators[template].location(at: offset)
+    }
+
+    /// The place of `offset` in the numbered template.
+    mutating func place(at offset: Int, template: Int) -> Place {
+        Place(location: location(at: offset, template: template), name: names[template])
+    }
+
+    /// The place of a location the walk resolved in the numbered template.
+    func place(of location: TemplateLocation, template: Int) -> Place {
+        Place(location: location, name: names[template])
     }
 
     /// The size of the numbered template's source, in bytes.
