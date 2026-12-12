@@ -101,16 +101,39 @@ extension Renderer {
         return try metered(input, arguments, context, &work)
     }
 
-    /// Runs a standard filter that reads properties in a render that has a `self` object, with the scopes `self`
-    /// objects read bound for the call, so that a property of one reads a variable.
+    /// Runs a standard filter that reads properties in a render that has a `self` object. When the call reads a
+    /// property and its input may hold a `self` object, the scopes `self` objects read are bound for the call, so
+    /// that a property of one reads a variable; binding them costs more than most calls, so no other call does.
     @inline(never)
     private mutating func runReadingSelf(
         _ metered: Filter.MeteredFunction, _ input: LiquidValue, _ arguments: FilterArguments, work: inout Int
     ) throws -> LiquidValue {
         var context = state.filterContext
         context.allowance = ScoreAllowance(remainingScore: state.remainingScore, deadline: state.deadline)
+        let readsAProperty = !arguments.positional.isEmpty || !arguments.keyword.isEmpty
+        guard readsAProperty, Self.mayHoldDrops(input) else {
+            return try metered(input, arguments, context, &work)
+        }
         return try SelfScopes.$current.withValue(selfScopes()) {
             try metered(input, arguments, context, &work)
+        }
+    }
+
+    /// Whether a filter that reads a property of each value of `input` may meet a drop, and so a `self` object: the
+    /// input is one, or an array that holds one or holds an array, which the filter flattens. Only the top level is
+    /// looked at, so the check costs a step per element the filter reads anyway.
+    private static func mayHoldDrops(_ input: LiquidValue) -> Bool {
+        switch input {
+        case .drop: true
+        case .array(let elements): elements.contains(where: isDropOrArray)
+        default: false
+        }
+    }
+
+    private static func isDropOrArray(_ value: LiquidValue) -> Bool {
+        switch value {
+        case .drop, .array: true
+        default: false
         }
     }
 

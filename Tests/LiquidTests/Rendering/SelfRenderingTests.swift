@@ -250,6 +250,30 @@ struct SelfRenderingTests {
         #expect(try Rendering.render(source, ["old": kept], in: environment) == "||")
     }
 
+    @Test func aRenderStartedByAnotherRendersFilterReadsOnlyItsOwnScopes() throws {
+        let stash = SelfStash()
+        let keep = Filter(name: "keep") { input, _ in
+            stash.value = input
+            return input
+        }
+        let environment = Rendering.environment(filters: [keep])
+        let inner = try environment.parse(
+            "[{{ o.secret }}|{{ o | map: 'secret' }}|{% assign z = self %}{{ o | map: 'secret' }}]", name: "inner")
+        let drop = LiquidValue.drop(AnyLiquidDrop(RenderingDrop(template: inner, stash: stash)))
+        let source = "{% assign secret = 'S' %}{% assign kept = self | keep %}{{ d | map: 'x' }}"
+        #expect(try Rendering.render(source, ["d": drop], in: environment) == "[||]")
+    }
+
+    @Test func filtersReadSelfInsideNestedArraysAndWithoutAProperty() throws {
+        let wrap = Filter(name: "wrap") { input, _ in .array([input]) }
+        let environment = Rendering.environment(filters: [wrap])
+        let nested = "{{ self | wrap | wrap | map: 'article' | join }}|{{ self | wrap | where: 'article' | size }}"
+        #expect(try Rendering.render(nested, globals, in: environment) == "Hello|1")
+        let plain = "{{ self | compact | size }}|{{ self | uniq | size }}|{{ self | sort | size }}|{{ self | sum }}"
+        #expect(try render(plain) == "1|1|1|0")
+        #expect(try render("{% assign s = self %}{{ products | map: 'title' | join }}") == "A B")
+    }
+
     @Test func strictUndefinedVariablesFailOnlyForAKeyThatIsNoVariable() throws {
         #expect(try render("{{ self }}{{ self.nothing }}", undefined: .strict) == "Liquid::SelfDrop")
         let error = thrownLiquidError { try render("{{ self.missing }}", undefined: .strict) }

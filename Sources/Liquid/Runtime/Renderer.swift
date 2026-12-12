@@ -93,8 +93,20 @@ struct Renderer {
         spareHosts.append(host)
     }
 
-    /// Renders `template` into `buffer`.
+    /// Renders `template` into `buffer`, with no other render's `self` scopes in reach: a render started from host
+    /// code that a filter call of another render runs, such as a drop's, reads only its own.
     static func render(
+        _ template: Template, globals: [String: LiquidValue], options: RenderOptions, into buffer: inout OutputBuffer
+    ) throws {
+        guard SelfScopes.current == nil else {
+            return try SelfScopes.$current.withValue(nil) {
+                try renderInOwnScopes(template, globals: globals, options: options, into: &buffer)
+            }
+        }
+        try renderInOwnScopes(template, globals: globals, options: options, into: &buffer)
+    }
+
+    private static func renderInOwnScopes(
         _ template: Template, globals: [String: LiquidValue], options: RenderOptions, into buffer: inout OutputBuffer
     ) throws {
         let limits = options.limits ?? template.environment.limits

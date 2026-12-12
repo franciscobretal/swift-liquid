@@ -32,8 +32,9 @@ extension Renderer {
     }
 
     /// Scopes from the innermost out, then the `increment` counters, then the globals, then, for `self` and unless
-    /// a key read from a `self` object asks, the scope's `self` object. In a scope, a variable comes before the loop object, so `{% for forloop in … %}` and a
-    /// `render` argument named `forloop` win, as in Shopify, where they are set after it.
+    /// a key read from a `self` object asks, the scope's `self` object. In a scope, a variable comes before the loop
+    /// object, so `{% for forloop in … %}` and a `render` argument named `forloop` win, as in Shopify, where they are
+    /// set after it.
     ///
     /// Each scope searched is a hash lookup, so a read deep inside nested loops and partials costs in proportion to
     /// their depth, and scores so past ``freeScopes``.
