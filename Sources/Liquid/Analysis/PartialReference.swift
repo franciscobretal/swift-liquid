@@ -14,3 +14,27 @@ public struct PartialReference: Sendable, Hashable {
     /// The tag in the template.
     public let location: TemplateLocation
 }
+
+extension PartialReference: UniqueKeyed {
+    func write(into key: inout UniqueKey) {
+        key.tag(kind == .render ? "r" : "i")
+        key.write(name)
+        switch binding {
+        case .with(let value)?:
+            key.tag("w")
+            key.write(value)
+        case .for(let value)?:
+            key.tag("f")
+            key.write(value)
+        case nil:
+            key.tag("n")
+        }
+        key.write(alias)
+        key.write(arguments.count)
+        for argument in arguments {
+            key.write(argument.name)
+            key.write(argument.value)
+        }
+        key.write(location)
+    }
+}

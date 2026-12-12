@@ -15,3 +15,20 @@ public struct AnalysisProblem: Sendable, Hashable {
     /// The error the ``PartialSource`` threw, or parsing the partial raised, for ``Kind/partialFailed``.
     public let error: LiquidError?
 }
+
+extension AnalysisProblem: UniqueKeyed {
+    func write(into key: inout UniqueKey) {
+        switch kind {
+        case .partialNotFound: key.tag("n")
+        case .partialFailed: key.tag("f")
+        case .dynamicPartialName: key.tag("d")
+        case .includeNotAllowed: key.tag("i")
+        case .limitExceeded(let limit):
+            key.tag("l")
+            key.write(limit.rawValue)
+        }
+        key.write(partialName)
+        key.write(location)
+        key.write(error)
+    }
+}

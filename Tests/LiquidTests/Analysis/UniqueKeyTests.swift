@@ -1,0 +1,112 @@
+import Testing
+
+@testable import Liquid
+
+/// The keys analysis tells its entries apart by: equal only for entries that hold the same values, every string byte
+/// for byte, however their parts would run together.
+@Suite("Unique keys")
+struct UniqueKeyTests {
+    private static let here = TemplateLocation(templateName: "t", line: 1, column: 1, offset: 0)
+
+    private func key(_ element: some UniqueKeyed) -> String {
+        var key = UniqueKey()
+        element.write(into: &key)
+        return key.text
+    }
+
+    private func expectDistinct(_ keys: [String], sourceLocation: SourceLocation = #_sourceLocation) {
+        #expect(Set(keys).count == keys.count, "\(keys)", sourceLocation: sourceLocation)
+    }
+
+    private func variable(_ components: [PathComponent], global: Bool = true, at location: TemplateLocation = here)
+        -> VariableReference
+    {
+        VariableReference(lookup: VariableLookup(components), isGlobal: global, location: location)
+    }
+
+    private func render(_ arguments: [(String, ExpressionSummary)], name: String? = "p") -> PartialReference {
+        PartialReference(
+            kind: .render, name: name, binding: nil, alias: nil,
+            arguments: arguments.map { PartialReference.Argument(name: $0.0, value: $0.1) }, location: Self.here)
+    }
+
+    private func literal(_ value: LiquidValue) -> ExpressionSummary {
+        ExpressionSummary(kind: .literal(value), filters: [], variables: [])
+    }
+
+    @Test func variablesWhosePartsRunTogetherAreToldApart() {
+        let keys = [
+            variable([.key("ab")]), variable([.key("a"), .key("b")]), variable([.key("a:b")]),
+            variable([.key("1:a")]), variable([.key("a"), .index(1)]), variable([.key("a"), .dynamic]),
+            variable([.key("a")], global: false), variable([.key("é")]), variable([.key("e\u{301}")]),
+            variable([.key("a")], at: TemplateLocation(templateName: "t", line: 1, column: 2, offset: 1)),
+            variable([.key("a")], at: TemplateLocation(templateName: "t;", line: 1, column: 1, offset: 0)),
+        ].map(key)
+        expectDistinct(keys)
+        #expect(key(variable([.key("é")])) == key(variable([.key("é")])))
+    }
+
+    @Test func literalsOfEveryKindAreToldApart() {
+        let values: [LiquidValue] = [
+            .null, .bool(true), .bool(false), .int(1), .double(1), .double(-0.0), .double(0), .string("1"),
+            .string(""), .array([1]), .safe("1"),
+        ]
+        expectDistinct(values.map { key(render([("a", literal($0))])) })
+        #expect(key(render([("a", literal([1, 2]))])) == key(render([("a", literal([1, 2]))])))
+    }
+
+    @Test func partialReferencesAreToldApartByEveryPart() {
+        let lookup = VariableLookup([.key("x")])
+        let range = ExpressionSummary(
+            kind: .range(lower: literal(1), upper: literal(2)), filters: [], variables: [])
+        let keys = [
+            render([]), render([], name: nil), render([("a", literal(1))]),
+            render([("a", literal(1)), ("b", literal(1))]),
+            render([("a", ExpressionSummary(kind: .variable(lookup), filters: ["upcase"], variables: [lookup]))]),
+            render([("a", ExpressionSummary(kind: .variable(lookup), filters: [], variables: [lookup]))]),
+            render([("a", range)]), render([("a", ExpressionSummary(kind: .empty, filters: [], variables: []))]),
+            render([("a", ExpressionSummary(kind: .blank, filters: [], variables: []))]),
+            render([("a", ExpressionSummary(kind: .condition, filters: [], variables: []))]),
+            PartialReference(
+                kind: .include, name: "p", binding: nil, alias: nil, arguments: [], location: Self.here),
+            PartialReference(
+                kind: .render, name: "p", binding: .with(literal(1)), alias: nil, arguments: [], location: Self.here),
+            PartialReference(
+                kind: .render, name: "p", binding: .for(literal(1)), alias: nil, arguments: [], location: Self.here),
+            PartialReference(
+                kind: .render, name: "p", binding: .for(literal(1)), alias: "q", arguments: [], location: Self.here),
+        ].map(key)
+        expectDistinct(keys)
+    }
+
+    @Test func problemsAreToldApartByEveryPart() {
+        let failure = LiquidError(kind: .syntax, message: "m", location: nil)
+        let kinds: [AnalysisProblem.Kind] = [
+            .partialNotFound, .partialFailed, .dynamicPartialName, .includeNotAllowed,
+            .limitExceeded(.deadline), .limitExceeded(.renderScore),
+        ]
+        var problems = kinds.map { AnalysisProblem(kind: $0, partialName: "p", location: Self.here, error: nil) }
+        problems += [
+            AnalysisProblem(kind: .partialFailed, partialName: nil, location: Self.here, error: nil),
+            AnalysisProblem(kind: .partialFailed, partialName: "p", location: Self.here, error: failure),
+            AnalysisProblem(
+                kind: .partialFailed, partialName: "p", location: Self.here,
+                error: LiquidError(kind: .syntax, message: "m", location: Self.here)),
+            AnalysisProblem(
+                kind: .partialFailed, partialName: "p", location: Self.here,
+                error: LiquidError(kind: .render, message: "m", location: nil)),
+        ]
+        expectDistinct(problems.map(key))
+    }
+
+    @Test func filtersAndTagsAreToldApartByNameAndPlace() {
+        let elsewhere = TemplateLocation(templateName: "u", line: 1, column: 1, offset: 0)
+        let filters = [
+            FilterReference(name: "a", location: Self.here), FilterReference(name: "b", location: Self.here),
+            FilterReference(name: "a", location: elsewhere),
+        ]
+        let tags = [TagReference(name: "a", location: Self.here), TagReference(name: "a", location: elsewhere)]
+        expectDistinct(filters.map(key))
+        expectDistinct(tags.map(key))
+    }
+}

@@ -4,7 +4,7 @@
 /// Elements are told apart by the bytes of everything they hold, not by their own `==`: they hold text from the
 /// template, which `String` compares and hashes by canonical equivalence, at a cost that grows with the square of a
 /// run of combining marks.
-struct UniqueList<Element> {
+struct UniqueList<Element: UniqueKeyed> {
     private(set) var elements: [Element] = []
     private var seen: Set<ByteKey> = []
     /// The most elements kept.
@@ -30,10 +30,9 @@ struct UniqueList<Element> {
         }
     }
 
-    /// Every part of `element`, its strings quoted, as `dump` writes it.
     private static func key(of element: Element) -> ByteKey {
-        var text = ""
-        dump(element, to: &text)
-        return ByteKey(text: text)
+        var key = UniqueKey()
+        element.write(into: &key)
+        return key.byteKey
     }
 }
