@@ -29,8 +29,9 @@ public struct TemplateAnalysis: Sendable, Hashable {
     public let tags: [TagReference]
     /// Every `render` and `include` tag, up to the first 10,000; ``omittedPartialCount`` counts the rest.
     public let partials: [PartialReference]
-    /// The partials analysis could not follow, up to the first 100; ``omittedProblemCount`` counts the rest. Always
-    /// empty when partials are not followed.
+    /// The partials analysis could not follow, up to the first 100, and where it stopped if it ran past
+    /// ``LiquidLimits/maxRenderDuration``; ``omittedProblemCount`` counts the rest. When partials are not followed,
+    /// empty unless analysis stopped at the deadline.
     public let problems: [AnalysisProblem]
     /// The `render` and `include` tags found past the first 10,000, which ``partials`` does not list, so that
     /// following partials that name many others cannot make the result grow without bound. A tag reached again is

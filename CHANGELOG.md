@@ -15,6 +15,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - **`Environment.init(limits:syntax:undefined:outputEscaping:filters:tags:partials:allowsInclude:)` is now overloaded** on the type of `tags`. Every call compiles as before, but an unapplied reference to the initialiser, such as passing `Environment.init(limits:syntax:undefined:outputEscaping:filters:tags:partials:allowsInclude:)` as a function value, is now ambiguous between the two overloads and needs its type written out.
 
+### Fixed
+
+- **Analysis stops at the deadline.** `maxRenderDuration` only stopped analysis from following more partials: the walk of the template itself, and of a partial already entered, went on to its end, so a template of 30,000 partial tags took 7 to 10 s to analyse, past the 5 s default. Analysis now stops at the first node it reaches after the deadline, in the template or a partial, and reports that node as an `AnalysisProblem` of kind `.limitExceeded(.deadline)` with no `partialName`; the clock is read every 1,024 points, so it ends within milliseconds of the deadline ([#32](https://github.com/franciscobretal/swift-liquid/issues/32)).
+
 ## [0.1.0] - 2026-12-11
 
 The first release: a Liquid template engine for Swift that follows Shopify Liquid 5 and is bounded for templates the application did not write. One module, `Liquid`, with no dependencies, for Swift 6.0 and later on Linux, macOS, iOS, tvOS and watchOS.

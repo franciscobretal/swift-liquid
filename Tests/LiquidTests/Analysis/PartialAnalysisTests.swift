@@ -288,6 +288,54 @@ struct PartialAnalysisTests {
         #expect(analysis.globals.isEmpty)
     }
 
+    /// A root template of 30,000 partial tags took 7 to 10 s to analyse, past the 5 s default, because only following
+    /// a partial read the deadline: the walk of the template itself went on to its end.
+    @Test func theWalkOfTheTemplateItselfStopsAtTheDeadline() throws {
+        let source = String(repeating: "{{ x }}", count: 100_000) + "{{ last }}"
+        let analysis = try AnalysisTesting.analyze(source, limits: LiquidLimits(maxRenderDuration: .zero))
+        let problem = try #require(analysis.problems.first)
+        #expect(analysis.problems.count == 1)
+        #expect(problem.kind == .limitExceeded(.deadline))
+        #expect(problem.partialName == nil)
+        #expect(problem.location.templateName == "test")
+        // The clock is read every 1,024 points, so the walk stops within the first few hundred nodes.
+        #expect(problem.location.offset < 1_000 * "{{ x }}".utf8.count)
+        #expect(!analysis.globals.contains { $0.lookup.description == "last" })
+    }
+
+    /// A partial entered before the deadline stops at it too, where the walk has reached.
+    @Test func theWalkOfAFollowedPartialStopsAtTheDeadline() throws {
+        // Parsed beforehand, so that the deadline passes while the walk goes through it.
+        let partial = try Environment().parse(
+            "{{ first }}" + String(repeating: "{{ x }}", count: 100_000) + "{{ y }}", name: "p")
+        let environment = Environment(
+            limits: LiquidLimits(maxRenderDuration: .milliseconds(200)), partials: ParsedSource(template: partial))
+        let source = String(repeating: "{% include 'p' %}", count: 20) + "{{ last }}"
+        let analysis = try environment.parse(source).analyze(followingPartials: true)
+        let stop = try #require(analysis.problems.last)
+        #expect(stop.kind == .limitExceeded(.deadline))
+        #expect(stop.partialName == nil)
+        #expect(stop.location.templateName == "p")
+        let globals = analysis.globals.map(\.lookup.description)
+        #expect(globals.contains("first"))
+        #expect(!globals.contains("last"))
+    }
+
+    /// The deadline holds within milliseconds of the walk, however much of the template is left: the clock is read
+    /// every 1,024 points of work.
+    @Test func analysisEndsCloseToTheDeadline() throws {
+        let partials = ["p": String(repeating: "{{ a }}{% if b %}{{ c.d }}{% endif %}", count: 100)]
+        let source = String(repeating: "{% include 'p' %}", count: 10_000)
+        let limits = LiquidLimits(maxRenderScore: .max, maxRenderDuration: .milliseconds(100))
+        let clock = ContinuousClock()
+        let start = clock.now
+        let analysis = try follow(source, partials, limits: limits)
+        let elapsed = clock.now - start
+        #expect(analysis.problems.last?.kind == .limitExceeded(.deadline))
+        #expect(analysis.problems.last?.partialName == nil)
+        #expect(elapsed < .milliseconds(100) + .seconds(LimitTiming.budget / 20), "took \(elapsed)")
+    }
+
     /// Following partials that name many missing ones once listed 709,000 problems.
     @Test func problemsPastTheFirstHundredAreOnlyCounted() throws {
         let source = (0..<150).map { "{% render 'missing\($0)' %}" }.joined()

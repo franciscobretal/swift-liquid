@@ -143,4 +143,26 @@ struct AnalysisEndToEndTests {
         #expect(analysis.globals.map(\.lookup.description).contains("v5"))
         #expect(analysis.partials.count <= 30 * 10 + 1)
     }
+
+    /// A template of 30,000 partial tags took 7 to 10 s to analyse, past the 5 s default: past the deadline, only
+    /// following partials stopped.
+    @Test func analysisOfAHugeTemplateStopsAtTheDeadlineAndSaysWhere() throws {
+        let card = "{{ product.title }}{% if product.available %}{{ product.price }}{% endif %}"
+        let partials = ["card": String(repeating: card, count: 100)]
+        let source = String(repeating: "{% include 'card' %}", count: 10_000) + "{{ footer }}"
+        let environment = Environment(
+            limits: LiquidLimits(maxRenderScore: .max, maxRenderDuration: .milliseconds(50)),
+            partials: Rendering.Partials(partials))
+        let template = try environment.parse(source)
+        let clock = ContinuousClock()
+        let start = clock.now
+        let analysis = template.analyze(followingPartials: true)
+        #expect(clock.now - start < .milliseconds(50) + .seconds(LimitTiming.budget))
+        let stop = try #require(analysis.problems.last)
+        #expect(stop.kind == .limitExceeded(.deadline))
+        #expect(stop.partialName == nil)
+        #expect(!analysis.globals.contains { $0.lookup.description == "footer" })
+        // A host that accepts only fully analysed templates rejects this one.
+        #expect(!analysis.problems.isEmpty)
+    }
 }

@@ -231,7 +231,7 @@ extension Analyzer {
         }
     }
 
-    private mutating func report(
+    mutating func report(
         _ kind: AnalysisProblem.Kind, _ name: String?, at location: TemplateLocation, error: LiquidError? = nil
     ) {
         problems.insert(AnalysisProblem(kind: kind, partialName: name, location: location, error: error))

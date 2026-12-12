@@ -43,7 +43,7 @@ struct Analyzer {
     }
 
     mutating func run() -> TemplateAnalysis {
-        while let event = walker.next() {
+        while let event = walker.next(), !stopsAtTheDeadline(before: event) {
             budget.charge(1)
             switch event {
             case .enter(let node): enter(node)
@@ -55,6 +55,17 @@ struct Analyzer {
             variables: variables.elements, filters: filters.elements, tags: tags.elements,
             partials: partials.elements, problems: problems.elements, omittedPartialCount: partials.omitted,
             omittedProblemCount: problems.omitted)
+    }
+
+    /// Whether the walk ends before `event` because analysis has run past ``LiquidLimits/maxRenderDuration``,
+    /// recording where. Only a node entered is a place to stop: what follows one, its actions and its leaving, is
+    /// bounded by the node itself.
+    private mutating func stopsAtTheDeadline(before event: WalkEvent) -> Bool {
+        guard budget.isOutOfTime, case .enter(let node) = event else {
+            return false
+        }
+        report(.limitExceeded(.deadline), nil, at: node.location)
+        return true
     }
 
     private mutating func enter(_ node: SyntaxNode) {
