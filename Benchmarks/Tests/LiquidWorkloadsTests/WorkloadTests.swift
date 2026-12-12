@@ -23,6 +23,16 @@ import Testing
         }
     }
 
+    /// Analysis benchmarks measure a whole analysis: every partial followed, and every limit far away.
+    @Test func everyWorkloadIsAnalysedWhole() throws {
+        for workload in Workloads.all {
+            let analysis = try PreparedWorkload(workload).analyze()
+            #expect(analysis.problems.isEmpty, "\(workload.name)")
+            #expect(analysis.omittedPartialCount == 0, "\(workload.name)")
+            #expect(!analysis.variables.isEmpty, "\(workload.name)")
+        }
+    }
+
     @Test func outputHeavyPageEscapesItsValues() throws {
         let output = try PreparedWorkload(Workloads.outputHeavy).render(Self.globals)
         #expect(output.contains("Spring &quot;Sale&quot; &amp; Clearance &lt;2026&gt;"))

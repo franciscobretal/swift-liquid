@@ -14,6 +14,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Changed
 
 - **`Environment.init(limits:syntax:undefined:outputEscaping:filters:tags:partials:allowsInclude:)` is now overloaded** on the type of `tags`. Every call compiles as before, but an unapplied reference to the initialiser, such as passing `Environment.init(limits:syntax:undefined:outputEscaping:filters:tags:partials:allowsInclude:)` as a function value, is now ambiguous between the two overloads and needs its type written out.
+- **Analysis is about 30 times faster.** Telling an analysis's entries apart reflected on each of them with `dump`, about 280,000 instructions per entry, most of analysis's cost: a template of 40,000 outputs took about 1 s to analyse. Each entry now writes its own key, and the same template takes about 33 ms. The benchmarks measure analysis too, as `<workload>.analyze`.
 
 ### Fixed
 

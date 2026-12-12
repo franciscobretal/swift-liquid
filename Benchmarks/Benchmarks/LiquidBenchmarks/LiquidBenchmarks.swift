@@ -21,6 +21,7 @@ let benchmarks: @Sendable () -> Void = {
 
     for workload in Workloads.all {
         registerParse(workload)
+        registerAnalyze(workload)
         if workload.rendersToo {
             registerRender(workload)
         }
@@ -32,6 +33,16 @@ func registerParse(_ workload: Workload) {
     Benchmark("\(workload.name).parse") { (benchmark, prepared: PreparedWorkload) in
         for _ in benchmark.scaledIterations {
             blackHole(try prepared.parse())
+        }
+    } setup: {
+        try PreparedWorkload(workload)
+    }
+}
+
+func registerAnalyze(_ workload: Workload) {
+    Benchmark("\(workload.name).analyze") { (benchmark, prepared: PreparedWorkload) in
+        for _ in benchmark.scaledIterations {
+            blackHole(prepared.analyze())
         }
     } setup: {
         try PreparedWorkload(workload)
