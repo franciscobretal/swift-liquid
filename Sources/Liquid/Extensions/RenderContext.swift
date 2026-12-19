@@ -63,6 +63,25 @@ public struct RenderContext: ~Copyable {
         return try perform { try host.renderer.evaluateCustom(expression) }
     }
 
+    /// The variable `name` as the template's own scopes hold it: one it assigned or captured, a loop variable, a
+    /// counter, or, in a partial that `render` entered, an argument the tag passed. `nil` when none of them holds it,
+    /// even when a global of that name exists.
+    ///
+    /// A partial rendered with `render` sees the globals as well as its arguments, so a read of a name its caller
+    /// left out finds the global of the same name. A tag that declares what its partial accepts can tell the two
+    /// apart, and assign its own default, or `nil`, to a name the caller left out, which then hides the global for
+    /// the rest of the partial.
+    ///
+    /// It is scored as a read of the variable is, plus a point for the call.
+    ///
+    /// - Parameter name: The variable's name.
+    /// - Returns: The value, or `nil` when only a global, or nothing, holds the name.
+    /// - Throws: ``LiquidError`` when a limit is reached.
+    public mutating func scopedVariable(named name: String) throws -> LiquidValue? {
+        let host = self.host
+        return try perform { try host.renderer.scopedVariableCustom(named: name) }
+    }
+
     /// Sets the variable `name` in the template's outermost scope, as `{% assign %}` does, so that the rest of the
     /// template reads it.
     ///

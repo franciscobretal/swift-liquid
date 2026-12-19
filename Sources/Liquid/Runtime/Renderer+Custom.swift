@@ -28,6 +28,12 @@ extension Renderer {
         }
     }
 
+    /// The variable `name` as a custom tag reads it from the scopes alone, counted as one node.
+    mutating func scopedVariableCustom(named name: String) throws -> LiquidValue? {
+        try countNode()
+        return try scopedVariable(named: name)
+    }
+
     /// `value` written by a custom tag, counted as one node and then by its size.
     mutating func writeCustom(_ value: LiquidValue) throws {
         try countNode()
