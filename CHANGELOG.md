@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-20
+
+An observer of the partials a render enters, and a way for a custom tag to read a variable without the globals. Nothing that compiles against 0.2.0 stops compiling.
+
 ### Added
 
 - **An observer of the partials a render enters.** `RenderOptions.observer` takes a `RenderObserver`, which the render tells each time it enters a partial and each time it leaves one, whether `render`, `include` or a custom tag's `RenderContext.renderPartial(named:with:)` entered it, with the name of the partial's template. The calls nest as the partials do, and a partial that throws or that the deadline stops is still left, so a host can time each partial or trace the tree of partials a render drew, a failed render's included. A render without an observer does what it did.
@@ -67,6 +71,7 @@ The first release: a Liquid template engine for Swift that follows Shopify Liqui
 - **Shopify Liquid 5** is the target, measured by two vendored suites that render every case with Shopify's behaviour: all 1,132 [Golden Liquid](https://github.com/jg-rp/golden-liquid) cases that apply pass, and 2,709 of the 2,754 runs of Shopify's [liquid-spec](https://github.com/Shopify/liquid-spec) that apply.
 - Every case that does not pass is listed with its reason in [`skip-list.json`](https://github.com/franciscobretal/swift-liquid/blob/v0.1.0/Tests/ConformanceTests/Resources/skip-list.json): 31 for the `self` object, which is not implemented ([#20](https://github.com/franciscobretal/swift-liquid/issues/20)), 9 for an unknown filter, which strict mode rejects on purpose, and 5 others. The *Shopify Compatibility* and *Filters* articles describe each deliberate difference.
 
-[Unreleased]: https://github.com/franciscobretal/swift-liquid/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/franciscobretal/swift-liquid/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/franciscobretal/swift-liquid/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/franciscobretal/swift-liquid/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/franciscobretal/swift-liquid/releases/tag/v0.1.0
