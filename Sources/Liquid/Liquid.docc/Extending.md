@@ -227,6 +227,7 @@ Everything a node does during a render goes through its ``RenderContext``, and i
 | Operation | Counted as |
 |---|---|
 | ``RenderContext/evaluate(_:)`` | a node, plus the filters it calls; undefined variables follow the ``UndefinedMode`` |
+| ``RenderContext/scopedVariable(named:)`` | a node, plus what reading the variable counts |
 | ``RenderContext/write(_:)`` | a node, plus the text against ``LiquidLimits/maxOutputBytes`` and the render score; escaped as `{{ }}` is |
 | ``RenderContext/assign(_:to:)`` | a node, plus the value against ``LiquidLimits/maxAssignBytes`` |
 | ``RenderContext/render(_:with:)`` | a node, even when an interrupt keeps the body from rendering, plus two levels of nesting while it renders |

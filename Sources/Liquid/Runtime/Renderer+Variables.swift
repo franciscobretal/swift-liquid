@@ -31,6 +31,22 @@ extension Renderer {
         try find(Name(name)).map { try value(of: $0) } ?? .null
     }
 
+    /// The variable `name` as the scopes and the `increment` counters hold it, never a global: `nil` when neither
+    /// holds it. Scored as ``find(_:fallingBackToSelf:)`` scores a read.
+    mutating func scopedVariable(named name: String) throws -> LiquidValue? {
+        let name = Name(name)
+        try chargeName(name, times: state.frames.count + 1)
+        let (found, searched) = state.frames.variable(named: name)
+        try chargeSearch(of: searched)
+        if let found {
+            return try value(of: found)
+        }
+        guard !state.counters.isEmpty, let counter = state.counters[ByteKey(text: name.text)] else {
+            return nil
+        }
+        return .int(counter)
+    }
+
     /// Scopes from the innermost out, then the `increment` counters, then the globals, then, for `self` and unless
     /// a key read from a `self` object asks, the scope's `self` object. In a scope, a variable comes before the loop
     /// object, so `{% for forloop in … %}` and a `render` argument named `forloop` win, as in Shopify, where they are
