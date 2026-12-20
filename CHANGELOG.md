@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- **An observer of the partials a render enters.** `RenderOptions.observer` takes a `RenderObserver`, which the render tells each time it enters a partial and each time it leaves one, whether `render`, `include` or a custom tag's `RenderContext.renderPartial(named:with:)` entered it, with the name of the partial's template. The calls nest as the partials do, and a partial that throws or that the deadline stops is still left, so a host can time each partial or trace the tree of partials a render drew, a failed render's included. A render without an observer does what it did.
+
 - **Reading a variable without the globals.** `RenderContext.scopedVariable(named:)` returns a variable as the template's own scopes hold it: an assigned or captured variable, a loop variable, a counter or, in a partial that `render` entered, an argument the tag passed. It returns `nil` when only a global of that name exists, so a tag that declares what its partial accepts can tell an argument the caller left out from a global of the same name.
 
 ## [0.2.0] - 2026-12-12

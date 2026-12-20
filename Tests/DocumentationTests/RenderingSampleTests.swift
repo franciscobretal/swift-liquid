@@ -96,6 +96,29 @@ struct RenderingSampleTests {
             #expect(error.message == "include usage is not allowed in this context")
             // include usage is not allowed in this context
         }
+
+        final class PartialTimer: RenderObserver, @unchecked Sendable {
+            private var started: [ContinuousClock.Instant] = []
+            private(set) var calls: [String: Int] = [:]
+            private(set) var time: [String: Duration] = [:]
+
+            func willRenderPartial(named name: String) {
+                started.append(.now)
+            }
+
+            func didRenderPartial(named name: String) {
+                guard let start = started.popLast() else { return }
+                calls[name, default: 0] += 1
+                time[name, default: .zero] += .now - start
+            }
+        }
+
+        let timer = PartialTimer()
+        let list = try environment.parse("{% render 'price' for amounts as amount %}", name: "list")
+        _ = try list.render(["amounts": [3, 5, 8]], options: RenderOptions(observer: timer))
+        // timer.calls == ["price": 3]
+        #expect(timer.calls == ["price": 3])
+        #expect(timer.time.keys.sorted() == ["price"])
     }
 
     @Test func escaping() throws {

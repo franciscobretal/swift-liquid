@@ -7,6 +7,8 @@ struct RenderState {
     let deadline: Deadline?
     let filterContext: FilterContext
     let escapesHTML: Bool
+    /// What watches the render enter and leave its partials.
+    let observer: (any RenderObserver)?
 
     /// The template whose nodes are rendering, for error locations.
     var template: Template
@@ -45,10 +47,13 @@ struct RenderState {
     /// inside the partial finds its scope.
     var outerScopes: [SelfScope] = []
 
-    init(template: Template, deadline: Deadline?, filterContext: FilterContext) {
+    init(
+        template: Template, deadline: Deadline?, filterContext: FilterContext, observer: (any RenderObserver)? = nil
+    ) {
         self.template = template
         self.deadline = deadline
         self.filterContext = filterContext
+        self.observer = observer
         escapesHTML = template.environment.outputEscaping == .html
         frames = [Frame()]
         registers.custom = filterContext.registers
@@ -59,6 +64,7 @@ struct RenderState {
         self.template = template
         self.deadline = deadline
         self.filterContext = filterContext
+        observer = nil
         escapesHTML = false
         frames = [Frame()]
     }

@@ -31,6 +31,10 @@ public struct RenderOptions: Sendable {
     /// Tags read and set them with ``RenderContext/subscript(register:)``; filters read them, as passed here, in
     /// ``FilterContext/registers``. Templates cannot read them.
     public var registers: [String: any Sendable]
+    /// What watches this render enter and leave its partials, or `nil` for nothing. None by default.
+    ///
+    /// See ``RenderObserver``.
+    public var observer: (any RenderObserver)?
 
     /// Creates options; each one left out keeps the environment's setting or the default described on its property.
     ///
@@ -40,14 +44,16 @@ public struct RenderOptions: Sendable {
     ///   - now: The moment filters treat as now, in seconds since the Unix epoch, or `nil` for the wall clock.
     ///   - utcOffset: The offset from UTC dates are shown in, in seconds east of UTC.
     ///   - registers: Values for the host's custom tags and filters.
+    ///   - observer: What watches the render enter and leave its partials, or `nil` for nothing.
     public init(
         limits: LiquidLimits? = nil, deadline: ContinuousClock.Instant? = nil, now: Double? = nil, utcOffset: Int = 0,
-        registers: [String: any Sendable] = [:]
+        registers: [String: any Sendable] = [:], observer: (any RenderObserver)? = nil
     ) {
         self.limits = limits
         self.deadline = deadline
         self.now = now
         self.utcOffset = utcOffset
         self.registers = registers
+        self.observer = observer
     }
 }
