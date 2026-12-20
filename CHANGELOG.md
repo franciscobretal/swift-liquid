@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- **Reading a variable without the globals.** `RenderContext.scopedVariable(named:)` returns a variable as the template's own scopes hold it: an assigned or captured variable, a loop variable, a counter or, in a partial that `render` entered, an argument the tag passed. It returns `nil` when only a global of that name exists, so a tag that declares what its partial accepts can tell an argument the caller left out from a global of the same name.
+
 ## [0.2.0] - 2026-12-12
 
 The `self` object, three additions to the extension API, and analysis that stops at its deadline and runs 10 to 35 times faster. No source that compiles against 0.1.0 stops compiling, except an unapplied reference to `Environment.init` with every argument label, described under *Changed*.
