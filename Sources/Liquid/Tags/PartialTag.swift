@@ -230,6 +230,9 @@ extension Renderer {
     /// Renders a partial's nodes as part of this render, counting it against the nesting bound.
     private mutating func renderPartialBody(_ partial: Template, name: String) throws -> RenderSignal {
         let caller = try enterPartial(partial, name: name)
+        let observer = state.observer
+        observer?.willRenderPartial(named: partial.name)
+        defer { observer?.didRenderPartial(named: partial.name) }
         let signal = try renderBlock(partial.nodes)
         state.nesting -= Renderer.partialNesting
         state.partials.removeLast()

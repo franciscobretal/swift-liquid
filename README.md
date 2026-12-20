@@ -84,7 +84,7 @@ do {
 }
 ```
 
-Parsing checks the whole template, so a problem is reported once, when a template is saved, not each time it renders. [Getting started](https://franciscobretal.com/swift-liquid/documentation/liquid/gettingstarted) and [Rendering](https://franciscobretal.com/swift-liquid/documentation/liquid/rendering) cover the rest: scopes, missing variables, and settings for a single render, such as a deadline:
+Parsing checks the whole template, so a problem is reported once, when a template is saved, not each time it renders. [Getting started](https://franciscobretal.com/swift-liquid/documentation/liquid/gettingstarted) and [Rendering](https://franciscobretal.com/swift-liquid/documentation/liquid/rendering) cover the rest: scopes, missing variables, and settings for a single render, such as a deadline or an observer that times the partials it renders:
 
 ```swift
 let options = RenderOptions(deadline: .now + .milliseconds(100))

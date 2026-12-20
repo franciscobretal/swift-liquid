@@ -67,7 +67,37 @@ do {
 
 ``LiquidLimits/maxPartialDepth`` bounds how many partials can be open at once. A partial may render itself, directly or through others, as Shopify allows, so that a partial can render a tree such as nested comments or menus. Recursion that does not end fails with ``LimitKind/partialDepth`` once the chain reaches the limit. Partials and the blocks nested inside them also count together against a fixed bound of the stack a render may use, so even a raised ``LiquidLimits/maxPartialDepth`` cannot exhaust it.
 
+### Timing partials
+
+To see which partials a render spends its time in, pass a ``RenderObserver`` in ``RenderOptions/observer``. The render tells it each time it enters a partial and each time it leaves one, in order and on the task that renders, so an observer that keeps a stack of start times measures every partial, the partials inside it included:
+
+```swift
+final class PartialTimer: RenderObserver, @unchecked Sendable {
+    private var started: [ContinuousClock.Instant] = []
+    private(set) var calls: [String: Int] = [:]
+    private(set) var time: [String: Duration] = [:]
+
+    func willRenderPartial(named name: String) {
+        started.append(.now)
+    }
+
+    func didRenderPartial(named name: String) {
+        guard let start = started.popLast() else { return }
+        calls[name, default: 0] += 1
+        time[name, default: .zero] += .now - start
+    }
+}
+
+let timer = PartialTimer()
+let list = try environment.parse("{% render 'price' for amounts as amount %}", name: "list")
+_ = try list.render(["amounts": [3, 5, 8]], options: RenderOptions(observer: timer))
+// timer.calls == ["price": 3]
+```
+
+The observer is given the name of the partial's template, ``Template/name``. A partial that fails, or that a limit or the deadline stops, is still left, as the error unwinds, so the times of a render that failed show where it spent them. An observer that records into its own storage, as this one does, is used by one render at a time; give each render its own.
+
 ## Topics
 
 - ``PartialSource``
 - ``PartialContent``
+- ``RenderObserver``

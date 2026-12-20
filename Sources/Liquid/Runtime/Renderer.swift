@@ -124,7 +124,8 @@ struct Renderer {
         var renderer = Renderer(
             root: template, globals: globals,
             state: RenderState(
-                template: template, deadline: deadline.map(Deadline.init), filterContext: context))
+                template: template, deadline: deadline.map(Deadline.init), filterContext: context,
+                observer: options.observer))
         swap(&renderer.output, &buffer)
         defer {
             renderer.output = renderer.setAside.first ?? renderer.output

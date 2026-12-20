@@ -27,6 +27,35 @@ struct SymbolDocumentationSampleTests {
         #expect(object.keys == ["title", "tags"])
     }
 
+    @Test func renderObserver() throws {
+        struct InMemoryPartials: PartialSource {
+            let sources: [String: String]
+
+            func partial(named name: String) throws -> PartialContent? {
+                sources[name].map(PartialContent.source)
+            }
+        }
+
+        final class PartialLog: RenderObserver, @unchecked Sendable {
+            private(set) var events: [String] = []
+
+            func willRenderPartial(named name: String) {
+                events.append("enter \(name)")
+            }
+
+            func didRenderPartial(named name: String) {
+                events.append("leave \(name)")
+            }
+        }
+
+        let environment = Environment(partials: InMemoryPartials(sources: ["card": "<li>card</li>"]))
+        let log = PartialLog()
+        let template = try environment.parse("{% render 'card' %}{% render 'card' %}", name: "page")
+        _ = try template.render([:], options: RenderOptions(observer: log))
+        // log.events == ["enter card", "leave card", "enter card", "leave card"]
+        #expect(log.events == ["enter card", "leave card", "enter card", "leave card"])
+    }
+
     @Test func template() throws {
         let template = try Environment().parse("<h1>{{ page.title }}</h1>", name: "page")
         let html = try template.render(["page": ["title": "Installation"]])

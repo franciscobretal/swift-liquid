@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- **An observer of the partials a render enters.** `RenderOptions.observer` takes a `RenderObserver`, which the render tells each time it enters a partial and each time it leaves one, whether `render`, `include` or a custom tag's `RenderContext.renderPartial(named:with:)` entered it, with the name of the partial's template. The calls nest as the partials do, and a partial that throws or that the deadline stops is still left, so a host can time each partial or trace the tree of partials a render drew, a failed render's included. A render without an observer does what it did.
+
 ## [0.2.0] - 2026-12-12
 
 The `self` object, three additions to the extension API, and analysis that stops at its deadline and runs 10 to 35 times faster. No source that compiles against 0.1.0 stops compiling, except an unapplied reference to `Environment.init` with every argument label, described under *Changed*.
