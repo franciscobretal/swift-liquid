@@ -78,7 +78,8 @@ struct RenderObserverTests {
         var limits = LiquidLimits.untimed
         limits.maxPartialDepth = 3
         let environment = Rendering.environment(limits: limits, partials: Self.partials)
-        let error = Rendering.error("{% render 'endless' %}", in: environment, options: RenderOptions(observer: recorder))
+        let error = Rendering.error(
+            "{% render 'endless' %}", in: environment, options: RenderOptions(observer: recorder))
         #expect(error?.kind == .limitExceeded(.partialDepth))
         #expect(recorder.events == ["+endless", "+endless", "+endless", "-endless", "-endless", "-endless"])
     }
@@ -86,7 +87,8 @@ struct RenderObserverTests {
     @Test func aMissingPartialIsNeitherEnteredNorLeft() throws {
         let recorder = Recorder()
         let environment = Rendering.environment(partials: Self.partials)
-        let error = Rendering.error("{% render 'absent' %}", in: environment, options: RenderOptions(observer: recorder))
+        let error = Rendering.error(
+            "{% render 'absent' %}", in: environment, options: RenderOptions(observer: recorder))
         #expect(error?.kind == .render)
         #expect(recorder.events.isEmpty)
     }
@@ -102,7 +104,8 @@ struct RenderObserverTests {
         let recorder = Recorder()
         let card = try Environment().parse("card", name: "components/card")
         let environment = Environment(partials: Renamed(template: card))
-        let output = try environment.parse("{% render 'card' %}").render([:], options: RenderOptions(observer: recorder))
+        let output = try environment.parse("{% render 'card' %}").render(
+            [:], options: RenderOptions(observer: recorder))
         #expect(output == "card")
         #expect(recorder.events == ["+components/card", "-components/card"])
     }
